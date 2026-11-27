@@ -79,7 +79,8 @@
                         <td data-label="{Lang::T('Username')}"><span class="ls-secret" tabindex="0">{$ds['username']|escape}</span></td>
                         <td data-label="{Lang::T('Description')}" class="ls-dim rt-desc">{$ds['description']|escape}</td>
                         {if $_c['router_check']}<td data-label="{Lang::T('Online Status')}">{* as on the map: Offline as said; Online once a check has seen it (last seen), otherwise not checked yet. Last seen alone
-                            decides: it is set only by a check that reached the router, and cleared with the status when the address changes *}{if $ds['status'] == 'Offline'}<span class="ls-pill ls-pill--banned">{Lang::T('Offline')}</span>{elseif $ds['last_seen'] == ''}<span class="ls-pill">{Lang::T('Not checked yet')}</span>{else}<span class="ls-pill ls-pill--active">{Lang::T('Online')}</span>{/if}</td><td data-label="{Lang::T('Last Seen')}" class="ls-dim ls-when">{$ds['last_seen']|escape}</td>{/if}
+                            decides: it is set only by a check that reached the router, and cleared with the status when the address changes. A disabled router is
+                            not checked, so its last status is not shown as current (Last Seen stays, as history) *}{if $ds['enabled'] != 1}<span class="ls-pill">{Lang::T('Disabled')}</span>{elseif $ds['status'] == 'Offline'}<span class="ls-pill ls-pill--banned">{Lang::T('Offline')}</span>{elseif $ds['last_seen'] == ''}<span class="ls-pill">{Lang::T('Not checked yet')}</span>{else}<span class="ls-pill ls-pill--active">{Lang::T('Online')}</span>{/if}</td><td data-label="{Lang::T('Last Seen')}" class="ls-dim ls-when">{$ds['last_seen']|escape}</td>{/if}
                         {if $health_on}<td data-label="{Lang::T('Health')}" class="rt-health">{if $rt_can}<span class="rt-skel" aria-label="{Lang::T('Loading')}"></span>{else}<span class="ls-dim">&mdash;</span>{/if}</td>{/if}
                         <td data-label="{Lang::T('Customers')}" class="rt-cust"><a href="{Text::url('plan/list&router=', $ds['name']|escape:'url', '&status=on')}" title="{Lang::T('Active customers on this router')}"><b>{$rt_use['active']}</b> {Lang::T('active')}</a><a href="{Text::url('plan/list&router=', $ds['name']|escape:'url', '&status=off')}" class="ls-dim" title="{Lang::T('Expired customers on this router')}">{$rt_use['expired']|default:0} {Lang::T('expired')}</a></td>
                         <td data-label="{Lang::T('Status')}">{if $ds['enabled'] == 1}<span class="ls-pill ls-pill--active">{Lang::T('Enabled')}</span>{else}<span class="ls-pill ls-pill--banned">{Lang::T('Disabled')}</span>{/if}</td>
@@ -245,7 +246,7 @@
     };
 </script>
 <script src="{$app_url}/ui/ui/scripts/routers-chart.js?2026.11.25.2"></script>
-<script src="{$app_url}/ui/ui/scripts/routers-tools.js?2026.11.25.2"></script>
+<script src="{$app_url}/ui/ui/scripts/routers-tools.js?2026.11.27"></script>
 <script>
     // routers-tools.js did not load: its tabs cannot work. They are switched off and each details row says so; the Live tab is
     // left to routers-health.js, which works without it
@@ -306,7 +307,7 @@
         });
     };
 </script>
-<script src="{$app_url}/ui/ui/scripts/routers-health.js?2026.11.25" onerror="window.rtHealthFailed()"></script>
+<script src="{$app_url}/ui/ui/scripts/routers-health.js?2026.11.27" onerror="window.rtHealthFailed()"></script>
 {/if}
 
     <div class="bs-callout bs-callout-info" id="callout-navbar-role">

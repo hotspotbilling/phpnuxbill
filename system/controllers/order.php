@@ -268,10 +268,16 @@ switch ($action) {
         }
         $ui->assign('_title', Lang::T('Buy for friend'));
         $ui->assign('_system_menu', 'package');
-        $plan = ORM::for_table('tbl_plans')->find_one($routes['3']);
+        // the plan and the id of the router it is on, read in one statement: the receipts below follow that router (by id) through a
+        // rename, never another router that takes the plan's old name afterwards
+        $plan = ORM::for_table('tbl_plans')->select('tbl_plans.*')->select('tbl_routers.id', '_router_id')
+            ->left_outer_join('tbl_routers', ['tbl_routers.name', '=', 'tbl_plans.routers'])
+            ->where('tbl_plans.id', $routes['3'])->find_one();
         if (empty($plan)) {
             r2(getUrl('order/package'), 'e', Lang::T("Plan Not found"));
         }
+        $planRouterId = ($plan['_router_id'] !== null && $plan['_router_id'] !== '') ? (int) $plan['_router_id'] : 0;
+        unset($plan['_router_id']); // not a column of the plan
         if (!$plan['enabled']) {
             r2(getUrl('home'), 'e', 'Plan is not exists');
         }
@@ -329,13 +335,8 @@ switch ($action) {
                 r2(getUrl('order/package'), 'e', Lang::T("Target has active plan, different with current plant.") . " [ <b>$active[namebp]</b> ]");
             }
             
-            // the router the plan is on, taken before the recharge: a rename (or the old name taken by another router) during or after it
-            // cannot change which router the two receipts follow
-            $planRouterId = 0;
-            try {
-                $planRouterId = (int) Package::routerId($router_name);
-            } catch (Throwable $ignored) {
-            }
+            // the router the plan is on ($planRouterId, read with the plan above): a rename (or the old name taken by another router)
+            // during or after the recharge cannot change which router the two receipts follow
             $result = Package::rechargeUser($target['id'], $router_name, $plan['id'], $user['username'], 'Balance');
             if (!empty($result)) {
                 // if success, then get the balance

@@ -668,6 +668,7 @@ class Message
         $defaultBody = $body ?? 'A new customer action has been detected!';
         $defaultUrl = $url ?? APP_URL;
 
+        $queueFailed = [];
         foreach ($subscriptions as $sub) {
             try {
                 $subscription = Subscription::create([
@@ -684,11 +685,12 @@ class Message
             } catch (Exception $e) {
                 $message = "Failed to queue notification for {$sub['endpoint']}: " . $e->getMessage();
                 _log($message);
+                $queueFailed[] = $message; // counted as failed: a push nobody could be sent is not "nothing to send"
             }
         }
 
         // Send notifications in batch
-        $results = ['success' => true, 'sent' => 0, 'failed' => 0, 'errors' => []];
+        $results = ['success' => true, 'sent' => 0, 'failed' => count($queueFailed), 'errors' => $queueFailed];
         foreach ($webPush->flush() as $report) {
             $endpoint = $report->getEndpoint();
             if ($report->isSuccess()) {

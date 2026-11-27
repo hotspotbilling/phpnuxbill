@@ -273,8 +273,17 @@ switch ($action) {
             // unrelated setting (the form posts No for it) keeps its 20-minute REST-only behaviour
             $csPosted = (string) ($_POST['clear_stale_sessions'] ?? '');
             if ($csPosted === 'legacy') {
-                // "REST only (legacy)": the former REST-only minutes stay as they are; the new setting is not saved as that word
+                // "REST only (legacy)": the former REST-only minutes stay in use; the new setting is not saved as that word. The
+                // timeout field shows those minutes, so an edit of it is saved to them (MySQL sessions stay untouched, as before),
+                // and the new timeout keeps its own value
                 $_POST['clear_stale_sessions'] = '0';
+                if (isset($_POST['stale_session_timeout'])) {
+                    $legacyMinutes = is_string($_POST['stale_session_timeout']) ? (int) trim($_POST['stale_session_timeout']) : 0;
+                    if ($legacyMinutes >= 1) {
+                        $_POST['frrest_interim_update'] = (string) min(RadiusSessions::MAX_STALE_MINUTES, $legacyMinutes);
+                    }
+                    unset($_POST['stale_session_timeout']);
+                }
             }
             // "touched": the administrator changed this field in the form, so a No over the legacy minutes retires them too
             $csTouched = (string) ($_POST['clear_stale_touched'] ?? '') === '1';

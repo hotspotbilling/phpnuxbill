@@ -229,7 +229,9 @@ class Communicator
     public static function iconvStream($inCharset, $outCharset, $stream)
     {
         $bytes = 0;
-        $result = fopen('php://temp', 'r+b');
+        // PHPNuxBill: held in memory (not php://temp, which can move to disk), so the converted copy is a source a deadline-bound
+        // send may read (Stream::isBoundedSource())
+        $result = fopen('php://memory', 'r+b');
         $iconvFilter = stream_filter_append(
             $result,
             'convert.iconv.' . $inCharset . '.' . $outCharset,
@@ -484,13 +486,14 @@ class Communicator
         // a private in-memory stream (php://memory, php://temp) is shared with no one and cannot be locked: nothing to wait for
         $smeta = stream_get_meta_data($stream);
         $lockable = !in_array(strtoupper((string) ($smeta['stream_type'] ?? '')), array('MEMORY', 'TEMP'), true);
+        $locked = false; // set only when a lock was really taken: only that one is let go below
         if (!$lockable) {
             // no lock needed
         } elseif (null === $left) {
-            flock($stream, LOCK_SH);
+            $locked = flock($stream, LOCK_SH);
         } else {
             $wouldBlock = 0;
-            while (!flock($stream, LOCK_SH | LOCK_NB, $wouldBlock)) {
+            while (!($locked = flock($stream, LOCK_SH | LOCK_NB, $wouldBlock))) {
                 if (!$wouldBlock) {
                     // locking itself is not possible here (not contention): go on without it, as a blocking flock() that fails does
                     break;
@@ -514,7 +517,9 @@ class Communicator
             $bytes = $this->trans->send(self::encodeLength($totalLength) . $prefix);
             $bytes += $this->trans->send($stream);
         } finally {
-            flock($stream, LOCK_UN);
+            if ($locked) {
+                flock($stream, LOCK_UN);
+            }
         }
         return $bytes;
     }

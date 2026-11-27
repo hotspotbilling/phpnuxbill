@@ -264,6 +264,9 @@ switch ($action) {
                         require_once $dvc;
                         $partial = null;
                         try {
+                            // a username change still waiting for this plan's device: the account there has the old name, so it is
+                            // renamed first and the removal below finds it (a refused rename stops here, and the plan stays on)
+                            Package::replayPendingRenames($p, $id_customer);
                             $r = (new $p['device'])->remove_customer($c, $p);
                             if (is_string($r) && $r !== '') {
                                 $partial = $r; // MikrotikPppoe returns its partial result
@@ -305,6 +308,18 @@ switch ($action) {
         if (!Csrf::check($csrf_token)) {
             r2(getUrl('customers/view/') . $id_customer, 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
         }
+        // under the lock a password change takes: the customer is read for each plan while it is held, so a newer password saved
+        // meanwhile is not overwritten on a device with an older one. Not where the database frees a held lock when it takes another
+        // (MikrotikVpn::nestedLocks() false): the VPN device takes its own there, as for an edit
+        $syncHold = (class_exists('MikrotikVpn') || DeviceLoader::load('MikrotikVpn')) ? MikrotikVpn::nestedLocks() : true;
+        if ($syncHold) {
+            if (!Package::passwordLock((int) $id_customer)) {
+                r2(getUrl('customers/view/') . $id_customer, 'e', Lang::T('This customer is being changed by another request. Try again in a moment.'));
+            }
+            register_shutdown_function(function () use ($id_customer) {
+                Package::passwordLock((int) $id_customer, false);
+            });
+        }
         $bs = ORM::for_table('tbl_user_recharges')->where('customer_id', $id_customer)->where('status', 'on')->findMany();
         if ($bs) {
             $routers = [];
@@ -328,21 +343,7 @@ switch ($action) {
                             try {
                                 // a username change that could not be sent to this plan's device (no driver then): done first, so the old
                                 // account is renamed and not left beside a new one
-                                $pend = json_decode((string) User::getAttribute('Pending Rename ' . $p['id'], $id_customer), true);
-                                if (is_array($pend) && $pend) {
-                                    foreach ($pend as $pr) {
-                                        (new $p['device'])->change_username($p, $pr[0], $pr[1]);
-                                    }
-                                    // only the entries replayed are removed: a rename added by an edit meanwhile is kept
-                                    $now = json_decode((string) User::getAttribute('Pending Rename ' . $p['id'], $id_customer), true);
-                                    $left = [];
-                                    foreach ((is_array($now) ? $now : []) as $e) {
-                                        if (!in_array($e, $pend, true)) {
-                                            $left[] = $e;
-                                        }
-                                    }
-                                    User::setAttribute('Pending Rename ' . $p['id'], $left ? json_encode($left) : '', $id_customer);
-                                }
+                                Package::replayPendingRenames($p, $id_customer);
                                 if (method_exists($p['device'], 'sync_customer')) {
                                     $syncRes = (new $p['device'])->sync_customer($c, $p);
                                 } else {

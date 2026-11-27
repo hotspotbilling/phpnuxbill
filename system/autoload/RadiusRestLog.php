@@ -23,7 +23,8 @@ class RadiusRestLog
 
     /**
      * Where the log is written: system/logs/ (denied over HTTP, and not touched when the cache is cleared). Where that folder is
-     * not writable the cache folder is used, which does not survive a cache clean-up.
+     * not writable the cache folder is used (denied over HTTP too, by system/cache/.htaccess), under the same secret name, which
+     * does not survive a cache clean-up.
      */
     public static function file(): string
     {
@@ -32,7 +33,7 @@ class RadiusRestLog
         if (is_dir($logs) && is_writable($logs)) {
             return $logs . DIRECTORY_SEPARATOR . 'radius_rest.' . self::secret() . '.log';
         }
-        return self::legacyFile();
+        return rtrim((string) $CACHE_PATH, '/\\') . DIRECTORY_SEPARATOR . 'radius_rest.' . self::secret() . '.log';
     }
 
     /** The primary (hashed) log path, whether or not it is the one written to now: kept in the read/clear inventory */
@@ -42,8 +43,11 @@ class RadiusRestLog
         return rtrim((string) $root_path, '/\\') . DIRECTORY_SEPARATOR . 'system' . DIRECTORY_SEPARATOR . 'logs' . DIRECTORY_SEPARATOR . 'radius_rest.' . self::secret() . '.log';
     }
 
-    /** The lock every change to the log (append, rotate, clear) is made under: a file of its own, never rotated */
-    private static function lockHandle()
+    /**
+     * The lock every change to the log (append, rotate, clear) is made under: a file of its own, never rotated. $waitMs: how long to
+     * wait for it at most (null: as long as it takes). Null when it is not held.
+     */
+    private static function lockHandle(?int $waitMs = null)
     {
         global $CACHE_PATH, $root_path;
         $logs = rtrim((string) $root_path, '/\\') . DIRECTORY_SEPARATOR . 'system' . DIRECTORY_SEPARATOR . 'logs';
@@ -52,7 +56,16 @@ class RadiusRestLog
         if (!$h) {
             return null;
         }
-        if (!flock($h, LOCK_EX)) {
+        $held = false;
+        if ($waitMs === null) {
+            $held = flock($h, LOCK_EX);
+        } else {
+            $until = microtime(true) + $waitMs / 1000;
+            while (!($held = flock($h, LOCK_EX | LOCK_NB)) && microtime(true) < $until) {
+                usleep(5000);
+            }
+        }
+        if (!$held) {
             fclose($h);
             return null;
         }
@@ -80,12 +93,25 @@ class RadiusRestLog
         return rtrim((string) $CACHE_PATH, '/\\') . DIRECTORY_SEPARATOR . 'radius_rest.log';
     }
 
-    /** @return string[] every file that can hold entries, newest first */
+    /**
+     * @return string[] every file that can hold entries, newest first: the current one, then any other secret-named log in the logs
+     * and cache folders (one written under an earlier database password, say), then the fixed names of earlier versions
+     */
     private static function files(): array
     {
+        global $CACHE_PATH, $root_path;
         $f = self::file();
         $hashed = self::hashedFile();
-        $all = [$f, $f . '.1', $hashed, $hashed . '.1', self::plainFile(), self::plainFile() . '.1', self::legacyFile(), self::legacyFile() . '.1'];
+        $all = [$f, $f . '.1', $hashed, $hashed . '.1'];
+        $logs = rtrim((string) $root_path, '/\\') . DIRECTORY_SEPARATOR . 'system' . DIRECTORY_SEPARATOR . 'logs';
+        foreach ([$logs, rtrim((string) $CACHE_PATH, '/\\')] as $dir) {
+            foreach (@scandir($dir) ?: [] as $n) {
+                if (preg_match('/^radius_rest\.[0-9a-f]{16}\.log$/', $n)) {
+                    array_push($all, $dir . DIRECTORY_SEPARATOR . $n, $dir . DIRECTORY_SEPARATOR . $n . '.1');
+                }
+            }
+        }
+        array_push($all, self::plainFile(), self::plainFile() . '.1', self::legacyFile(), self::legacyFile() . '.1');
         return array_values(array_unique($all));
     }
 
@@ -106,7 +132,9 @@ class RadiusRestLog
             if ($line === false) {
                 return;
             }
-            $lock = self::lockHandle();
+            // written while the router waits for its answer: the lock is waited for briefly (another writer holds it for one short
+            // write), and the line is given up rather than holding the answer
+            $lock = self::lockHandle(250);
             if (!$lock) {
                 return;
             }
@@ -177,15 +205,16 @@ class RadiusRestLog
     {
         $ok = true;
         $lock = self::lockHandle();
+        if (!$lock) {
+            return false; // without the lock a writer could be rotating or appending: nothing is deleted
+        }
         foreach (self::files() as $file) {
             if (is_file($file) && !@unlink($file)) {
                 $ok = false;
             }
         }
-        if ($lock) {
-            flock($lock, LOCK_UN);
-            fclose($lock);
-        }
+        flock($lock, LOCK_UN);
+        fclose($lock);
         return $ok;
     }
 }

@@ -796,7 +796,7 @@
                     <div class="form-group">
                         <label class="col-md-3 control-label" for="frrest_keep_days">{Lang::T('Keep Finished Sessions (days)')}</label>
                         <div class="col-md-5">
-                            <input type="text" inputmode="numeric" pattern="[0-9]{literal}{1,6}{/literal}" maxlength="6" class="form-control" id="frrest_keep_days" name="frrest_keep_days"
+                            <input type="text" inputmode="numeric" pattern="[0-9]{literal}{1,6}{/literal}" maxlength="6" required class="form-control" id="frrest_keep_days" name="frrest_keep_days"
                                 value="{$_c['frrest_keep_days']|default:'0'|escape}">
                         </div>
                         <p class="help-block col-md-4">{Lang::T('For radius.php (REST): the cron removes finished sessions older than this many days, so the accounting table stays small and RADIUS stays fast. Sessions inside a customer\'s active plan are always kept, as limited plans count their usage from them. 0 keeps every session.')}</p>

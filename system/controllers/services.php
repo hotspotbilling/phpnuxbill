@@ -77,7 +77,9 @@ $planUpdateDevice = function ($d, $old) {
         if (is_array($saved) && isset($saved['name_plan'])) {
             $from = ORM::for_table('tbl_plans')->create();
             foreach ($saved as $k => $v) {
-                $from->$k = $v;
+                if ($k !== '__target') {
+                    $from->$k = $v;
+                }
             }
         }
     }
@@ -87,7 +89,8 @@ $planUpdateDevice = function ($d, $old) {
         if (!$note) {
             $note = ORM::for_table('tbl_appconfig')->create();
             $note->setting = $key;
-            $note->value = json_encode($old->as_array());
+            // the note says which profile name it was made for (Package::renameAuthorized): it never authorises another one
+            $note->value = json_encode($old->as_array() + ['__target' => (string) $d['name_plan']]);
             $note->save();
         }
         throw $e;

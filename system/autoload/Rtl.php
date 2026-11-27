@@ -29,7 +29,7 @@ class Rtl
     const OWN_RTL = ['sweetalert2', 'select2'];
 
     /** Bumped when the mirroring changes, so the copies already made are made again */
-    const VERSION = 10;
+    const VERSION = 11;
 
     /**
      * Put on what has been mirrored already. Smarty runs the filter on fetch() as well as display(), so a part fetched and then
@@ -635,12 +635,13 @@ class Rtl
         if ($css === null) {
             return null;
         }
-        // a grouping rule marked @noflip (@media, @supports, ...) keeps every rule inside it as it is: the whole block is put
-        // aside, its braces counted, before the innermost rules are read
+        // a rule marked @noflip (a grouping rule such as @media, or a selector) keeps every rule inside it as it is, and so does a
+        // rule whose selector is written for right to left already ([dir="rtl"] ..., :dir(rtl), .rtl): the whole block is put aside,
+        // its braces counted, before the innermost rules are read, so its nested rules are not mirrored either
         $kept = [];
         $out = '';
         $pos = 0;
-        while (preg_match('/\x01\d+n\x01(?:\s|\x01\d+c\x01)*@[a-z-]+[^{};]*\{/i', $css, $g, PREG_OFFSET_CAPTURE, $pos)) {
+        while (preg_match('/\x01\d+n\x01(?:\s|\x01\d+c\x01)*[^{};\s\x01][^{};]*\{|(?<=[{};]|^)[^{};]*?(?:\[\s*dir\s*=|:dir\(\s*rtl|[-_]rtl\b|\.rtl\b)[^{};]*\{/i', $css, $g, PREG_OFFSET_CAPTURE, $pos)) {
             $start = $g[0][1];
             $i = $start + strlen($g[0][0]);
             for ($depth = 1, $len = strlen($css); $i < $len && $depth > 0; $i++) {

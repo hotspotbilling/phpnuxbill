@@ -80,6 +80,9 @@ $joinAddress = function ($host, $port) {
         if (!$embeddedOk(trim($p0))) {
             return $host;
         }
+        if (trim($h0) === '') {
+            return $host; // ":8877": no host to put the port on; kept as typed and refused by the address checks
+        }
         $host = $h0; // a port typed into the address too: the port field wins
     }
     if ((int) $port === 8728) {
@@ -752,7 +755,8 @@ switch ($action) {
                         continue;
                     }
                     $p = ORM::for_table('tbl_plans')->where('id', $tur['plan_id'])->where('routers', $d['name'])->find_one();
-                    $c = ORM::for_table('tbl_customers')->find_one($tur['customer_id']);
+                    // a voucher-only recharge (customer ID 0) has no customer row: it is sent as the voucher code, as when it was redeemed
+                    $c = (int) $tur['customer_id'] === 0 ? Package::voucherCustomer($tur) : ORM::for_table('tbl_customers')->find_one($tur['customer_id']);
                     // the device sends a customer to its plan's router: a plan now on another router is not this router's to sync
                     if (!$p || !$c) {
                         $failed[] = $tur['username'];
@@ -908,6 +912,9 @@ switch ($action) {
                         $unsure = count($chunk);
                     }
                     if ($stopped !== null) {
+                        // what was never sent (the batches after this one) is counted apart from this failed batch
+                        $notSent = count($ids) - ($ci + 1) * 50;
+                        $notSent = $notSent > 0 ? $notSent : 0;
                         break;
                     }
                     $removed += count($chunk);
@@ -941,6 +948,7 @@ switch ($action) {
                 $b = new \PEAR2\Net\RouterOS\Request('/system/backup/save');
                 $b->setArgument('name', $file);
                 $b->setArgument('password', $password);
+                $b->setArgument('dont-encrypt', 'no'); // encrypted, said explicitly (a router that cannot refuses the command: no backup is made)
                 if (($err = $rosError($rosSend($c, $b, RouterApi::now() + 30))) !== null) {
                     throw new Exception($err);
                 }
@@ -1344,7 +1352,18 @@ switch ($action) {
                                         if ($dp !== '' && (($dp[0] === '!') === in_array(ltrim($dp, '!'), ['tcp', '6'], true))) {
                                             continue;
                                         }
-                                        if ($hostIn($w['dst-host']) !== false && $portIn($w['dst-port']) !== false) {
+                                        $dh = $hostIn($w['dst-host']);
+                                        $dpo = $portIn($w['dst-port']);
+                                        if ($dh !== false && $dpo !== false) {
+                                            // surely blocking (host and port certain, no source or address condition): the warning stays.
+                                            // Any condition this check cannot judge makes it unknown instead, not "no rule"
+                                            $cond = $dh !== true || $dpo !== true;
+                                            foreach (['dst-address', 'src-address', 'src-address-list', 'dst-address-list', 'server'] as $k) {
+                                                $cond = $cond || trim((string) $w[$k]) !== '';
+                                            }
+                                            if ($cond) {
+                                                $found = null;
+                                            }
                                             break;
                                         }
                                         continue;
@@ -1969,6 +1988,11 @@ switch ($action) {
                 $d->save();
                 // routers saved before names were checked may share one: then the rows naming it cannot be told apart, and
                 // they stay with the name (the other router) rather than perhaps moving that router's customers to this one
+                // payment gateway rows carry the router's id as well: those of this router are told apart by it, so their name follows
+                // (the payment callback reads the name) without touching the other router's rows
+                if ($shared = $renamed && ORM::for_table('tbl_routers')->where('name', $oldname)->where_not_equal('id', $d['id'])->count() > 0) {
+                    ORM::raw_execute("UPDATE `tbl_payment_gateway` SET `routers` = ? WHERE `routers` = ? AND `routers_id` = ?", [$name, $oldname, (int) $d['id']]);
+                }
                 $shared = $renamed && ORM::for_table('tbl_routers')->where('name', $oldname)->where_not_equal('id', $d['id'])->count() > 0;
                 if ($renamed && !$shared) {
                     // one UPDATE per table rather than a read and then a save of each row: inside the transaction a read sees

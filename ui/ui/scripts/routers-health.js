@@ -127,6 +127,7 @@
             L.cpu = [];
             L.mem = [];
             L.rate = Object.create(null);
+            L.ids = Object.create(null);
             L.iface = null;
             L.boot = L.up = null;
             L.gap = false;
@@ -179,6 +180,10 @@
             var p = L.prev[i.name];
             // an interface with the same name but another internal id is another interface (removed and made again): a new baseline
             if (p && (p.id || '') !== (i.id || '')) { p = null; delete L.rate[i.name]; } // (the old interface's readings are not the new one's)
+            // the baseline was cleared (a pause, a failed reading): the id seen last is kept apart, so a returning interface with
+            // another id still starts its history again, and the same one keeps it with a gap
+            if (!p && L.ids[i.name] !== undefined && L.ids[i.name] !== (i.id || '')) delete L.rate[i.name];
+            L.ids[i.name] = i.id || '';
             if (!p && L.rate[i.name] && L.rate[i.name].length) {
                 // a new baseline after a failed reading or a pause: a gap in the graph, so the next speed is not joined to the
                 // last one from before
@@ -254,7 +259,12 @@
             + (empty ? '<span class="rt-chart__wait">' + esc(t.measuring) + '</span>' : '')
             + '<div class="rt-chart__tip" hidden></div></div>';
         hover.redraw = false;
-        if (empty) return;
+        if (empty) {
+            // the focused plot is gone: the chart box takes the focus so it is not lost to the page
+            if (hadFocus) { box.setAttribute('tabindex', '-1'); box.focus({ preventScroll: true }); }
+            return;
+        }
+        box.removeAttribute('tabindex');
         var plot = box.firstChild;
         var el = plot.querySelector('svg');
         var cross = el.querySelector('.rt-chart__cross');
@@ -299,8 +309,10 @@
             // beside the crosshair, on the side with more room, so it never covers the lines at that moment
             var left = x / W * r.width;
             var flip = left > r.width / 2;
-            tip.style.left = (flip ? left - 10 : left + 10) + 'px';
-            tip.style.transform = flip ? 'translateX(-100%)' : 'none';
+            var tw = tip.offsetWidth, pos = flip ? left - 10 - tw : left + 10;
+            pos = Math.max(0, Math.min(pos, r.width - tw)); // inside the plot, whichever side was preferred
+            tip.style.left = pos + 'px';
+            tip.style.transform = 'none';
             if (speak && said) said.textContent = clock(tm) + ': ' + (words.length ? words.join(', ') : '—');
         }
         function move(ev) {
@@ -533,8 +545,13 @@
                     return d;
                 }
                 data[id] = d;
-                remember(id, d);
-                if (live[id]) panel(id, d);
+                // a reading that cannot be drawn must not stop the polling: tick() schedules the next one from the result
+                try {
+                    remember(id, d);
+                    if (live[id]) panel(id, d);
+                } catch (e) {
+                    return { ok: false, error: t.fail };
+                }
                 return d;
             });
     }
@@ -581,7 +598,7 @@
     }
     function start(id) {
         // prev and rate are keyed by interface name: maps without inherited names, so "constructor" is an interface like any other
-        var L = live[id] || (live[id] = { cpu: [], mem: [], prev: Object.create(null), ifs: Object.create(null), rate: Object.create(null), iface: null, gen: 0, hover: { load: { f: null, at: null }, traffic: { f: null, at: null } } });
+        var L = live[id] || (live[id] = { cpu: [], mem: [], prev: Object.create(null), ifs: Object.create(null), rate: Object.create(null), ids: Object.create(null), iface: null, gen: 0, hover: { load: { f: null, at: null }, traffic: { f: null, at: null } } });
         clearTimeout(L.timer);
         L.gen++;
         L.suspended = false;

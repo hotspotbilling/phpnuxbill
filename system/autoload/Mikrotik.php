@@ -21,8 +21,14 @@ class Mikrotik
             return null;
         }
         // host and port the way the router form saves them: host, host:port, [IPv6]:port or a bare IPv6 address
-        [$host, $saved] = RouterAddress::split($ip);
-        $p = ($port) ? $port : (($saved ?? null) ? $saved : null);
+        // a port given by the caller is used as it is: the saved one is then not read (nor refused when it is not valid)
+        if ($port) {
+            $host = RouterAddress::host($ip);
+            $p = $port;
+        } else {
+            [$host, $saved] = RouterAddress::split($ip);
+            $p = $saved ?? null;
+        }
         // through RouterApi: API-SSL on port 8729, a time limit on every read, and a connection that can be dropped
         // each read waits a few times the connect limit (3 to 30 seconds): a caller that asks for a quick answer (the dashboard
         // passes 1) gets one, and the default 8 still leaves room for a long print

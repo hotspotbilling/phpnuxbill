@@ -133,6 +133,11 @@ class Radius
 
     public function change_username($plan, $from, $to)
     {
+        // the deactivation marker belongs to the username: it follows the rename, or a placeholder password would lose it
+        if ($this->deactivatedMarker($from) !== null) {
+            $this->deactivatedMarker($to, true);
+            $this->deactivatedMarker($from, false);
+        }
         $c = $this->getTableCustomer()->where_equal('username', $from)->findMany();
         if ($c) {
             foreach ($c as $u) {
@@ -279,9 +284,15 @@ class Radius
             if ($r) {
                 // no need to delete, because it will make ID got higher
                 // we just change the password
+                // the marker first: a placeholder is never left without one (a renewal tells a deactivated account by it)
+                if (!$this->deactivatedMarker($username, true)) {
+                    throw new Exception('The deactivation marker for ' . $username . ' could not be saved: the account was not deactivated.');
+                }
                 $r->value = md5(time() . $username . $radius_pass);
-                $r->save();
-                $this->deactivatedMarker($username, true); // the password is a placeholder from now on, until a renewal restores it
+                if ($r->save() === false) {
+                    $this->deactivatedMarker($username, false); // the password is unchanged: no marker
+                    throw new Exception('The password of ' . $username . ' could not be replaced: the account was not deactivated.');
+                }
                 if ($radiusDisconnect)
                     return $this->disconnectCustomer($username);
             }
@@ -304,11 +315,11 @@ class Radius
             $row = ORM::for_table('tbl_appconfig')->create();
             $row->setting = $key;
             $row->value = '1';
-            $row->save();
+            return $row->save() !== false;
         } elseif (!$set && $row) {
             $row->delete();
         }
-        return null;
+        return $set ? true : null;
     }
 
     public function customerDelete($username)
@@ -425,6 +436,23 @@ class Radius
     }
 
 
+    /** Whether the username has another live RADIUS dial (PPPOE / VPN) recharge, which shares its Cleartext-Password row */
+    private function sharesLiveDialPlan($customer, $plan)
+    {
+        $turs = ORM::for_table('tbl_user_recharges')->where('username', $customer['username'])->where('status', 'on')
+            ->where_in('type', ['PPPOE', 'VPN'])->where_not_equal('plan_id', $plan['id'])->find_many();
+        foreach ($turs as $tur) {
+            if (strtotime($tur['expiration'] . ' ' . $tur['time']) <= time()) {
+                continue;
+            }
+            $p = ORM::for_table('tbl_plans')->where('id', $tur['plan_id'])->find_one();
+            if ($p && (!empty($p['is_radius']) || stripos((string) $p['device'], 'Radius') === 0)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public function customerUpsert($customer, $plan) //Update or Insert customer plan
     {
         // renewing a VPN keeps the password it already dials with (changed through customerPassword()), but only while the account
@@ -442,7 +470,13 @@ class Radius
         } elseif (in_array($plan['type'], ['PPPOE', 'VPN'], true)) { // a dialled connection: the dial password
             $ok = $this->upsertCustomer($customer['username'], 'Cleartext-Password', (empty($customer['pppoe_password'])) ? $customer['password'] : $customer['pppoe_password']) && $ok;
         } else {
-            $ok = $this->upsertCustomer($customer['username'], 'Cleartext-Password',  $customer['password']) && $ok;
+            // as Package::sendPassword: a hotspot plan that shares the account's one Cleartext-Password row with a live dial
+            // (PPPoE / VPN) plan keeps the dial password, or its renewal would break the connection the dial plan uses
+            $pass = $customer['password'];
+            if (!empty($customer['pppoe_password']) && (string) $customer['pppoe_password'] !== (string) $customer['password'] && $this->sharesLiveDialPlan($customer, $plan)) {
+                $pass = $customer['pppoe_password'];
+            }
+            $ok = $this->upsertCustomer($customer['username'], 'Cleartext-Password', $pass) && $ok;
         }
         if ($ok && $placeholder) {
             $this->deactivatedMarker($customer['username'], false); // the configured credential is back

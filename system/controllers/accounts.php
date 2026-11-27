@@ -40,7 +40,12 @@ switch ($action) {
             }
             // every way out below that does not finish the change lets the lock go first (it would otherwise be held until the
             // request ends and its database connection closes)
-            $user = ORM::for_table('tbl_customers')->find_one($lockedId);
+            try {
+                $user = ORM::for_table('tbl_customers')->find_one($lockedId);
+            } catch (Throwable $readErr) {
+                Package::passwordLock($lockedId, false);
+                throw $readErr;
+            }
             if (!$user) {
                 Package::passwordLock($lockedId, false);
                 r2(getUrl('accounts/change-password'), 'e', Lang::T('Incorrect Current Password'));

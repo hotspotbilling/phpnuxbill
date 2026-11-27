@@ -211,7 +211,10 @@
     function loadIfaces(id, pane) {
         return request('interfaces', id).then(function (d) {
             if (!d.ok) { pane.innerHTML = head(t.name) + fail(d); return; }
-            var dyn = d.items.filter(function (i) { return i.dynamic; }).length;
+            // PHP writes an array whose keys have gaps as an object: its values are the interfaces
+            var items = Array.isArray(d.items) ? d.items : (d.items && typeof d.items === 'object' ? Object.keys(d.items).map(function (k) { return d.items[k]; }) : []);
+            d.items = items;
+            var dyn = items.filter(function (i) { return i.dynamic; }).length;
             listView(pane, (d.total || d.items.length) + ' ' + t.interfaces, {
                 rows: d.items,
                 capped: d.total > d.items.length ? t.capped.replace('%s', d.items.length) : '',
@@ -378,8 +381,10 @@
                 tip.innerHTML = '<small>' + esc(stamp(tm, true)) + '</small>' + rows;
                 tip.hidden = false;
                 var left = x / W * r.width, flip = left > r.width / 2;
-                tip.style.left = (flip ? left - 10 : left + 10) + 'px';
-                tip.style.transform = flip ? 'translateX(-100%)' : 'none';
+                var tw = tip.offsetWidth, pos = flip ? left - 10 - tw : left + 10;
+            pos = Math.max(0, Math.min(pos, r.width - tw)); // inside the plot, whichever side was preferred
+            tip.style.left = pos + 'px';
+            tip.style.transform = 'none';
                 if (speak) said.textContent = stamp(tm, true) + ': ' + (words.length ? words.join(', ') : '—');
             }
             function hide() {

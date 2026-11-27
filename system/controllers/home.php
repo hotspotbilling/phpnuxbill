@@ -117,6 +117,11 @@ if (isset($_GET['sync']) && !empty($_GET['sync'])) {
     $_bill = User::_billing();
     foreach ($_bill as $tur) {
         if ($tur['status'] == 'on') {
+            // past its expiry but still on (the cron has not taken it off yet, or is retrying a clean-up): access is not sent back
+            if (strtotime($tur['expiration'] . ' ' . $tur['time']) <= time()) {
+                $log .= "SKIPPED (expired) : $tur[namebp], $tur[type], $tur[routers]<br>";
+                continue;
+            }
             $p = ORM::for_table('tbl_plans')->findOne($tur['plan_id']);
             if ($p) {
                 $c = ORM::for_table('tbl_customers')->findOne($tur['customer_id']);
@@ -306,6 +311,10 @@ if (isset($_GET['recharge']) && !empty($_GET['recharge'])) {
         App::setToken(_get('stoken'), 1); // consume token, prevent replay
         _log('User ' . $bill['username'] . ' Deactivate ' . $bill['namebp'], 'Customer', $bill['customer_id']);
         Message::sendTelegram('User u' . $bill['username'] . ' Deactivate ' . $bill['namebp']);
+        if ($cleanupPending) {
+            // as for an unfinished removal above: the plan ends now, the cron finishes the router step, and it is not reported as done
+            r2(getUrl('home'), 'w', Lang::T('The router did not finish taking the access off, so the plan was not marked as expired. Contact support if this stays.'));
+        }
         r2(getUrl('home'), 's', 'Success deactivate ' . $bill['namebp']);
     } else {
         r2(getUrl('home'), 'e', 'No Active Plan');

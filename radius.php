@@ -108,16 +108,21 @@ try {
             if ($onOff !== '') {
                 // the same NAS key a session is stored under: the address, otherwise the NAS-Identifier
                 $nasKey = RadiusSessions::normalizeNas(_req('nasIpAddress', _req('nasipaddress')));
+                $byId = '';
                 if ($nasKey === '') {
-                    $nasKey = mb_substr(trim((string) _req('nasid')), 0, 45);
+                    $nasKey = RadiusSessions::nasIdKey(_req('nasid')); // the whole identifier, hashed: never cut
+                    $byId = (string) _req('nasid'); // its sessions from before the upgrade have a blank address and this identifier
                 }
                 try {
-                    $closed = RadiusSessions::closeNas($nasKey, $receivedAt);
+                    $closed = RadiusSessions::closeNas($nasKey, $receivedAt, $byId);
                     RadiusRestLog::write('info', ($nasKey === '' ? "{$onOff} from a NAS that sent no NAS-IP-Address or NAS-Identifier: no sessions closed"
                         : "{$onOff} from NAS {$nasKey} (it restarted, or its RADIUS accounting was switched on or off): {$closed} open session(s) closed as Stale. "
                         . 'A session that is still up reopens with its next update.'), radius_log_context());
                 } catch (Throwable $e) {
-                    radius_log("{$onOff} from NAS {$nasKey}: its open sessions could not be closed: " . $e->getMessage());
+                    // nothing was changed: not acknowledged, so FreeRADIUS sends no Accounting-Response and the NAS sends it again
+                    // (as for a Stop that could not be kept, below)
+                    radius_log("{$onOff} from NAS {$nasKey}: its open sessions could not be closed, the NAS is asked to send it again: " . $e->getMessage());
+                    show_radius_result(['Reply-Message' => 'Not stored, please resend'], 503);
                 }
                 show_radius_result(['Reply-Message' => 'Accepted'], 200);
                 die();
@@ -147,7 +152,7 @@ try {
                 // see the 2026.11.28 update). Never the address the request came from: that is FreeRADIUS's, the same for every NAS
                 // behind it. With neither, the packet has no NAS identity (kept as before, an empty one): the REST mapping must send
                 // NAS-IP-Address or NAS-Identifier for sessions of several NASes to be told apart.
-                $nasIpAddress = mb_substr(trim((string) _req('nasid')), 0, 45);
+                $nasIpAddress = RadiusSessions::nasIdKey(_req('nasid'));
                 if ($nasIpAddress !== '') {
                     // a session whose Start was stored before the upgrade has a blank address and this nasid: its Stop closes that
                     // row instead of adding a second one (a row already under the nasid wins)
@@ -357,12 +362,16 @@ function radius_alert_deliver()
         $GLOBALS['radius_alert_log'] = [];
         $text = (string) ($GLOBALS['radius_alert_text'] ?? '');
         $GLOBALS['radius_alert_text'] = '';
+        // One deadline for the alert and every notification together: 3 s from now once the answer is released, otherwise what is
+        // left of the window FreeRADIUS waits (it gives up after 4 s). Each send gets only the time still left, so all of them
+        // together stay inside it; with under 0.5 s left nothing more starts (an alert not sent is in the log)
+        $deadline = $released ? microtime(true) + 3.0 : (float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true)) + 3.5;
+        $timeLeft = function () use ($deadline) {
+            $left = (int) floor(($deadline - microtime(true)) * 1000);
+            return $left >= 500 ? $left : 0;
+        };
         if ($text !== '') {
-            // the time left of the window FreeRADIUS waits (it gives up after 4 s); a released response has the full budget.
-            // Unreleased with under 0.5 s left nothing can start without holding the answer: no slot is taken, it is in the log
-            $elapsed = microtime(true) - (float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true));
-            $left = (int) floor((3.5 - $elapsed) * 1000);
-            $budget = $released ? 3000 : ($left >= 500 ? $left : 0);
+            $budget = $timeLeft();
             if ($budget > 0 && radius_alert_reserve()) {
                 $GLOBALS['radius_alert_budget_ms'] = $budget;
                 Message::sendTelegram($text);
@@ -372,9 +381,7 @@ function radius_alert_deliver()
         $notes = (array) ($GLOBALS['radius_notify_queue'] ?? []);
         $GLOBALS['radius_notify_queue'] = [];
         foreach ($notes as $note) {
-            $elapsed = microtime(true) - (float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true));
-            $left = (int) floor((3.5 - $elapsed) * 1000);
-            $budget = $released ? 3000 : ($left >= 500 ? $left : 0);
+            $budget = $timeLeft();
             if ($budget <= 0) {
                 break;
             }

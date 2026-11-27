@@ -60,27 +60,36 @@ class App{
         return md5(microtime());
     }
 
+    /**
+     * Marks an action guarded by a one-time link or form value as done. Kept apart from setToken()'s marks (its own list in the
+     * session), so clearVoucher() can only ever take back a mark of this kind: never a token setToken() consumed, which checkToken()
+     * must keep refusing.
+     */
     public static function setVoucher($token, $value){
-        $_SESSION[$token] = $value;
+        if (!isset($_SESSION['app_voucher_marks']) || !is_array($_SESSION['app_voucher_marks'])) {
+            $_SESSION['app_voucher_marks'] = [];
+        }
+        unset($_SESSION['app_voucher_marks'][(string) $token]);
+        $_SESSION['app_voucher_marks'][(string) $token] = $value;
+        // bounded: the oldest marks go first
+        if (count($_SESSION['app_voucher_marks']) > 200) {
+            $_SESSION['app_voucher_marks'] = array_slice($_SESSION['app_voucher_marks'], -150, null, true);
+        }
     }
 
     /** Takes back a setVoucher() mark (the action it guarded failed), so the same link can be used again */
     public static function clearVoucher($token){
-        // only a token of the shape getVoucher()/getToken() issue: a request value must never unset other session state
-        if (is_string($token) && preg_match('/^[a-f0-9]{32}$/', $token)) {
-            unset($_SESSION[$token]);
+        // only setVoucher()'s own list is touched: a request value never unsets other session state or a consumed token
+        if (is_string($token) && $token !== '' && isset($_SESSION['app_voucher_marks']) && is_array($_SESSION['app_voucher_marks'])) {
+            unset($_SESSION['app_voucher_marks'][$token]);
         }
     }
 
     public static function getVoucherValue($key){
-        if(empty($key)){
+        if(empty($key) || !is_scalar($key)){
             return "";
         }
-        if(isset($_SESSION[$key])){
-            return $_SESSION[$key];
-        }else{
-            return "";
-        }
+        return $_SESSION['app_voucher_marks'][(string) $key] ?? "";
     }
 
 }

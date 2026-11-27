@@ -126,12 +126,20 @@ class RouterApi
                 throw new Exception(Lang::T('The router did not answer in time'), 408);
             }
         }
-        // a tag already in use on this client (a /listen of the caller's own, say) is skipped: its replies stay with its callback
-        do {
-            $tag = 'nb' . (++$n);
-        } while (method_exists($c, 'isRequestActive') && $c->isRequestActive($tag));
-        $req = clone $req; // the tag goes on a copy: the caller's request keeps its own tag, sent or not
-        $req->setTag($tag);
+        // the caller's own tag is kept (its replies carry it), and refused as the library refuses it when a request with that tag is
+        // still active. Without one, a tag is made, skipping any already in use on this client (a /listen of the caller's own, say)
+        $tag = (string) $req->getTag();
+        if ($tag !== '') {
+            if (method_exists($c, 'isRequestActive') && $c->isRequestActive($tag)) {
+                throw new \PEAR2\Net\RouterOS\DataFlowException('There must not be multiple active requests sharing a tag.', \PEAR2\Net\RouterOS\DataFlowException::CODE_TAG_UNIQUE);
+            }
+        } else {
+            do {
+                $tag = 'nb' . (++$n);
+            } while (method_exists($c, 'isRequestActive') && $c->isRequestActive($tag));
+            $req = clone $req; // the tag goes on a copy: the caller's request is left without one, as it was
+            $req->setTag($tag);
+        }
         self::transmit($c, $req, $deadline);
         $recvErr = null;
         $recvTimedOut = null;
@@ -270,6 +278,12 @@ class RouterApi
                 $c->sendAsync($req);
             } catch (\PEAR2\Net\Transmitter\Exception | \PEAR2\Net\RouterOS\SocketException $e) {
                 throw $fail($e);
+            } catch (\Throwable $e) {
+                // anything else (a stream argument refused part way, say) may come after some words of the sentence went out: the
+                // connection is dropped, so an unfinished sentence can never be followed by another request on it
+                $c->readDeadline(null);
+                method_exists($c, 'abort') ? $c->abort() : $c->close();
+                throw $e;
             }
         } finally {
             $c->readDeadline($prior);
@@ -422,11 +436,38 @@ class RouterApi
         if (stripos($ip, '::ffff:') === 0 && filter_var(substr($ip, 7), FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
             $ip = substr($ip, 7); // an IPv4 address written as IPv6: judged as the IPv4 address it is
         }
-        $flags = defined('FILTER_FLAG_GLOBAL_RANGE') ? FILTER_FLAG_GLOBAL_RANGE : (FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
-        if ($ip !== '' && filter_var($ip, FILTER_VALIDATE_IP) !== false && filter_var($ip, FILTER_VALIDATE_IP, $flags) === false) {
+        if (self::privatePeer($ip)) {
             return null; // a private, loopback, link-local or carrier (100.64/10) address: not across the internet
         }
         return Lang::T('The backup was not made: the connection to this router is not encrypted and crosses the internet, so the backup password would be readable on the way. Use API-SSL (port 8729) or reach the router over a VPN or private address.');
+    }
+
+    /**
+     * Whether an address is in one of the ranges a plain-API backup may go to: one list, the same on every PHP version. IPv4
+     * 10/8, 172.16/12, 192.168/16 (private), 100.64/10 (carrier), 127/8 (loopback), 169.254/16 (link-local); IPv6 ::1,
+     * fc00::/7 (unique local), fe80::/10 (link-local).
+     */
+    private static function privatePeer($ip)
+    {
+        $bin = filter_var($ip, FILTER_VALIDATE_IP) !== false ? @inet_pton($ip) : false;
+        if ($bin === false) {
+            return false;
+        }
+        $ranges = strlen($bin) === 4
+            ? [['10.0.0.0', 8], ['172.16.0.0', 12], ['192.168.0.0', 16], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16]]
+            : [['::1', 128], ['fc00::', 7], ['fe80::', 10]];
+        foreach ($ranges as [$net, $bits]) {
+            $n = inet_pton($net);
+            $whole = intdiv($bits, 8);
+            if (substr($bin, 0, $whole) !== substr($n, 0, $whole)) {
+                continue;
+            }
+            $rest = $bits % 8;
+            if ($rest === 0 || ((ord($bin[$whole]) ^ ord($n[$whole])) & (0xFF << (8 - $rest)) & 0xFF) === 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The router's row and saved address as one key ("id@host:port"), so progress kept for it ends when it is moved elsewhere */
@@ -603,6 +644,7 @@ class RouterApi
                     // before listing. Used only once that very file is listed, with something in it and an identity; otherwise
                     // saved again (an unacknowledged save is never taken as made)
                     if (!$made && $pendingPath !== '') {
+                        $log[] = $r['name'] . ': ' . Lang::T('an earlier backup was saved but could not be confirmed; it is left on the router, outside the nightly retention (remove it by hand if not needed)') . ' (' . $pendingPath . ')';
                         // The file's identity was not recorded with the save, so a file at that path now cannot be proven to be the one
                         // saved (a same-named file, even of the same size, may be someone else's). It is not adopted as ours: it stays
                         // unowned (never removed), and a new backup is saved and confirmed before anything is pruned.
@@ -636,10 +678,11 @@ class RouterApi
                         $state['routers'][$key] = $s;
                         self::saveBackupState($state);
                         // encrypted with the backup password (never written to the log or the output)
-                        self::run($c, '/system/backup/save', ['name' => $folder . $base, 'password' => $password], self::now() + 60);
+                        self::run($c, '/system/backup/save', ['name' => $folder . $base, 'password' => $password, 'dont-encrypt' => 'no'], self::now() + 60);
                         $savedPath = $folder . $base . '.backup';
-                        // the router acknowledged the save: its name is kept before the files are listed again, so a failed listing
-                        // does not lose it (the next try confirms that file instead of saving another)
+                        // the router acknowledged the save: its name is kept before the files are listed again. If that listing fails,
+                        // the file is saved on the router but not confirmed: the next try does not adopt it by its name (see above), so
+                        // it stays outside the nightly retention (never counted, never removed) and the output names it
                         $s['pending'] = $savedPath;
                         $state['routers'][$key] = $s;
                         self::saveBackupState($state);

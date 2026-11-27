@@ -193,7 +193,7 @@ class MikrotikHotspot
         }
     }
 
-    function add_plan($plan)
+    function add_plan($plan, $checked = false)
     {
         $mikrotik = $this->info($plan['routers']);
         $client = $this->getClient($mikrotik['ip_address'], $mikrotik['username'], $mikrotik['password']);
@@ -216,12 +216,16 @@ class MikrotikHotspot
 			$rate = '';
 		}
         $addRequest = new RouterOS\Request('/ip/hotspot/user/profile/add');
-        $client->sendSync(
+        $res = $client->sendSync(
             $addRequest
                 ->setArgument('name', $plan['name_plan'])
                 ->setArgument('shared-users', $plan['shared_users'])
                 ->setArgument('rate-limit', $rate)
         );
+        // an update that had to create the profile must not read as done when the router refused it (a plain add stays silent: Sync re-adds existing profiles)
+        if ($checked && ($err = RouterApi::error($res)) !== null) {
+            throw new Exception(Lang::T('The router refused the command') . ': ' . $err);
+        }
     }
 
     function online_customer($customer, $router_name)
@@ -288,12 +292,12 @@ class MikrotikHotspot
             $profileID = $resNew->getProperty('.id');
             // a profile already under the new name is ours only when an earlier save of this plan failed after the rename (the note that
             // services.php keeps, plan_rename_pending_<id>): otherwise it is someone else's, and is reported, never overwritten
-            if (!empty($profileID) && !ORM::for_table('tbl_appconfig')->where('setting', 'plan_rename_pending_' . (int) $new_plan['id'])->find_one()) {
+            if (!empty($profileID) && !Package::renameAuthorized($new_plan)) {
                 throw new Exception(Lang::T('A profile named') . ' "' . $new_plan['name_plan'] . '" ' . Lang::T('already exists on the router and was not made by this plan, so nothing was changed. Rename or remove it there, or choose another plan name.'), 409);
             }
         }
         if (empty($profileID)) {
-            $this->add_plan($new_plan);
+            $this->add_plan($new_plan, true);
         } else {
             $bw = ORM::for_table("tbl_bandwidth")->find_one($new_plan['id_bw']);
             if ($bw['rate_down_unit'] == 'Kbps') {
@@ -387,6 +391,7 @@ class MikrotikHotspot
         if ($_app_stage == 'Demo') {
             return null;
         }
+        $this->assertLimitType($plan); // no caller may send a Limited plan with an unknown limit type as unlimited
         $addRequest = new RouterOS\Request('/ip/hotspot/user/add');
         $addRequest
             ->setArgument('name', $customer['username'])

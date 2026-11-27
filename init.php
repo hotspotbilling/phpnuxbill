@@ -118,7 +118,9 @@ if (!$radiusLight) {
     PluginLoader::loadAll();
 }
 
-$result = ORM::for_table('tbl_appconfig')->find_many();
+// records kept in this table that are not settings are left out (read where they are needed): the finished voucher forms, the
+// router renames waiting for the cron, and the time each NAS last restarted its RADIUS accounting
+$result = ORM::for_table('tbl_appconfig')->where_raw("setting NOT LIKE 'voucher\\_form\\_%' AND setting NOT LIKE 'router\\_rename\\_repair%' AND setting NOT LIKE 'radius\\_nas\\_reset\\_%'")->find_many();
 foreach ($result as $value) {
     $config[$value['setting']] = $value['value'];
 }

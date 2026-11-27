@@ -99,6 +99,18 @@ class Package
     public static function redeemVoucher($v, $customerId, $username, $code)
     {
         $db = ORM::get_db();
+        // One router for the whole redemption: the voucher's. The recharge looks up and saves the customer's plans on the router it is
+        // given (the voucher's) while the device is sent to the router the plan is on: a plan moved to another router since the
+        // voucher was made would split the two. Refused then, before the voucher is claimed, so it stays unused. (A RADIUS plan has
+        // no router of its own.)
+        $vp = ORM::for_table('tbl_plans')->select('routers')->find_one((int) $v['id_plan']);
+        if ($vp && (string) $vp['routers'] !== '' && (string) $vp['routers'] !== (string) $v['routers']) {
+            try {
+                _log("Voucher #{$v['id']} not redeemed: its plan is now on router " . $vp['routers'] . ', the voucher is for ' . $v['routers'], 'Voucher');
+            } catch (Throwable $ignored) {
+            }
+            return false;
+        }
         $claimedAt = date('Y-m-d H:i:s');
         $st = $db->prepare("UPDATE `tbl_voucher` SET `status` = '1', `used_date` = ?" . ($username !== null ? ', `user` = ?' : '') . " WHERE `id` = ? AND `status` = '0'");
         $st->execute(array_merge([$claimedAt], $username !== null ? [$username] : [], [(int) $v['id']]));
@@ -1137,13 +1149,11 @@ class Package
             } catch (Throwable $e2) {
                 _log('Router rename not followed by ' . $table . ' ' . implode(',', $ids) . ': ' . $e2->getMessage(), 'Package');
                 // kept for the cron (repairRenames), which tries again until the rows are on the router's current name
+                // one row per repair (inserted, never read and written back), so two requests adding one at once cannot lose either
                 try {
-                    $row = ORM::for_table('tbl_appconfig')->where('setting', 'router_rename_repair')->find_one() ?: ORM::for_table('tbl_appconfig')->create();
-                    $list = json_decode((string) ($row['value'] ?? ''), true);
-                    $list = is_array($list) ? $list : [];
-                    $list[] = ['table' => $table, 'ids' => $ids, 'name' => (string) $router_name, 'router' => (int) $router_id];
-                    $row->setting = 'router_rename_repair';
-                    $row->value = json_encode(array_slice($list, -500));
+                    $row = ORM::for_table('tbl_appconfig')->create();
+                    $row->setting = 'router_rename_repair_' . bin2hex(random_bytes(8));
+                    $row->value = json_encode(['table' => $table, 'ids' => $ids, 'name' => (string) $router_name, 'router' => (int) $router_id]);
                     $row->save();
                 } catch (Throwable $e3) {
                     // the log line above is all that is left of it
@@ -1158,29 +1168,72 @@ class Package
      */
     public static function repairRenames()
     {
-        $row = ORM::for_table('tbl_appconfig')->where('setting', 'router_rename_repair')->find_one();
-        $list = $row ? json_decode((string) $row['value'], true) : null;
-        if (!is_array($list) || !$list) {
-            return 0;
-        }
-        $left = [];
+        // each repair is a row of its own (router_rename_repair_<random>; the single list row of earlier versions too): a row is
+        // removed by its id once all it holds has run, so a repair added while this runs is never lost
+        $rows = ORM::for_table('tbl_appconfig')->where_raw("setting = 'router_rename_repair' OR setting LIKE 'router\\_rename\\_repair\\_%'")->find_many();
         $done = 0;
-        foreach ($list as $e) {
-            $ids = array_values(array_filter(array_map('intval', (array) ($e['ids'] ?? []))));
-            if (!$ids || !in_array($e['table'] ?? '', ['tbl_user_recharges', 'tbl_transactions', 'tbl_voucher', 'tbl_payment_gateway'], true) || empty($e['router'])) {
-                continue; // not an entry this can act on
+        foreach ($rows as $row) {
+            $value = json_decode((string) $row['value'], true);
+            $list = is_array($value) && isset($value['table']) ? [$value] : (is_array($value) ? $value : []);
+            $left = [];
+            foreach ($list as $e) {
+                $ids = array_values(array_filter(array_map('intval', (array) ($e['ids'] ?? []))));
+                if (!$ids || !in_array($e['table'] ?? '', ['tbl_user_recharges', 'tbl_transactions', 'tbl_voucher', 'tbl_payment_gateway'], true) || empty($e['router'])) {
+                    continue; // not an entry this can act on
+                }
+                try {
+                    ORM::raw_execute("UPDATE `{$e['table']}` t JOIN `tbl_routers` r2 ON r2.id = ? SET t.routers = r2.name
+                        WHERE t.id IN (" . implode(',', $ids) . ") AND t.routers = ? AND r2.name <> t.routers", [(int) $e['router'], (string) $e['name']]);
+                    $done++;
+                } catch (Throwable $x) {
+                    $left[] = $e;
+                }
             }
             try {
-                ORM::raw_execute("UPDATE `{$e['table']}` t JOIN `tbl_routers` r2 ON r2.id = ? SET t.routers = r2.name
-                    WHERE t.id IN (" . implode(',', $ids) . ") AND t.routers = ? AND r2.name <> t.routers", [(int) $e['router'], (string) $e['name']]);
-                $done++;
+                if ($left) {
+                    $row->value = json_encode(count($left) === 1 && isset($value['table']) ? $left[0] : $left);
+                    $row->save();
+                } else {
+                    ORM::for_table('tbl_appconfig')->where('id', $row['id'])->delete_many();
+                }
             } catch (Throwable $x) {
+                // kept as it was: run again next time (each update is harmless to repeat)
+            }
+        }
+        return $done;
+    }
+
+    /**
+     * A username change kept for a plan whose device could not be reached when it was made ('Pending Rename <plan id>', see
+     * customers.php edit): sent to the device now, before anything else is sent there under the new name. A rename already done
+     * finds no account under the old name and changes nothing. Only the entries sent are removed (one added meanwhile is kept).
+     * The plan's device file must be loaded. A rename the device refuses is thrown, and the entries stay.
+     */
+    public static function replayPendingRenames($plan, $customerId)
+    {
+        $key = 'Pending Rename ' . $plan['id'];
+        $pend = json_decode((string) User::getAttribute($key, $customerId), true);
+        if (!is_array($pend) || !$pend) {
+            return;
+        }
+        foreach ($pend as $pr) {
+            (new $plan['device'])->change_username($plan, $pr[0], $pr[1]);
+        }
+        $now = json_decode((string) User::getAttribute($key, $customerId), true);
+        $left = [];
+        foreach ((is_array($now) ? $now : []) as $e) {
+            if (!in_array($e, $pend, true)) {
                 $left[] = $e;
             }
         }
-        $row->value = json_encode($left);
-        $row->save();
-        return $done;
+        User::setAttribute($key, $left ? json_encode($left) : '', $customerId);
+    }
+
+    /** The customer a voucher-only recharge (customer ID 0) is provisioned as: the code is its username and password */
+    public static function voucherCustomer($tur)
+    {
+        return ['id' => 0, 'fullname' => 'Voucher', 'email' => '', 'username' => (string) $tur['username'], 'password' => (string) $tur['username'],
+            'pppoe_username' => '', 'pppoe_password' => '', 'pppoe_ip' => ''];
     }
 
     /**
@@ -1339,7 +1392,9 @@ class Package
                 $dev = new $p['device'];
                 // a recharge past its expiry (the cron has not switched it off yet) has no account to bring back: a missing secret
                 // or user is not created for it, only one that exists gets the new password
-                $mayAdd = $eligible[$tur['id']];
+                // checked again now, not only when this began: the routers before this one can take a while, and a recharge that
+                // expired meanwhile must not get a missing account created (an existing one is still updated in place)
+                $mayAdd = $eligible[$tur['id']] && strtotime($tur['expiration'] . ' ' . $tur['time']) > time();
                 if ($p['device'] === 'MikrotikHotspot') {
                     self::hotspotPassword($dev, $customer, $p, $mayAdd);
                 } elseif ($p['device'] === 'MikrotikPppoe') {
@@ -1570,6 +1625,24 @@ class Package
         if (($err = RouterApi::error($client->sendSync($set))) !== null) {
             throw new Exception($err);
         }
+    }
+
+    /**
+     * True when a plan-rename note (services.php, plan_rename_pending_<id>) exists for this plan AND was made for the profile name the
+     * plan has now: a profile already on the router under that name is then ours to update. A note made for another name (the
+     * admin has since submitted a different one) authorises nothing. A note without a recorded name (older) authorises as before.
+     */
+    public static function renameAuthorized($plan)
+    {
+        $note = ORM::for_table('tbl_appconfig')->where('setting', 'plan_rename_pending_' . (int) $plan['id'])->find_one();
+        if (!$note) {
+            return false;
+        }
+        $saved = json_decode((string) $note['value'], true);
+        if (is_array($saved) && isset($saved['__target'])) {
+            return (string) $saved['__target'] === (string) $plan['name_plan'];
+        }
+        return true;
     }
 
     /**

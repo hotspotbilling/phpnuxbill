@@ -29,6 +29,19 @@ class RouterAddress
         return $address;
     }
 
+    /** The host part of an address, its port (valid or not) left out: for a caller that gives the port itself */
+    public static function host($address)
+    {
+        $address = self::normalize($address);
+        if (preg_match('/^\[([^\]]+)\]/', $address, $m)) {
+            return $m[1];
+        }
+        if (substr_count($address, ':') > 1) {
+            return $address; // a bare IPv6 address
+        }
+        return explode(':', $address, 2)[0];
+    }
+
     /** @return array{0: string, 1: string|null} [host, port or null for the default] */
     public static function split($address)
     {

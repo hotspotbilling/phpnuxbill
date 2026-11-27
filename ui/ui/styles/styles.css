@@ -10527,7 +10527,8 @@ body.dark-mode .rt-err {
   font-size: 12px;
   color: var(--ls-muted);
 }
-.rt-panel .rt-err {
+.rt-panel .rt-err,
+.rt-mini__end .rt-err {
   max-width: none;
   white-space: normal;
   margin: 0;
@@ -11155,7 +11156,10 @@ body.dark-mode .rt-detail {
   font-size: 12px;
   color: var(--ls-muted);
   pointer-events: none;
-  white-space: nowrap;
+  white-space: normal; /* a long label wraps; the script keeps the tip inside the plot */
+  overflow-wrap: anywhere;
+  max-width: min(260px, 90%);
+  width: max-content;
 }
 .rt-chart__tip[hidden] {
   display: none;
@@ -13803,7 +13807,14 @@ body:has(.st-savebar):not(.sidebar-open) {
 body .st .st-savebar > .btn:not(#filterNavigateMenu) {
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.18), 0 1px 3px rgba(15, 23, 42, 0.12) !important;
 }
+/* with the maintenance notice up (fixed at the bottom, above everything), Save and Cancel sit clear of it instead of under it */
+body:has(.notification-top-bar) .st .st-savebar {
+  bottom: calc(var(--st-savebar-bottom, 0px) + 16px + 64px);
+}
 @media (max-width: 768px) {
+  body:has(.notification-top-bar) .st .st-savebar {
+    bottom: calc(var(--st-savebar-bottom, 0px) + 16px + 96px); /* the notice wraps to more lines on a phone */
+  }
   .st .st-savebar {
     padding: 12px 14px;
   }

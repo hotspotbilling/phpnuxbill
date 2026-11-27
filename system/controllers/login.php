@@ -385,11 +385,20 @@ switch ($do) {
                     try {
                         $redeemed = Package::redeemVoucher($v1, $user['id'], $user['username'], $voucher);
                     } catch (Throwable $e) {
-                        // refused before anything was written: the new account is not left holding an unused voucher as its password
-                        if ($createdHere && !Package::rechargeWrote()) {
-                            $dropNewAccount();
-                        }
+                        // refused before anything was written: the new account is not left holding an unused voucher as its password.
+                        // A clean-up that fails is logged and left to the shutdown step (still pending); the redemption's own error goes on
                         $cleanupPending = false;
+                        if ($createdHere && !Package::rechargeWrote()) {
+                            try {
+                                $dropNewAccount();
+                            } catch (Throwable $cleanupErr) {
+                                $cleanupPending = true;
+                                try {
+                                    _log('Voucher login: the account made for ' . $user['username'] . ' could not be removed after a refused redemption: ' . $cleanupErr->getMessage(), 'Voucher');
+                                } catch (Throwable $ignored) {
+                                }
+                            }
+                        }
                         throw $e;
                     }
                     // a recharge that began to write and then reported failure left rows for this account: it is kept

@@ -47,7 +47,9 @@ switch ($action) {
         foreach ($turs as $tur) {
             $p = ORM::for_table('tbl_plans')->findOne($tur['plan_id']);
             if ($p) {
-                $c = ORM::for_table('tbl_customers')->findOne($tur['customer_id']);
+                // a voucher-only recharge (customer ID 0, from a voucher redeemed on its own) has no customer row: it is sent as the
+                // voucher code, as it was when redeemed
+                $c = (int) $tur['customer_id'] === 0 ? Package::voucherCustomer($tur) : ORM::for_table('tbl_customers')->findOne($tur['customer_id']);
                 if ($c) {
                     // each customer on its own: one the router refuses (or that cannot be reached) is listed, and the rest go on
                     // a switched-off router is not sent anything; its customers stay active and are synced once it is on again
@@ -73,6 +75,11 @@ switch ($action) {
                                 throw new Exception(Lang::T("Devices Not Found"));
                             }
                             require_once $dvc;
+                            // a username change still waiting for this device is sent first (as the customer's own Sync does): the
+                            // account there has the old name, and would otherwise be left beside a new one
+                            if ((int) $tur['customer_id'] > 0) {
+                                Package::replayPendingRenames($p, (int) $tur['customer_id']);
+                            }
                             $dev = new $p['device'];
                             $syncRes = method_exists($dev, 'sync_customer') ? $dev->sync_customer($c, $p) : $dev->add_customer($c, $p);
                         }
@@ -1030,6 +1037,16 @@ switch ($action) {
                 // so no batch is made rather than perhaps two
                 r2(getUrl('plan/add-voucher/'), 'e', Lang::T('The vouchers could not be created now. Try again in a moment.'));
             }
+            if ($got) {
+                // let go on every way out, whatever ends the request (a refused form, an error): explicitly, not left to the
+                // connection closing, which a persistent connection never does. Released twice is harmless (the second does nothing)
+                register_shutdown_function(function () use ($claim) {
+                    try {
+                        ORM::getDb()->query('SELECT RELEASE_LOCK(' . ORM::getDb()->quote($claim) . ')');
+                    } catch (Throwable $e) {
+                    }
+                });
+            }
             if (!$got) {
                 // the same form is being handled right now: its batch is not made yet, and may still fail
                 r2(getUrl('plan/voucher') . ($batch_name !== '' ? '&batch_name=' . urlencode($batch_name) : '&made=' . $formHash), 'w',
@@ -1051,7 +1068,15 @@ switch ($action) {
             // and the replay writes only for a form this session was given (the same check as for a new batch, below)
             $sessionIssued = $svoucher !== '' && isset($_SESSION['app_tokens'][$svoucher]);
             if ($savedFresh && $sessionIssued && !empty($saved['ids']) && !empty($saved['rid'])) {
-                Package::followRename('tbl_voucher', $saved['ids'], (string) ($saved['server'] ?? ''), (int) ($saved['plan'] ?? 0), (int) $saved['rid']);
+                // best effort: the batch is saved and is shown whatever this does (never made again)
+                try {
+                    Package::followRename('tbl_voucher', $saved['ids'], (string) ($saved['server'] ?? ''), (int) ($saved['plan'] ?? 0), (int) $saved['rid']);
+                } catch (Throwable $e) {
+                    try {
+                        _log('Voucher batch ' . $formHash . ': router rename not followed: ' . $e->getMessage(), 'Voucher');
+                    } catch (Throwable $ignored) {
+                    }
+                }
             }
             if (!is_array($saved) || empty($saved['ids']) || !$savedFresh) {
                 // marked finished but no usable record of the batch: never made again for this token, and not reported as shown
@@ -1528,6 +1553,11 @@ switch ($action) {
         $id = $routes[2];
         $days = $routes[3];
         $svoucher = (string) ($_GET['svoucher'] ?? '');
+        // a link from this session's own Active list only (the token it gives out): a link made elsewhere cannot extend a plan in
+        // a signed-in admin's name
+        if ($svoucher === '' || !isset($_SESSION['app_tokens'][$svoucher])) {
+            r2(getUrl('plan'), 'e', Lang::T('This link has expired. Open the list again and extend from there.'));
+        }
         if ($svoucher !== '') {
             // the page's one token is shared by all its rows: bound here to this recharge and these days, so extending another
             // recharge from the same page is not taken for this one, and a retry of the same link still is
@@ -1566,7 +1596,8 @@ switch ($action) {
                     $mark = $provKey !== '' ? ($_SESSION[$provKey] ?? null) : null;
                     $alreadyProvisioned = is_array($mark) && (string) $mark['id'] === (string) $id
                         && (string) $mark['plan'] === (string) $tur['plan_id'] && (string) $mark['router'] === (string) $p['routers']
-                        && (string) ($mark['prev'] ?? '') === (string) $tur['expiration'] // the recharge is as it was (not renewed and expired again since)
+                        // the recharge is as it was (not renewed and expired again, or deactivated, since): its expiry date and time
+                        && (string) ($mark['prev'] ?? '') === (string) $tur['expiration'] && (string) ($mark['prevt'] ?? '') === (string) $tur['time']
                         && strtotime($mark['expiration'] . ' ' . $tur['time']) > time() // a mark whose expiry has passed is not reused
                         && hash_equals((string) ($mark['cred'] ?? ''), $credHash); // the customer's login is the one the device was given
                     if (!$alreadyProvisioned && $provKey !== '') {
@@ -1602,7 +1633,7 @@ switch ($action) {
                             }
                         }
                         if ($provKey !== '') {
-                            $_SESSION[$provKey] = ['id' => $id, 'plan' => $tur['plan_id'], 'router' => $p['routers'], 'expiration' => $expiration, 'prev' => $tur['expiration'], 'cred' => $credHash, 'partial' => $extendPartial];
+                            $_SESSION[$provKey] = ['id' => $id, 'plan' => $tur['plan_id'], 'router' => $p['routers'], 'expiration' => $expiration, 'prev' => $tur['expiration'], 'prevt' => $tur['time'], 'cred' => $credHash, 'partial' => $extendPartial];
                         }
                     }
                     $tur->expiration = $expiration;

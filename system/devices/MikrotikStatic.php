@@ -6,6 +6,12 @@ class MikrotikStatic
 {
     public function sync_customer($customer, $plan)
     {
+        // only an active, unexpired recharge of this plan is sent: an expired one (the cron has not turned it off yet) would otherwise
+        // recreate the queue and take the address off the Expired list
+        $t = ORM::for_table('tbl_user_recharges')->where('username', $customer['username'])->where('plan_id', $plan['id'])->where('status', 'on')->find_one();
+        if (!$t || strtotime($t['expiration'] . ' ' . $t['time']) <= time()) {
+            throw new Exception(Lang::T('The customer has no active recharge of this plan: nothing was sent.'), 409);
+        }
         $this->add_customer($customer, $plan); // every refusal is thrown by add_customer() itself
     }
 

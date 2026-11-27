@@ -441,6 +441,9 @@ class RouterMonitor
         } else {
             $why = $err;
         }
+        // when the probe ended: the time of a failed reading (a successful one keeps the time /system/resource answered). Taken now,
+        // before the wait for the edit lock below, so two failed readings are compared by when they failed (follows())
+        $probeEnd = time();
         // the router's address was changed while it was being read (routers.php, edit): the reading is the old device's, and is
         // neither kept nor turned into events for the new one. The check and the writes below hold the lock routers.php takes
         // for its edits (until the address and its "moved" event are saved), so an edit cannot come between them.
@@ -470,7 +473,7 @@ class RouterMonitor
             }
             // the name as it is now (it may have been renamed while the router was read): the alert says it
             $r['name'] = (string) $now['name'];
-            return self::keep($r, $s, $prev, $why, $since, $readAt);
+            return self::keep($r, $s, $prev, $why, $since, $readAt ?? $probeEnd);
         } finally {
             try {
                 $db->query("SELECT RELEASE_LOCK('phpnuxbill_router_endpoint')");
