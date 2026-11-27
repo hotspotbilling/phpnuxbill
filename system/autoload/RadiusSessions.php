@@ -117,7 +117,30 @@ class RadiusSessions
     }
 
     /**
-     * One spelling for a NAS address: an IPv6 address in its shortest lowercase form (2001:0DB8::1 and 2001:db8:0:0:0:0:0:1 are one
+     * An Accounting-On or Accounting-Off from a NAS (it booted, or its RADIUS accounting was switched on or off): none of the sessions
+     * it had open before that packet exist on it any more. They are closed as Stale, not Stop: a NAS that sends one without having
+     * dropped its users (a change to its RADIUS settings, say) goes on sending updates for them, and the next one reopens the session.
+     * receivedAt is moved to the packet's time, so an update received before it (a queued one replayed later) cannot reopen it; only
+     * one received after it can. $nas is the session key's NAS (the address, or the NAS-Identifier for a NAS without one). Returns how
+     * many sessions were closed; throws on a database error.
+     */
+    public static function closeNas(string $nas, int $receivedAt): int
+    {
+        $nas = mb_substr(self::normalizeNas($nas), 0, 45);
+        if ($nas === '' || $receivedAt < 1) {
+            return 0; // no NAS identity: closing "every session with a blank NAS" would hit other routers
+        }
+        $stmt = ORM::get_db()->prepare("UPDATE rad_acct SET acctstatustype = 'Stale', receivedAt = ?
+            WHERE nasipaddress = ? AND (acctstatustype IN ('Start', 'Interim-Update') OR acctstatustype IS NULL)
+              AND COALESCE(receivedAt, 0) < ?");
+        if (!$stmt || !$stmt->execute([$receivedAt, $nas, $receivedAt])) {
+            throw new RuntimeException('rad_acct update failed');
+        }
+        return $stmt->rowCount();
+    }
+
+    /**
+     * One spelling for a NAS address:an IPv6 address in its shortest lowercase form (2001:0DB8::1 and 2001:db8:0:0:0:0:0:1 are one
      * NAS, and the unique session key compares text), an IPv4 address or a NAS-Identifier as it is.
      */
     public static function normalizeNas($v): string

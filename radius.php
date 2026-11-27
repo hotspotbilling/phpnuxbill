@@ -101,6 +101,27 @@ try {
             // the order of packets is the order they arrived in: taken before any database work or lookup can delay this one
             $receivedAt = (int) round(microtime(true) * 1000000);
             $username = _req('username');
+            // Accounting-On / Accounting-Off (RFC 2866, values 7 and 8): the NAS booted, or its RADIUS accounting was switched on or
+            // off. It carries no user or session: it says the sessions that NAS had open are gone, so they are closed here
+            $onOff = strtolower(trim((string) _req('acctStatusType', _req('acctstatustype'))));
+            $onOff = ['accounting-on' => 'Accounting-On', '7' => 'Accounting-On', 'accounting-off' => 'Accounting-Off', '8' => 'Accounting-Off'][$onOff] ?? '';
+            if ($onOff !== '') {
+                // the same NAS key a session is stored under: the address, otherwise the NAS-Identifier
+                $nasKey = RadiusSessions::normalizeNas(_req('nasIpAddress', _req('nasipaddress')));
+                if ($nasKey === '') {
+                    $nasKey = mb_substr(trim((string) _req('nasid')), 0, 45);
+                }
+                try {
+                    $closed = RadiusSessions::closeNas($nasKey, $receivedAt);
+                    RadiusRestLog::write('info', ($nasKey === '' ? "{$onOff} from a NAS that sent no NAS-IP-Address or NAS-Identifier: no sessions closed"
+                        : "{$onOff} from NAS {$nasKey} (it restarted, or its RADIUS accounting was switched on or off): {$closed} open session(s) closed as Stale. "
+                        . 'A session that is still up reopens with its next update.'), radius_log_context());
+                } catch (Throwable $e) {
+                    radius_log("{$onOff} from NAS {$nasKey}: its open sessions could not be closed: " . $e->getMessage());
+                }
+                show_radius_result(['Reply-Message' => 'Accepted'], 200);
+                die();
+            }
             if (empty($username)) {
                 radius_log('Accounting packet without a username was not stored. NAS: ' . (string) _req('nasIpAddress', _req('nasipaddress', _req('nasid'))) . ', session: ' . (string) _req('acctSessionId', _req('acctsessionid')));
                 show_radius_result(['Reply-Message' => 'Accepted'], 200);
