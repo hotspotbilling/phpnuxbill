@@ -112,7 +112,13 @@ if (!$pending) {
     exit(0);
 }
 
-$m->pause();
+try {
+    $m->pause();
+} catch (Throwable $e) {
+    // RADIUS accounting writes did not finish in time: nothing was changed (the update mark stays, so accounting is queued meanwhile)
+    fwrite(STDERR, $e->getMessage() . "\n");
+    exit(1);
+}
 $res = $m->run(null, function ($v, $pos, $sql, $result) {
     echo str_pad(strtoupper($result), 8) . $v . ' #' . ($pos + 1) . '  ' . mb_strimwidth(preg_replace('/\s+/', ' ', $sql), 0, 90, '...') . "\n";
 });

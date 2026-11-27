@@ -734,6 +734,10 @@ class RouterMonitor
         try {
             self::resetCut();
             self::cut();
+            if (self::$cutFailed) {
+                // the boundary could not be read (not the same as "no boundary"): UTC rows would be read as local time
+                throw new Exception('router history boundary could not be read');
+            }
             return self::historyRead($id, $range);
         } finally {
             if ($own && $db->inTransaction()) {

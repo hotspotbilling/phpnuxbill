@@ -15,6 +15,10 @@ class MikrotikHotspot
     // set while sync_customer() runs: a change the router refuses is thrown, so the sync counts that customer as not sent
     private $strict = false;
 
+    // change_username(): the .id of the record whose rename was sent (null until the write is sent), so a caller whose call failed
+    // can tell a lookup that failed (nothing renamed) from a write whose answer was lost, and undo only that very record
+    public $renameWrite = null;
+
     // show Description
     function description()
     {
@@ -148,18 +152,39 @@ class MikrotikHotspot
         if (!empty($plan['plan_expired'])) {
             $p = ORM::for_table("tbl_plans")->find_one($plan['plan_expired']);
             if($p){
+                // the customer's account is on the paid plan's router: the expired profile is applied there (as MikrotikVpn does), so the
+                // account changed and the sessions ended below are on one router, never a second account made on another
+                if ((string) $p['routers'] !== (string) $plan['routers']) {
+                    $p = clone $p;
+                    $p->routers = (string) $plan['routers'];
+                }
                 $this->add_customer($customer, $p);
-                $this->removeHotspotActiveUser($client, $customer['username']);
+                // the expired profile is on: a session that could not be ended keeps the paid one until it does, so it is a partial
+                // result (207), as below (no session left is nothing to do)
+                try {
+                    $this->removeHotspotActiveUser($client, $customer['username'], true);
+                } catch (Exception $e) {
+                    throw new Exception(Lang::T('The expired plan was applied, but the session could not be disconnected') . ': ' . $e->getMessage(), 207, $e);
+                }
                 return;
             }
         }
-        $this->removeHotspotUser($client, $customer['username']);
-        $this->removeHotspotActiveUser($client, $customer['username']);
+        // the account first: a refused lookup or removal is thrown as a failure (the access is still there, the recharge stays on);
+        // an account already gone is a removal done, so a retry carries on to the sessions
+        $this->removeHotspotUser($client, $customer['username'], true);
+        // then the sessions: the account is gone, but a refused disconnect leaves one connected, so it is a partial result (207)
+        // that keeps the recharge on and is retried (no session left is nothing to do)
+        try {
+            $this->removeHotspotActiveUser($client, $customer['username'], true);
+        } catch (Exception $e) {
+            throw new Exception(Lang::T('The account was removed, but its session could not be disconnected') . ': ' . $e->getMessage(), 207, $e);
+        }
     }
 
     // customer change username
-    public function change_username($plan, $from, $to)
+    public function change_username($plan, $from, $to, $onlyId = null)
     {
+        $this->renameWrite = null;
         $mikrotik = $this->info($plan['routers']);
         $client = $this->getClient($mikrotik['ip_address'], $mikrotik['username'], $mikrotik['password']);
         //check if customer exists
@@ -171,14 +196,50 @@ class MikrotikHotspot
         if (($err = RouterApi::error($res)) !== null) {
             throw new Exception(Lang::T('The router refused the command') . ': ' . $err);
         }
+        $res->rewind(); // the existing user's reply, wherever the error check left the pointer
         $id = $res->getProperty('.id');
+        if ($onlyId !== null && (string) $id !== (string) $onlyId) {
+            return; // (an undo) the user under that name is not the one renamed: nothing to put back
+        }
 
         if (!empty($id)) {
+            $this->renameWrite = (string) $id;
             $setRequest = new RouterOS\Request('/ip/hotspot/user/set');
             $setRequest->setArgument('numbers', $id);
             $setRequest->setArgument('name', $to);
             // a refused rename (a user of the new name already there, say) stops the edit, and the old session stays connected
-            if (($err = RouterApi::error($client->sendSync($setRequest))) !== null) {
+            try {
+                $err = RouterApi::error($client->sendSync($setRequest));
+            } catch (Exception $lost) {
+                // the connection dropped before the answer (RouterApi's 408 / 503): the router may have taken the rename. Looked at
+                // on a new connection: this very user under the new name and none under the old one means it was done; anything
+                // else is the original failure (the caller undoes it, or keeps it for Sync)
+                if (!in_array($lost->getCode(), [408, 503], true)) {
+                    throw $lost;
+                }
+                try {
+                    $client = $this->getClient($mikrotik['ip_address'], $mikrotik['username'], $mikrotik['password']);
+                    $idOf = function ($name) use ($client) {
+                        $q = new RouterOS\Request('/ip/hotspot/user/print');
+                        $q->setArgument('.proplist', '.id');
+                        $q->setQuery(RouterOS\Query::where('name', $name));
+                        $r = $client->sendSync($q);
+                        if (($e = RouterApi::error($r)) !== null) {
+                            throw new Exception($e);
+                        }
+                        $r->rewind();
+                        return (string) $r->getProperty('.id');
+                    };
+                    $done = $idOf($to) === (string) $id && $idOf($from) === '';
+                } catch (Exception $check) {
+                    $done = false;
+                }
+                if (!$done) {
+                    throw $lost;
+                }
+                $err = null;
+            }
+            if ($err !== null) {
                 throw new Exception(Lang::T('The router refused the command') . ': ' . $err);
             }
             // disconnect then: the rename stands if this fails (the session ends by itself on its next login)
@@ -280,7 +341,14 @@ class MikrotikHotspot
             '/ip hotspot user profile print .proplist=.id',
             RouterOS\Query::where('name', $old_plan['name_plan'])
         );
-        $profileID = $client->sendSync($printRequest)->getProperty('.id');
+        $res = $client->sendSync($printRequest);
+        // a refused lookup is thrown: only an answered one with no .id shows the source profile is missing (and a missing one is
+        // then looked for under the new name, or made)
+        if (($err = RouterApi::error($res)) !== null) {
+            throw new Exception(Lang::T('The router refused the command') . ': ' . $err);
+        }
+        $res->rewind();
+        $profileID = $res->getProperty('.id');
         if (empty($profileID) && $old_plan['name_plan'] !== $new_plan['name_plan']) {
             // a retry after the profile was renamed already (or created under the new name): the existing one is updated
             $printNew = new RouterOS\Request('/ip hotspot user profile print .proplist=.id', RouterOS\Query::where('name', $new_plan['name_plan']));
@@ -367,7 +435,8 @@ class MikrotikHotspot
         return RouterApi::deviceClient($host, $user, $pass, $p, $timeout, $timeout);
     }
 
-    function removeHotspotUser($client, $username)
+    /** $throw: the router's refusal of the lookup or the removal is thrown, and a user already absent is nothing to remove */
+    function removeHotspotUser($client, $username, $throw = false)
     {
         global $_app_stage;
         if ($_app_stage == 'Demo') {
@@ -377,6 +446,22 @@ class MikrotikHotspot
             '/ip hotspot user print .proplist=.id',
             RouterOS\Query::where('name', $username)
         );
+        if ($throw) {
+            $res = $client->sendSync($printRequest);
+            if (($err = RouterApi::error($res)) !== null) {
+                throw new Exception(Lang::T('The router refused the command') . ': ' . $err);
+            }
+            $res->rewind();
+            $userID = RouterApi::text($res->getProperty('.id'));
+            if ($userID === null || $userID === '') {
+                return null; // no such user: already removed
+            }
+            $removeRequest = new RouterOS\Request('/ip/hotspot/user/remove');
+            if (($err = RouterApi::error($client->sendSync($removeRequest->setArgument('numbers', $userID)))) !== null) {
+                throw new Exception(Lang::T('The router refused the command') . ': ' . $err);
+            }
+            return null;
+        }
         $userID = $client->sendSync($printRequest)->getProperty('.id');
         $removeRequest = new RouterOS\Request('/ip/hotspot/user/remove');
         $client->sendSync(

@@ -254,11 +254,12 @@
     window.addEventListener('load', function () {
         if (window.rtToolsReady) return;
         document.querySelectorAll('.rt-tab:not([data-rt-tab="live"])').forEach(function (b) { b.disabled = true; });
-        var msg = window.rtHealthReady
-            ? '{Lang::T('The other detail tabs could not be loaded. The Live readings still work. Reload the page to try again.')|escape:'javascript'}'
-            : '{Lang::T('The details could not be loaded. Reload the page and try again.')|escape:'javascript'}';
+        var liveOk = '{Lang::T('The other detail tabs could not be loaded. The Live readings still work. Reload the page to try again.')|escape:'javascript'}';
+        var noneOk = '{Lang::T('The details could not be loaded. Reload the page and try again.')|escape:'javascript'}';
         document.querySelectorAll('.rt-detail > td').forEach(function (td) {
             if (td.querySelector('.rt-unavail')) return;
+            // each row by itself: only a router that has a Live pane (enabled, with an address, live health on) still has readings
+            var msg = window.rtHealthReady && td.querySelector('[data-rt-pane="live"]') ? liveOk : noneOk;
             td.insertAdjacentHTML('afterbegin', '<p class="rt-err rt-err--block rt-unavail"><i class="fa fa-exclamation-triangle" aria-hidden="true"></i> ' + msg + '</p>');
         });
     });
@@ -307,7 +308,13 @@
         });
     };
 </script>
-<script src="{$app_url}/ui/ui/scripts/routers-health.js?2026.11.27" onerror="window.rtHealthFailed()"></script>
+<script src="{$app_url}/ui/ui/scripts/routers-health.js?2026.11.27.1" onerror="window.rtHealthFailed()"></script>
+<script>
+    // loaded but did not start (an error while it ran): the Health cells say so too, instead of loading for ever
+    window.addEventListener('load', function () {
+        if (!window.rtHealthReady) window.rtHealthFailed();
+    });
+</script>
 {/if}
 
     <div class="bs-callout bs-callout-info" id="callout-navbar-role">

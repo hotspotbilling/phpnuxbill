@@ -13,6 +13,12 @@
     </nav>
 
     <div class="ls-card">
+        {if $busy}
+        <div class="ls-bar">
+            <span><i class="fa fa-clock-o" aria-hidden="true"></i> {Lang::T('The log is being written right now. Try again in a moment.')}</span>
+            <a class="ls-btn" href="{Text::url('logs/radius-rest')}{if $level neq ''}&level={$level|escape:'url'}{/if}"><i class="fa fa-refresh" aria-hidden="true"></i> {Lang::T('Reload')}</a>
+        </div>
+        {/if}
         <form id="site-search" class="ls-bar" method="get" action="{Text::url('')}">
             <input type="hidden" name="_route" value="logs/radius-rest">
             {if $level neq ''}<input type="hidden" name="level" value="{$level|escape}">{/if}

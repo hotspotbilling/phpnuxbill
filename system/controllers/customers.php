@@ -329,6 +329,9 @@ switch ($action) {
                 if (strtotime($b['expiration'] . ' ' . $b['time']) <= time()) {
                     continue; // expired (the cron may still be retrying a clean-up): access is not sent back
                 }
+                if (ORM::for_table('tbl_appconfig')->where('setting', 'rm_pending_' . (int) $b['id'])->find_one()) {
+                    continue; // a delete that did not finish taking the access off (plan.php): not given it back
+                }
                 $c = ORM::for_table('tbl_customers')->find_one($id_customer);
                 $p = ORM::for_table('tbl_plans')->where('id', $b['plan_id'])->find_one();
                 if ($p && $p['device'] === 'Voucher') {
@@ -337,6 +340,11 @@ switch ($action) {
                 if ($p) {
                     $dvc = Package::getDevice($p);
                     $planPartial = false; // this plan's device did not finish: it is not counted as synced
+                    if (Package::routerOff($p)) {
+                        // a disabled router is not used: nothing is replayed or sent to it, and the plan is said as skipped
+                        $partialSync[] = $p['name_plan'] . ': ' . Lang::T('The router is disabled: nothing was sent to it. Use Sync customers once it is enabled again.');
+                        continue;
+                    }
                     if (strcasecmp((string) $_app_stage, 'demo') !== 0) {
                         if (file_exists($dvc)) {
                             require_once $dvc;
@@ -518,6 +526,19 @@ switch ($action) {
             r2(getUrl('customers/view/') . $id, 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
         }
         run_hook('delete_customer'); #HOOK
+        // under the customer lock a recharge or password change takes (Package::rechargeUser() always takes it), from reading the
+        // customer to deleting it: a recharge cannot add a plan meanwhile that this delete would never take off the router. Held on
+        // every database: where taking a lock frees the one held (MikrotikVpn::nestedLocks() false) the VPN device takes its own on a
+        // connection of its own (MikrotikVpn::lockDb()), and nothing else on the way takes a database lock on this connection
+        $delHold = true;
+        if ($delHold) {
+            if (!Package::passwordLock((int) $id)) {
+                r2(getUrl('customers/view/') . $id, 'e', Lang::T('This customer is being changed by another request. Try again in a moment.'));
+            }
+            register_shutdown_function(function () use ($id) {
+                Package::passwordLock((int) $id, false);
+            });
+        }
         $c = ORM::for_table('tbl_customers')->find_one($id);
         if ($c) {
             //Delete active package (the customer's attributes, the router port numbers among them, go only after every router is cleaned up)
@@ -525,6 +546,21 @@ switch ($action) {
             $alreadyRemoved = []; // plans whose access was taken off and recharge row deleted before a later one stopped the delete
             foreach ($turs as $tur) {
                 $p = ORM::for_table('tbl_plans')->find_one($tur['plan_id']);
+                $deviceDone = false; // the access was taken off this plan's device (not skipped: demo, or no plan)
+                // marked as being removed before the device is touched: Sync does not send the access back while the removal is
+                // partial, or the recharge row could not be deleted (cleared once it is)
+                $rmKey = 'rm_pending_' . (int) $tur['id'];
+                try {
+                    if (!ORM::for_table('tbl_appconfig')->where('setting', $rmKey)->find_one()) {
+                        $mk = ORM::for_table('tbl_appconfig')->create();
+                        $mk->setting = $rmKey;
+                        $mk->value = (string) time();
+                        $mk->save();
+                    }
+                } catch (Throwable $e) {
+                    r2(getUrl('customers/view/') . $id, 'e', Lang::T('The customer was not deleted') . ': ' . htmlspecialchars($e->getMessage(), ENT_QUOTES)
+                        . ($alreadyRemoved ? '. ' . Lang::T('Already removed') . ': ' . htmlspecialchars(implode(', ', $alreadyRemoved), ENT_QUOTES) : ''));
+                }
                 if ($p) {
                     $dvc = Package::getDevice($p);
                     if (strcasecmp((string) $_app_stage, 'demo') !== 0) {
@@ -533,6 +569,9 @@ switch ($action) {
                             $p['plan_expired'] = 0;
                             $partial = null;
                             try {
+                                // a username change still waiting for this device is sent first, so the account removed is the
+                                // one under the current name (a refusal stops the delete: the recharge and the pending entry stay)
+                                Package::replayPendingRenames($p, $c['id']);
                                 $r = (new $p['device'])->remove_customer($c, $p);
                                 if (is_string($r) && $r !== '') {
                                     $partial = $r;
@@ -550,6 +589,7 @@ switch ($action) {
                                 r2(getUrl('customers/view/') . $id, 'e', Lang::T('The router did not finish taking the access off, so the customer was not deleted') . ': ' . htmlspecialchars((string) $p['name_plan'] . ' - ' . $partial, ENT_QUOTES)
                                     . ($alreadyRemoved ? '. ' . Lang::T('Already removed') . ': ' . htmlspecialchars(implode(', ', $alreadyRemoved), ENT_QUOTES) : ''));
                             }
+                            $deviceDone = true;
                         } else {
                             // nothing is deleted: the access could not be taken off the router, and the cleanup can be tried again
                             r2(getUrl('customers/view/') . $id, 'e', Lang::T('Devices Not Found') . ': ' . htmlspecialchars((string) $p['name_plan'] . ' (' . (string) $p['device'] . ')', ENT_QUOTES) . '. ' . Lang::T('The customer was not deleted')
@@ -559,9 +599,19 @@ switch ($action) {
                 }
                 try {
                     $tur->delete();
-                    $alreadyRemoved[] = $tur['namebp'] . ' (' . $tur['routers'] . ')';
                 } catch (Exception $e) {
+                    // the access is off this plan's device, but its recharge row is still there: the customer is not deleted
+                    // (named as removed from its device only when that removal really ran; the rm_pending_ mark stays, so Sync leaves it off)
+                    $done = $deviceDone ? array_merge($alreadyRemoved, [$tur['namebp'] . ' (' . $tur['routers'] . ', ' . Lang::T('device only') . ')']) : $alreadyRemoved;
+                    r2(getUrl('customers/view/') . $id, 'e', Lang::T('The customer was not deleted') . ': ' . htmlspecialchars(Lang::T('Recharge') . ' #' . $tur['id'] . ' (' . $tur['namebp'] . ') - ' . $e->getMessage(), ENT_QUOTES)
+                        . ($done ? '. ' . Lang::T('Already removed') . ': ' . htmlspecialchars(implode(', ', $done), ENT_QUOTES) : ''));
                 }
+                try {
+                    ORM::for_table('tbl_appconfig')->where('setting', $rmKey)->delete_many();
+                } catch (Throwable $e) {
+                    // the recharge is gone: a mark left for it matches nothing (ids are not reused)
+                }
+                $alreadyRemoved[] = $tur['namebp'] . ' (' . $tur['routers'] . ')';
             }
             // Delete the associated Customers Attributes records from tbl_customer_custom_fields table
             ORM::for_table('tbl_customers_fields')->where('customer_id', $id)->delete_many();
@@ -1017,7 +1067,7 @@ switch ($action) {
             $keepHeld = false;
             $deviceSkipped = false;
             $partialPlans = []; // plans whose router update was only partly done (code 207)
-            $renamed = []; // [plan, from, to] of the router renames that went through, to be undone if a later one is refused
+            $renamed = []; // [plan, from, to, record .id or null] of the router renames that went through, to be undone if a later one is refused
             $doneTurs = []; // recharges already moved to the new username
             $skippedPlans = []; // plans with no driver file: nothing was sent to their device
             $toProvision = []; // plans given their new credentials once every rename has gone through
@@ -1050,10 +1100,20 @@ switch ($action) {
                         if ($tur['status'] == 'on' && $p['device'] !== 'Voucher') {
                             if (file_exists($dvc)) {
                                 require_once $dvc;
+                                $attempting = null; // the rename on its way: its answer may be lost after the router took it
                                 try {
+                                    // a rename of an earlier edit still waiting for this device is made first, so the account is not
+                                    // left under the older name beside the one made now
+                                    Package::replayPendingRenames($p, $id);
                                     if ($userDiff) {
-                                        (new $p['device'])->change_username($p, $oldusername, $username);
-                                        $renamed[] = [$p, $oldusername, $username];
+                                        $rdev = new $p['device'];
+                                        $attempting = [$p, $oldusername, $username, $rdev];
+                                        $rdev->change_username($p, $oldusername, $username);
+                                        // a driver that says which record it renamed, and renamed none (no account under the old name), has
+                                        // nothing to undo: an undo would rename whatever account has the new name
+                                        if (!property_exists($rdev, 'renameWrite') || $rdev->renameWrite !== null) {
+                                            $renamed[] = [$p, $oldusername, $username, $rdev->renameWrite ?? null];
+                                        }
                                     }
                                     if ($pppoeDiff && in_array($tur['type'], ['PPPOE', 'VPN'], true)) {
                                         if (empty($oldPppoeUsername) && !empty($pppoe_username)) {
@@ -1069,19 +1129,50 @@ switch ($action) {
                                             $from = $oldPppoeUsername;
                                             $to = $pppoe_username;
                                         }
-                                        (new $p['device'])->change_username($p, $from, $to);
-                                        $renamed[] = [$p, $from, $to];
+                                        $rdev = new $p['device'];
+                                        $attempting = [$p, $from, $to, $rdev];
+                                        $rdev->change_username($p, $from, $to);
+                                        if (!property_exists($rdev, 'renameWrite') || $rdev->renameWrite !== null) {
+                                            $renamed[] = [$p, $from, $to, $rdev->renameWrite ?? null];
+                                        }
                                     }
                                 } catch (Exception $e) {
+                                    // no answer (408) or the connection closed (503): the router may have renamed it, so it is undone
+                                    // too (a reverse rename of an account not there does nothing), or kept for Sync if that fails
+                                    // only once the driver sent the write: a lookup that failed renamed nothing (a driver that does not say
+                                    // which record it renamed is taken as having sent it, as before), and only that record is undone
+                                    $aDev = $attempting[3] ?? null;
+                                    $aSent = $aDev === null || !property_exists($aDev, 'renameWrite') || $aDev->renameWrite !== null;
+                                    if ($attempting !== null && in_array($e->getCode(), [408, 503], true) && $aSent) {
+                                        $renamed[] = [$attempting[0], $attempting[1], $attempting[2], $aDev->renameWrite ?? null];
+                                    }
                                     // the router refused a rename (the new name is taken, say): the customer was already saved, so the
                                     // saved values are put back and the renames that went through are undone, and the recharges keep
                                     // their name: customer, recharges and routers stay under one name and the edit can be tried again
                                     $undoFailed = [];
-                                    foreach (array_reverse($renamed) as [$rp, $rfrom, $rto]) {
+                                    // a plan whose reverse rename failed: its later ones depend on it (C→B, then B→A finds no B and does
+                                    // nothing), so they are kept for Sync behind it, in order, rather than tried now and taken as done
+                                    $undoBlocked = [];
+                                    foreach (array_reverse($renamed) as [$rp, $rfrom, $rto, $rid]) {
                                         try {
-                                            (new $rp['device'])->change_username($rp, $rto, $rfrom);
+                                            if (isset($undoBlocked[(int) $rp['id']])) {
+                                                throw new Exception('blocked behind an earlier reverse rename');
+                                            }
+                                            // only the record that was renamed ($rid, when the driver says it): another account that has
+                                            // the new name is never renamed back to the old one
+                                            (new $rp['device'])->change_username($rp, $rto, $rfrom, $rid);
                                         } catch (Exception $e2) {
-                                            $undoFailed[] = $rp['name_plan'];
+                                            $undoBlocked[(int) $rp['id']] = true;
+                                            if (!in_array($rp['name_plan'], $undoFailed, true)) {
+                                                $undoFailed[] = $rp['name_plan'];
+                                            }
+                                            // the reverse rename did not go through: kept for Sync, which renames it first, so no second
+                                            // account is made beside it
+                                            try {
+                                                $oldPendRb = json_decode((string) User::getAttribute('Pending Rename ' . $rp['id'], $c['id']), true);
+                                                User::setAttribute('Pending Rename ' . $rp['id'], json_encode(array_merge(is_array($oldPendRb) ? $oldPendRb : [], [$rid !== null ? [$rto, $rfrom, (string) $rid] : [$rto, $rfrom]])), $c['id']);
+                                            } catch (Throwable $ignored) {
+                                            }
                                         }
                                     }
                                     foreach ($doneTurs as $dt) {
@@ -1193,6 +1284,13 @@ switch ($action) {
                     // made): the change stands, so it is saved here too, logged for the admins and named in a warning;
                     // any other error stops as before
                     if ($e->getCode() !== 207) {
+                        // the old address may still be on the router's secret: kept out of reach of other customers before the error goes on
+                        if ((string) $oldPppoeIp !== '' && (string) $oldPppoeIp !== $pppoe_ip && class_exists('MikrotikVpn')) {
+                            try {
+                                MikrotikVpn::holdAddress($oldPppoeIp, 30 * 86400);
+                            } catch (Throwable $ignored) {
+                            }
+                        }
                         throw $e;
                     }
                     $cause = $e->getPrevious();

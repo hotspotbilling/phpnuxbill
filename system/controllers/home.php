@@ -130,18 +130,39 @@ if (isset($_GET['sync']) && !empty($_GET['sync'])) {
                     if ($_app_stage != 'demo') {
                         if (file_exists($dvc)) {
                             require_once $dvc;
+                            // under the lock a plan delete holds through its removal, with the recharge read again: one deleted (or being
+                            // deleted) since the list was read is not given its access back
+                            if (!Package::syncHold($tur, $why)) {
+                                $log .= "SKIPPED : $tur[namebp], $tur[type], $tur[routers]<br>";
+                                continue;
+                            }
                             try {
+                                $c = ORM::for_table('tbl_customers')->findOne($tur['customer_id']) ?: $c; // as it is now
                                 if (method_exists($p['device'], 'sync_customer')) {
-                                    (new $p['device'])->sync_customer($c, $p);
+                                    $syncRes = (new $p['device'])->sync_customer($c, $p);
                                 } else {
-                                    (new $p['device'])->add_customer($c, $p);
+                                    $syncRes = (new $p['device'])->add_customer($c, $p);
+                                }
+                                if (is_string($syncRes) && $syncRes !== '') {
+                                    // the device did the main work but reported a step left over: not counted as done
+                                    _log('[' . $c['username'] . '] sync incomplete: ' . $p['name_plan'] . ': ' . $syncRes, 'Router');
+                                    $log .= "INCOMPLETE : $tur[namebp], $tur[type], $tur[routers]<br>";
+                                    continue;
                                 }
                             } catch (Exception $e) {
+                                if ($e->getCode() === 207) {
+                                    // saved on the router, a later step refused: said as incomplete, and the next plan still goes
+                                    _log('[' . $c['username'] . '] sync incomplete: ' . $p['name_plan'] . ': ' . $e->getMessage(), 'Router');
+                                    $log .= "INCOMPLETE : $tur[namebp], $tur[type], $tur[routers]<br>";
+                                    continue;
+                                }
                                 if ($e->getCode() !== 409) { // 409: no matching active recharge, nothing was sent
                                     throw $e;
                                 }
                                 $log .= "SKIPPED : $tur[namebp], $tur[type], $tur[routers]<br>";
                                 continue;
+                            } finally {
+                                Package::syncRelease($tur);
                             }
                         } else {
                             $log .= "DEVICES NOT FOUND : $tur[namebp], $tur[type], $tur[routers]<br>";
@@ -259,6 +280,18 @@ if (isset($_GET['recharge']) && !empty($_GET['recharge'])) {
 } else if (isset($_GET['deactivate']) && !empty($_GET['deactivate'])) {
     if (!App::checkToken(_get('stoken'))) {
         r2(getUrl('home'), 'e', Lang::T('Invalid or expired token'));
+    }
+    // under the customer lock a recharge takes (Package::rechargeUser() always takes it), from reading the recharge to saving it: a
+    // renewal cannot commit in between and then have its new expiry overwritten by this one. Held on every database: where taking a
+    // lock frees the one held (MikrotikVpn::nestedLocks() false) the VPN device locks on a connection of its own (MikrotikVpn::lockDb())
+    $deHold = true;
+    if ($deHold) {
+        if (!Package::passwordLock((int) $user['id'], true, 10)) {
+            r2(getUrl('home'), 'e', Lang::T('This customer is being changed by another request. Try again in a moment.'));
+        }
+        register_shutdown_function(function () use ($user) {
+            Package::passwordLock((int) $user['id'], false);
+        });
     }
     $bill = ORM::for_table('tbl_user_recharges')->where('id', _get('deactivate'))->where('username', $user['username'])->findOne();
     if ($bill) {

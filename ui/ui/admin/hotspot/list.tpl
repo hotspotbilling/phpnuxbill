@@ -4,7 +4,7 @@
     <div class="ls-top">
         <div></div>
         <div class="ls-actions">
-            <a class="ls-btn" title="{Lang::T('Sync')}" href="{Text::url('services/sync/hotspot')}"
+            <a class="ls-btn" title="{Lang::T('Sync')}" href="{Text::url('services/sync/hotspot&csrf_token=',$csrf_token)}"
                 onclick="return ask(this, '{Lang::T('This will sync/send hotspot package to Mikrotik')}?')"><i class="fa fa-refresh" aria-hidden="true"></i> {Lang::T('Sync')}</a>
             <a href="{Text::url('services/add')}" class="ls-btn ls-btn--primary" title="{Lang::T('New Service Package')}"><i class="fa fa-plus" aria-hidden="true"></i> {Lang::T('Add')}</a>
         </div>

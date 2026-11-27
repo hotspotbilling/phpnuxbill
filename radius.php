@@ -108,22 +108,37 @@ try {
             if ($onOff !== '') {
                 // the same NAS key a session is stored under: the address, otherwise the NAS-Identifier
                 $nasKey = RadiusSessions::normalizeNas(_req('nasIpAddress', _req('nasipaddress')));
-                $byId = '';
+                // the identifier is always passed: the sessions this NAS opened with only its identifier (or, from before the upgrade,
+                // a blank address and this identifier) are closed too, whichever of the two this packet carries
+                $byId = (string) _req('nasid');
                 if ($nasKey === '') {
                     $nasKey = RadiusSessions::nasIdKey(_req('nasid')); // the whole identifier, hashed: never cut
-                    $byId = (string) _req('nasid'); // its sessions from before the upgrade have a blank address and this identifier
                 }
+                // held (shared) while it writes, and the update mark checked once it is held: a database update never runs under it
+                $wl = $nasKey !== '' ? RadiusSessions::writeLock() : null;
                 try {
+                    if ($nasKey !== '' && (!$wl || !RadiusSessions::schemaReady())) {
+                        // a database update is running or unfinished: nothing is written to rad_acct meanwhile (queued below)
+                        throw new RuntimeException('a database update is running');
+                    }
                     $closed = RadiusSessions::closeNas($nasKey, $receivedAt, $byId);
                     RadiusRestLog::write('info', ($nasKey === '' ? "{$onOff} from a NAS that sent no NAS-IP-Address or NAS-Identifier: no sessions closed"
                         : "{$onOff} from NAS {$nasKey} (it restarted, or its RADIUS accounting was switched on or off): {$closed} open session(s) closed as Stale. "
                         . 'A session that is still up reopens with its next update.'), radius_log_context());
                 } catch (Throwable $e) {
-                    // nothing was changed: not acknowledged, so FreeRADIUS sends no Accounting-Response and the NAS sends it again
-                    // (as for a Stop that could not be kept, below)
+                    // nothing was changed. A NAS resends only a few times, while a database update can take minutes: the reset is kept
+                    // in the accounting queue and applied by the cron's replay (closeNas() with this packet's time, so the order of the
+                    // queue does not matter). Only one that cannot be queued either is refused, so the NAS sends it again
+                    RadiusSessions::writeUnlock($wl);
+                    $reset = ['_reset' => $onOff, 'nas' => $nasKey, 'nasid' => $byId, 'receivedAt' => $receivedAt, 'username' => '', 'acctsessionid' => ''];
+                    if (RadiusSessions::queueAccounting($reset)) {
+                        radius_log("{$onOff} from NAS {$nasKey}: its open sessions could not be closed now (" . $e->getMessage() . '); queued, the cron closes them', 'info');
+                        show_radius_result(['Reply-Message' => 'Accepted'], 200);
+                    }
                     radius_log("{$onOff} from NAS {$nasKey}: its open sessions could not be closed, the NAS is asked to send it again: " . $e->getMessage());
                     show_radius_result(['Reply-Message' => 'Not stored, please resend'], 503);
                 }
+                RadiusSessions::writeUnlock($wl);
                 show_radius_result(['Reply-Message' => 'Accepted'], 200);
                 die();
             }
@@ -178,7 +193,7 @@ try {
             // One statement for every accounting request, keyed on the unique (username, acctsessionid): a new session is
             // added, a known one updated (RadiusSessions::saveAccounting). Atomic, so a Start and the NAS's resend of it (or an
             // Interim arriving with it) can never both insert. Dates in PHP's timezone, as the cron and the dashboard compare them.
-            $now = date('Y-m-d H:i:s');
+            $now = date('Y-m-d H:i:s', intdiv($receivedAt, 1000000)); // when the packet arrived, not after the NAS lookup
             $packet = [
                 'acctsessionid' => (string) $acctSessionId, 'username' => (string) $username, 'realm' => (string) $realm,
                 'nasid' => (string) _req('nasid'), 'nasipaddress' => (string) $nasIpAddress, 'nasportid' => $nasPortId,
@@ -193,11 +208,22 @@ try {
             if ($nasUnresolved) {
                 $packet['_nasid_unresolved'] = true;
             }
+            // held (shared) while it writes, and the update mark checked once it is held (schemaReady()): a database update (Migrator::pause())
+            // waits for this write, or this write sees its mark and queues
+            $wl = RadiusSessions::writeLock();
             try {
                 if ($nasUnresolved) {
                     // the legacy-NAS lookup failed (the database is most likely unreachable): the packet is queued as it is and
                     // resolved when it is replayed, never written now under an address that may be wrong
                     throw new RuntimeException('NAS address not resolved');
+                }
+                if (!$wl || !RadiusSessions::schemaReady()) {
+                    // a database update is running or did not finish (rad_acct is not in its new shape yet): queued, and written by
+                    // the cron once it is. No alert for each packet: the update page says what is left to do
+                    if (RadiusSessions::queueAccounting($packet)) {
+                        show_radius_result(['Reply-Message' => 'Accepted'], 200);
+                    }
+                    throw new RuntimeException('Accounting is waiting for the database update to finish, and the packet could not be queued');
                 }
                 RadiusSessions::saveAccounting($packet);
                 if (($config['radius_rest_log_all'] ?? '0') === '1') {

@@ -21,6 +21,7 @@ function sendReminderNotifications($config, $customer, $planName, $price, $messa
     // delivery is kept per channel and per expiry: a channel that delivered is not sent again on a later run (the device cleanup can
     // be retried for days), and one that failed is tried again then
     $stamp = isset($ds['expiration']) ? $ds['expiration'] . ' ' . ($ds['time'] ?? '') : '';
+    $undelivered = false; // a channel failed: tried again later (see the expiry notice retry before the expiry loop)
     foreach ($methods as $method) {
         if (isset($config["user_notification_expired_$method"]) && $config["user_notification_expired_$method"]) {
             $key = isset($ds['id']) ? 'exp_notified_' . (int) $ds['id'] . '_' . $method : '';
@@ -45,12 +46,40 @@ function sendReminderNotifications($config, $customer, $planName, $price, $messa
                     $row->value = $stamp;
                     $row->save();
                 }
-                // After successful notification
-                _log(date('Y-m-d H:i:s') . " [SUCCESS] $method notification sent to {$customer['username']}.", 'Info');
+                if (!Message::$lastDelivered && !Message::$lastNothingToSend) {
+                    $undelivered = true;
+                }
+                // logged as sent only when something was delivered (nothing to send is done, but not a delivery)
+                if (Message::$lastDelivered) {
+                    _log(date('Y-m-d H:i:s') . " [SUCCESS] $method notification sent to {$customer['username']}.", 'Info');
+                }
             } catch (Exception $e) {
+                $undelivered = true;
                 _log("Failed to send $days-day $method reminder to {$customer['username']}: {$e->getMessage()}", 'Error');
                 sendTelegram("Failed to send $days-day $method reminder to {$customer['username']}: {$e->getMessage()}");
             }
+        }
+    }
+    // A recharge turned off is never read by the expiry loop again, so a failed channel would never be retried from there: an
+    // exp_retry_<id> marker (holding this expiry) keeps it for the retry pass, and is removed once every channel has delivered
+    if (isset($ds['id']) && $stamp !== '') {
+        try {
+            $retryKey = 'exp_retry_' . (int) $ds['id'];
+            $retryRow = ORM::for_table('tbl_appconfig')->where('setting', $retryKey)->find_one();
+            if ($undelivered) {
+                if (!$retryRow) {
+                    $retryRow = ORM::for_table('tbl_appconfig')->create();
+                    $retryRow->setting = $retryKey;
+                }
+                if ((string) $retryRow['value'] !== $stamp) {
+                    $retryRow->value = $stamp;
+                    $retryRow->save();
+                }
+            } elseif ($retryRow) {
+                $retryRow->delete();
+            }
+        } catch (Throwable $e) {
+            _log('Expiry notice retry marker for recharge #' . (int) $ds['id'] . ' not saved: ' . $e->getMessage(), 'Error');
         }
     }
     return $outputs;
@@ -121,6 +150,79 @@ $textExpired = Lang::getNotifText('expired');
 $d = ORM::for_table('tbl_user_recharges')->where('status', 'on')->where_lte('expiration', date("Y-m-d"))->find_many();
 echo "Found " . count($d) . " user(s)\n";
 run_hook('cronjob'); #HOOK
+
+// Expiry notices a channel failed to deliver (exp_retry_<id>, written by sendReminderNotifications) for a recharge that is off now:
+// the expiry loop no longer reads it, so the channels still undelivered are tried here on each run (the delivered ones are skipped
+// by their exp_notified_ markers), for up to 3 days after the expiry. A recharge renewed meanwhile (another expiry date), or a
+// customer with another active recharge of the same type (renewed onto a new recharge), is not told it expired. Run before the
+// expiry loop, so a channel that failed in this run is not tried twice in it.
+try {
+    // a batch of 200 at a time, taken after the last one tried (a cursor kept across runs, wrapping round at the end), so markers
+    // that stay (still pending, or failing again) cannot hold every run to the same 200 and keep later ones from being tried
+    $retryCursorRow = ORM::for_table('tbl_appconfig')->where('setting', 'exp_retry_cursor')->find_one();
+    $retryCursor = $retryCursorRow ? (int) $retryCursorRow['value'] : 0;
+    // the literal prefix ("_" is a LIKE wildcard), and only a numeric suffix is a marker (checked below before anything is done)
+    $retryRows = ORM::for_table('tbl_appconfig')->where_like('setting', 'exp\\_retry\\_%')->where_not_equal('setting', 'exp_retry_cursor')
+        ->where_gt('id', $retryCursor)->order_by_asc('id')->limit(200)->find_many();
+    $retryNext = count($retryRows) < 200 ? 0 : (int) $retryRows[count($retryRows) - 1]['id'];
+    try {
+        if (!$retryCursorRow) {
+            $retryCursorRow = ORM::for_table('tbl_appconfig')->create();
+            $retryCursorRow->setting = 'exp_retry_cursor';
+        }
+        if (!$retryCursorRow->id() || (int) $retryCursorRow['value'] !== $retryNext) {
+            $retryCursorRow->value = (string) $retryNext;
+            $retryCursorRow->save();
+        }
+    } catch (Throwable $e) {
+    }
+    foreach ($retryRows as $retryRow) {
+        try {
+            $suffix = substr((string) $retryRow['setting'], strlen('exp_retry_'));
+            if (strpos((string) $retryRow['setting'], 'exp_retry_') !== 0 || $suffix === '' || !ctype_digit($suffix)) {
+                continue; // not a retry marker: left alone
+            }
+            $rid = (int) $suffix;
+            $u = $rid > 0 ? ORM::for_table('tbl_user_recharges')->find_one($rid) : false;
+            $stamp = $u ? $u['expiration'] . ' ' . $u['time'] : '';
+            if (!$u || (string) $retryRow['value'] !== $stamp || strtotime($stamp) < time() - 3 * 86400) {
+                $retryRow->delete(); // removed, renewed, or too late to be worth telling: given up
+                continue;
+            }
+            if ($u['status'] === 'on') {
+                continue; // still being expired (a partial expiry): the expiry loop sends the notices itself
+            }
+            $c = ORM::for_table('tbl_customers')->where('id', $u['customer_id'])->find_one();
+            $p = ORM::for_table('tbl_plans')->where('id', $u['plan_id'])->find_one();
+            $renewed = ORM::for_table('tbl_user_recharges')->where('customer_id', $u['customer_id'])->where('type', $u['type'])
+                ->where('status', 'on')->where_not_equal('id', $u['id'])->count() > 0;
+            if (!$c || !$p || $renewed) {
+                $retryRow->delete();
+                continue;
+            }
+            echo "Expiry notice retry: " . ($isCli ? $u['username'] : Lang::maskText($u['username'])) . "\n";
+            // [[expired_date]] and the markers are read from the global $ds
+            $dsListed = $ds ?? null;
+            $ds = $u;
+            try {
+                print_r(sendReminderNotifications(
+                    $config,
+                    $c,
+                    $u['namebp'],
+                    $p['price'],
+                    Message::getMessageType($p['type'], $textExpired),
+                    $config['user_notification_expired']
+                ));
+            } finally {
+                $ds = $dsListed;
+            }
+        } catch (Throwable $e) {
+            echo "Expiry notice retry: " . ($isCli ? $e->getMessage() : htmlspecialchars($e->getMessage(), ENT_QUOTES)) . "\n";
+        }
+    }
+} catch (Throwable $e) {
+    echo "Expiry notice retry: " . ($isCli ? $e->getMessage() : htmlspecialchars($e->getMessage(), ENT_QUOTES)) . "\n";
+}
 
 foreach ($d as $ds) {
     try {
@@ -242,6 +344,19 @@ foreach ($d as $ds) {
                             $pendingRow->save();
                         }
                     } else {
+                        // the retry marker before the recharge goes off: once it is off the expiry loop never reads it again, so a
+                        // notice that fails below (or a marker that could not be written after it) would never be retried. It is
+                        // removed by sendReminderNotifications() once every channel has delivered (or none is set)
+                        $retryKey = 'exp_retry_' . (int) $u['id'];
+                        $retryRow = ORM::for_table('tbl_appconfig')->where('setting', $retryKey)->find_one();
+                        if (!$retryRow) {
+                            $retryRow = ORM::for_table('tbl_appconfig')->create();
+                            $retryRow->setting = $retryKey;
+                        }
+                        if ((string) $retryRow['value'] !== $pendingVal) {
+                            $retryRow->value = $pendingVal; // this expiry's stamp, as the retry pass compares it
+                            $retryRow->save();
+                        }
                         $u->status = 'off';
                         $u->save();
                         if ($pendingRow) {
@@ -318,6 +433,16 @@ foreach ($d as $ds) {
     }
 }
 
+// VPN addresses held after a customer was moved off them (MikrotikVpn::holdAddress): those that are due are let go once no router
+// uses them, here as well as when an address is next reserved (a site that assigns addresses by hand may never reserve one)
+try {
+    if ((class_exists('MikrotikVpn') || DeviceLoader::load('MikrotikVpn')) && ORM::for_table('tbl_appconfig')->where_like('setting', 'vpn_held\\_%')->count() > 0) {
+        MikrotikVpn::reconcileHolds();
+    }
+} catch (Throwable $e) {
+    echo "VPN address holds: " . ($isCli ? $e->getMessage() : htmlspecialchars($e->getMessage(), ENT_QUOTES)) . "\n";
+}
+
 // rows a router rename could not be followed on at the time (Package::followRename)
 try {
     Package::repairRenames();
@@ -354,34 +479,60 @@ try {
         $removed = 0;
         // A Stop row is deleted only while no accounting packet waits in the retry queue (one could recreate its session), and the
         // check and the deletes happen under the queue's lock: radius.php appends under it, so nothing queues in between.
+        // The lock is taken for one batch at a time (the check, then at most 1000 rows) and let go between batches: radius.php waits
+        // only 1.5 s for it to queue a packet it could not save (a Stop not queued is refused), so it is never held for the whole run.
         $pruneLock = @fopen(RadiusSessions::queueFile() . '.lock', 'c');
-        $pruneOk = $pruneLock && flock($pruneLock, LOCK_EX | LOCK_NB) && !RadiusSessions::hasQueued();
-        if (!$pruneOk) {
-            echo "RADIUS REST: finished sessions are not removed this run (accounting updates are queued, or the queue is busy)\n";
-        }
+        $pruneStopped = !$pruneLock;
         try {
-            for ($i = 0; $pruneOk && $i < 20; $i++) {
-                ORM::raw_execute(
-                    "DELETE FROM rad_acct
-                      WHERE acctstatustype IN ('Stop', 'Stale') AND COALESCE(dateUpdated, dateAdded) < ?
-                        AND NOT EXISTS (SELECT 1 FROM tbl_user_recharges r
-                             WHERE r.username = rad_acct.username AND r.status = 'on'
-                               AND rad_acct.dateAdded >= TIMESTAMP(r.recharged_on, r.recharged_time)
-                               AND rad_acct.dateAdded <= TIMESTAMP(r.expiration, r.time))
-                      LIMIT 5000",
-                    [$before]
-                );
-                $n = ORM::get_last_statement()->rowCount();
+            for ($i = 0; $pruneLock && $i < 100; $i++) {
+                if ($i > 0) {
+                    usleep(50000); // a radius.php waiting for the lock (it tries every 10 ms) gets it before the next batch
+                }
+                if (!flock($pruneLock, LOCK_EX | LOCK_NB)) {
+                    $pruneStopped = true;
+                    break;
+                }
+                $pruneWl = null;
+                try {
+                    if (RadiusSessions::hasQueued()) {
+                        $pruneStopped = true;
+                        break;
+                    }
+                    // not while a database update changes rad_acct: the shared write lock, then the update mark, for every batch
+                    // (an update that begins between two batches stops the rest; Migrator::pause() waits for a batch under way)
+                    $pruneWl = RadiusSessions::writeLock();
+                    if (!$pruneWl || RadiusSessions::updateBusy()) {
+                        $pruneStopped = true;
+                        break;
+                    }
+                    ORM::raw_execute(
+                        "DELETE FROM rad_acct
+                          WHERE acctstatustype IN ('Stop', 'Stale') AND COALESCE(dateUpdated, dateAdded) < ?
+                            AND NOT EXISTS (SELECT 1 FROM tbl_user_recharges r
+                                 WHERE r.username = rad_acct.username AND r.status = 'on'
+                                   AND rad_acct.dateAdded >= TIMESTAMP(r.recharged_on, r.recharged_time)
+                                   AND rad_acct.dateAdded <= TIMESTAMP(r.expiration, r.time))
+                          LIMIT 1000",
+                        [$before]
+                    );
+                    $n = ORM::get_last_statement()->rowCount();
+                } finally {
+                    RadiusSessions::writeUnlock($pruneWl);
+                    flock($pruneLock, LOCK_UN);
+                }
                 $removed += $n;
-                if ($n < 5000) {
+                if ($n < 1000) {
                     break;
                 }
             }
         } finally {
             if ($pruneLock) {
-                flock($pruneLock, LOCK_UN);
                 fclose($pruneLock);
             }
+        }
+        if ($pruneStopped) {
+            echo "RADIUS REST: " . ($removed > 0 ? 'removal of finished sessions stopped early' : 'finished sessions are not removed this run')
+                . " (accounting updates are queued, or the queue is busy)\n";
         }
         if ($removed > 0) {
             echo "RADIUS REST: removed $removed finished session(s) older than $keepDays day(s)\n";

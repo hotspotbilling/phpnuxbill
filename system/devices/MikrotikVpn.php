@@ -6,11 +6,21 @@ class MikrotikVpn
 {
     // set while sync_customer() runs: a change the router refuses is thrown, so the sync counts that customer as not sent
     private $strict = false;
+    // the address this object saved for the customer during its last add_customer() (reserved or claimed), '' when none: a caller
+    // that sees the customer's address change can tell its own provisioning from another request's change
+    public $provisionedIp = '';
     // set while remove_customer() applies the expired plan: only the secret's profile is changed, no address is reserved and
     // no port forward is touched, so a full pool never keeps an expired customer on their paid profile
     private $expiring = false;
     // set while add_customer() holds the one lock for every VPN request (a database that cannot hold two locks at once)
     private $allLock = false;
+    // optional check (a callable) asked under the customer's lock, right before a missing secret is made: false makes nothing
+    // (a password change for a recharge that may have expired while this waited for the lock)
+    public $addGuard = null;
+
+    // change_username(): the .id of the record whose rename was sent (null until the write is sent), so a caller whose call failed
+    // can tell a lookup that failed (nothing renamed) from a write whose answer was lost, and undo only that very record
+    public $renameWrite = null;
 
     /** The code of an exception for a partial update: the secret was saved, a later step was refused (like MikrotikPppoe) */
     const PARTIAL = 207;
@@ -41,6 +51,7 @@ class MikrotikVpn
 
     function add_customer($customer, $plan)
     {
+        $this->provisionedIp = '';
         if (self::isDemo()) {
             return null; // no client in the demo stage: nothing is sent
         }
@@ -138,12 +149,17 @@ class MikrotikVpn
         $row->save();
     }
 
-    /** The address is free again (the router no longer uses it) */
+    /**
+     * The router's secret no longer uses the address. A session that connected with it keeps it until it reconnects (changing the
+     * secret does not end it), so the hold is not deleted here: it is made due now, and recheckHolds() lets it go only once no
+     * router has a secret or an active session on the address.
+     */
     public static function releaseHeld($ip)
     {
         $row = ORM::for_table('tbl_appconfig')->where('setting', 'vpn_held_' . trim((string) $ip))->find_one();
-        if ($row) {
-            $row->delete();
+        if ($row && (int) $row['value'] > time()) {
+            $row->value = (string) time();
+            $row->save();
         }
     }
 
@@ -153,7 +169,9 @@ class MikrotikVpn
         global $isChangePlan;
         // the address saved for this customer now (another request may have reserved, adopted or released one since $customer
         // was read): only the address is taken from the database, the caller's other changes are kept
-        $fresh = ORM::for_table('tbl_customers')->find_one($customer['id']);
+        // (only for a customer with an id: a voucher-only recharge comes as an array without one, and find_one() with no id would
+        // read the first customer of the table)
+        $fresh = (int) ($customer['id'] ?? 0) > 0 ? ORM::for_table('tbl_customers')->find_one((int) $customer['id']) : false;
         if ($fresh) {
             // and the credentials as saved now: a password reset that finished while this waited for the lock is not overwritten on
             // the router with the value the caller read earlier
@@ -168,6 +186,9 @@ class MikrotikVpn
         // the lookup must have been accepted in every mode: a refused one is thrown, never taken for "no secret" (and one made on it)
         $cid = self::getIdByCustomer($customer, $client, true);
         if (empty($cid)) {
+            if (is_callable($this->addGuard) && !call_user_func($this->addGuard)) {
+                return; // no longer allowed to bring the account back (asked again now, after the lock and the lookup)
+            }
             $this->addVpnUser($client, $plan, $customer);
         } else {
             $setRequest = new RouterOS\Request('/ppp/secret/set');
@@ -251,7 +272,7 @@ class MikrotikVpn
             }
             $setRequest->setArgument('profile', $plan['name_plan']);
             if (!$this->expiring) {
-                $setRequest->setArgument('comment', $customer['fullname'] . ' | ' . $customer['email'] . ' | ' . implode(', ', User::getBillNames($customer['id'])));
+                $setRequest->setArgument('comment', self::ownerComment($customer));
             }
             // (no answer is thrown by sendSync() and keeps a reserved address, like addVpnUser())
             $res = $client->sendSync($setRequest);
@@ -273,7 +294,8 @@ class MikrotikVpn
             // the router took the secret: the reservation is confirmed only by a write of the reserved address itself (a profile-only
             // write, the expired plan's included, confirms nothing), on the router the reservation was made for
             self::autoConfirm($customer, $wroteAddr, (string) $plan['routers']);
-            $addr = !empty($customer['pppoe_ip']) ? (string) $customer['pppoe_ip'] : $resume;
+            // (an address reserved just now is saved on the customer's row, which an array $customer does not reflect)
+            $addr = !empty($customer['pppoe_ip']) ? (string) $customer['pppoe_ip'] : ($reserved !== '' ? $reserved : $resume);
             // the forwards are checked against the router each time, not inferred from the saved address: one refused before is
             // added now, and one already there (by its comment) is not added again. Only once the router took the change above:
             // a refused secret gets no forwards. The expired plan touches no forwards.
@@ -337,6 +359,13 @@ class MikrotikVpn
         if (!empty($plan['plan_expired'])) {
             $p = ORM::for_table("tbl_plans")->find_one($plan['plan_expired']);
             if ($p) {
+                // services.php does not check that the expired plan is on this plan's router (only its form lists them so): the
+                // customer's secret is on the paid plan's router, so the expired profile is applied there, never on another one
+                // (which would leave the paid secret as it is and make a second one)
+                if ((string) $p['routers'] !== (string) $plan['routers']) {
+                    $p = clone $p;
+                    $p->routers = (string) $plan['routers'];
+                }
                 $this->expiring = true;
                 try {
                     $this->add_customer($customer, $p);
@@ -355,25 +384,119 @@ class MikrotikVpn
             throw new Exception(Lang::T('This customer is being set up on the router by another request. Try again in a moment.'));
         }
         try {
-            $this->removeVpnUser($client, $customer['username'], $customer['id']);
-            if (!empty($customer['pppoe_username'])) {
-                $this->removeVpnUser($client, $customer['pppoe_username'], $customer['id']);
+            // only the names that are this customer's (ownedNames()): another customer's secret or session of the same name is
+            // never removed. Each step is tried whatever the others did (a refused lookup, secret removal or forward listing
+            // stops none of the rest), and the first failure is thrown once all have been tried, so the cleanup is retried
+            $first = null;
+            $names = [];
+            $rejected = [];
+            try {
+                $this->ownedNames($client, $customer, $names, $rejected);
+            } catch (Exception $e) {
+                $first = $e; // the names checked before the refusal are still cleaned up
             }
-            // each name's session is tried whatever the other did; the first failure is thrown after both
-            $dropErr = $this->dropActive($client, $customer);
-            if ($dropErr !== null) {
-                throw $dropErr;
+            // names verified as this customer's by an earlier attempt whose session removal failed: once their secret is gone they
+            // can no longer be verified, so they are kept (tbl_appconfig) until their sessions are ended
+            $keptRow = null;
+            $retry = []; // kept names that could not be looked up now: kept for the next attempt, their sessions left alone
+            if ((int) ($customer['id'] ?? 0) > 0) {
+                // kept under the router's id, which a rename does not change; a list kept under its name by an earlier version is
+                // read too, and moved to the id
+                $routerId = (int) ($mikrotik['id'] ?? 0);
+                $legacyKey = 'vpn_rm_names_' . (int) $customer['id'] . '_' . substr(sha1((string) $plan['routers']), 0, 16);
+                $keptKey = $routerId > 0 ? 'vpn_rm_names_' . (int) $customer['id'] . '_r' . $routerId : $legacyKey;
+                $keptRow = ORM::for_table('tbl_appconfig')->where('setting', $keptKey)->find_one();
+                $legacyRow = $keptKey !== $legacyKey ? ORM::for_table('tbl_appconfig')->where('setting', $legacyKey)->find_one() : null;
+                $kept = array_merge((array) json_decode($keptRow ? (string) $keptRow['value'] : '', true), (array) json_decode($legacyRow ? (string) $legacyRow['value'] : '', true));
+                foreach (array_unique(array_filter($kept, 'is_string')) as $n) {
+                    if ($n === '' || isset($names[$n]) || isset($rejected[$n])) {
+                        continue;
+                    }
+                    // used only once a lookup shows its secret is gone, or still this customer's: a name now another customer's
+                    // (the login was reused) is dropped from the list and their sessions are never ended; one that cannot be looked
+                    // up now is kept for the next attempt
+                    try {
+                        $pr = new RouterOS\Request('/ppp/secret/print');
+                        $pr->setQuery(RouterOS\Query::where('name', $n));
+                        $res = $client->sendSync($pr);
+                        if (($err = RouterApi::error($res)) !== null) {
+                            throw new Exception(Lang::T('The router refused the command') . ': ' . $err);
+                        }
+                        $sid = (string) self::prop($res, '.id');
+                        if ($sid === '') {
+                            $names[$n] = '';
+                        } elseif ($this->commentOwner(self::prop($res, 'comment'), $customer) === 'mine') {
+                            $names[$n] = $sid;
+                        }
+                    } catch (Exception $e) {
+                        $retry[] = $n;
+                        $first = $first ?? $e;
+                    }
+                }
+                if ($names || $retry) {
+                    if (!$keptRow) {
+                        $keptRow = ORM::for_table('tbl_appconfig')->create();
+                        $keptRow->setting = $keptKey;
+                    }
+                    $keptRow->value = json_encode(array_values(array_unique(array_merge(array_map('strval', array_keys($names)), $retry))));
+                    if ($keptRow->save() !== false && $legacyRow) {
+                        $legacyRow->delete();
+                    }
+                }
+            }
+            foreach ($names as $name => $id) {
+                if ($id === '') {
+                    continue; // none: already gone
+                }
+                try {
+                    $removeRequest = new RouterOS\Request('/ppp/secret/remove');
+                    $removeRequest->setArgument('numbers', $id);
+                    if (($err = RouterApi::error($client->sendSync($removeRequest))) !== null) {
+                        throw new Exception(Lang::T('The router refused the command') . ': ' . $err); // still there: not done
+                    }
+                } catch (Exception $e) {
+                    $first = $first ?? $e;
+                }
+            }
+            // the forwards once, whatever the secrets did
+            try {
+                $this->rmNat($client, $customer['id']);
+            } catch (Exception $e) {
+                $first = $first ?? $e;
+            }
+            $dropErr = $this->dropActive($client, $customer, array_keys($names));
+            if ($dropErr === null && !$retry && $keptRow && $keptRow->id()) {
+                $keptRow->delete(); // every session of the kept names is ended
+            }
+            if ($first === null && $dropErr !== null) {
+                $first = $dropErr;
+            }
+            if ($first !== null) {
+                throw $first;
             }
         } finally {
             $this->dbUnlock($lock);
         }
     }
 
-    /** Ends the sessions of the customer's distinct names, each tried whatever the other did; the first failure (or null) */
-    private function dropActive($client, $customer)
+    /**
+     * Ends the sessions of the customer's names, each tried whatever the other did; the first failure (or null). $names: names
+     * already confirmed as this customer's; otherwise they are looked up (ownedNames()), and a refused lookup is the failure
+     * returned, after the sessions of the names confirmed before it are ended.
+     */
+    private function dropActive($client, $customer, $names = null)
     {
         $first = null;
-        foreach (array_unique(array_filter([(string) $customer['username'], (string) ($customer['pppoe_username'] ?? '')])) as $name) {
+        if ($names === null) {
+            $owned = [];
+            try {
+                $this->ownedNames($client, $customer, $owned);
+            } catch (Exception $e) {
+                $first = $e;
+            }
+            $names = array_keys($owned);
+        }
+        foreach (array_unique(array_filter(array_map('strval', $names))) as $name) {
             try {
                 $this->removeVpnActive($client, $name);
             } catch (Exception $e) {
@@ -383,8 +506,9 @@ class MikrotikVpn
         return $first;
     }
 
-    public function change_username($plan, $from, $to)
+    public function change_username($plan, $from, $to, $onlyId = null)
     {
+        $this->renameWrite = null;
         if (self::isDemo()) {
             return null; // no client in the demo stage: nothing is sent
         }
@@ -393,7 +517,11 @@ class MikrotikVpn
         $printRequest = new RouterOS\Request('/ppp/secret/print');
         $printRequest->setQuery(RouterOS\Query::where('name', $from));
         $cid = $this->secretId($client, $from, true); // a refused lookup is thrown
+        if ($onlyId !== null && (string) $cid !== (string) $onlyId) {
+            return; // (an undo) the secret under that name is not the one renamed: nothing to put back
+        }
         if (!empty($cid)) {
+            $this->renameWrite = (string) $cid;
             $setRequest = new RouterOS\Request('/ppp/secret/set');
             $setRequest->setArgument('numbers', $cid);
             $setRequest->setArgument('name', $to);
@@ -465,18 +593,42 @@ class MikrotikVpn
         // the explicit dial login first (the name the secret is made under), so a portal-named secret of someone else is not mistaken
         // for it; the portal username when there is none, and as the fallback only for a secret that is this customer's
         if (!empty($customer['pppoe_username'])) {
-            $id = $this->secretId($client, $customer['pppoe_username'], $checked);
+            $id = $this->dialSecretId($client, $customer['pppoe_username'], $customer, $checked);
             if (!empty($id)) {
                 return $id;
             }
             return $this->ownSecretId($client, $customer['username'], $customer, $checked);
         }
-        return $this->secretId($client, $customer['username'], $checked);
+        return $this->dialSecretId($client, $customer['username'], $customer, $checked);
     }
 
     /**
-     * The .id of the secret under the portal name when it is this customer's: its comment names them (fullname | email), or it has
-     * no comment owner and no other customer has the name as a login. Another customer's secret is never taken (empty).
+     * The .id of the secret under the customer's dial name, unless it is someone else's: its comment names another customer, or it
+     * names nobody and another customer has that name as their login. A secret no one else can claim is this one's (as before).
+     * Another's is never changed: '' is returned, and adding one of that name is refused by the router.
+     */
+    private function dialSecretId($client, $name, $customer, $checked)
+    {
+        $printRequest = new RouterOS\Request('/ppp/secret/print');
+        $printRequest->setQuery(RouterOS\Query::where('name', $name));
+        $res = $client->sendSync($printRequest);
+        if ($checked && ($err = RouterApi::error($res)) !== null) {
+            throw new Exception($err);
+        }
+        $id = self::prop($res, '.id');
+        if (empty($id)) {
+            return $id;
+        }
+        $owner = $this->commentOwner(self::prop($res, 'comment'), $customer);
+        if ($owner === 'other' || ($owner === '' && $this->loginOfOther($name, $customer))) {
+            return '';
+        }
+        return $id;
+    }
+
+    /**
+     * The .id of the secret under the portal name when its comment says it is this customer's (commentOwner()). Another customer's
+     * secret is never taken (empty); one whose owner cannot be told is a conflict (409), neither adopted nor doubled.
      */
     private function ownSecretId($client, $name, $customer, $checked)
     {
@@ -490,13 +642,86 @@ class MikrotikVpn
         if (empty($id)) {
             return '';
         }
-        $mine = $customer['fullname'] . ' | ' . $customer['email'];
-        if (strncmp((string) self::prop($res, 'comment'), $mine, strlen($mine)) === 0) {
+        $owner = $this->commentOwner(self::prop($res, 'comment'), $customer);
+        if ($owner === 'mine') {
             return $id;
         }
-        $other = ORM::for_table('tbl_customers')->select('id')->where_not_equal('id', (int) ($customer['id'] ?? 0))
+        if ($owner === 'other' || $this->loginOfOther($name, $customer)) {
+            return ''; // another customer's: left alone
+        }
+        // whose it is cannot be told (no owner in its comment, or an older comment that does not name this customer exactly): it
+        // may be this customer's secret from before, so it is neither adopted nor has a second one made beside it
+        throw new Exception(Lang::T('A VPN secret named') . ' "' . $name . '" ' . Lang::T('exists on the router but is not recognised as this customer\'s. Nothing was changed: fix its comment or rename it there, then use Sync.'), 409);
+    }
+
+    /**
+     * Who a secret's comment says it belongs to: 'mine', 'other', or '' when it cannot be told. A comment written since the owner's
+     * id was added ends in " | cid:<id>" (ownerComment()), which decides it. An older one ("full name | email | plans") is this
+     * customer's only when its first two fields are exactly their full name and email (never a prefix) and no other customer has
+     * the same two.
+     */
+    private function commentOwner($comment, $customer)
+    {
+        $comment = (string) $comment;
+        $cid = (int) ($customer['id'] ?? 0);
+        if (preg_match('/ \| #?cid:(\d+)$/' /* MikrotikPppoe writes "#cid:" */, $comment, $m)) {
+            return ($cid > 0 && (int) $m[1] === $cid) ? 'mine' : 'other';
+        }
+        $f = explode(' | ', $comment);
+        if (count($f) < 2 || trim($f[0]) === '' || $f[0] !== (string) $customer['fullname'] || $f[1] !== (string) $customer['email']) {
+            return '';
+        }
+        $same = ORM::for_table('tbl_customers')->select('id')->where_not_equal('id', $cid)
+            ->where('fullname', (string) $customer['fullname'])->where('email', (string) $customer['email'])->find_one();
+        return $same ? '' : 'mine';
+    }
+
+    /** Whether another customer has $name as their dial login or portal username */
+    private function loginOfOther($name, $customer)
+    {
+        return (bool) ORM::for_table('tbl_customers')->select('id')->where_not_equal('id', (int) ($customer['id'] ?? 0))
             ->where_raw('(pppoe_username = ? OR username = ?)', [$name, $name])->find_one();
-        return $other ? '' : $id;
+    }
+
+    /** The comment written on a secret: full name | email | plans, and the owner's id last (read by commentOwner()) */
+    private static function ownerComment($customer)
+    {
+        $c = $customer['fullname'] . ' | ' . $customer['email'] . ' | ' . implode(', ', User::getBillNames($customer['id'] ?? 0));
+        return (int) ($customer['id'] ?? 0) > 0 ? $c . ' | cid:' . (int) $customer['id'] : $c;
+    }
+
+    /**
+     * The customer's names whose secret and sessions are theirs to remove, as name => .id of its secret ('' when there is none).
+     * The dial name (pppoe_username, or the portal username when there is none) is theirs unless its secret's comment names
+     * someone else, or, with no owner in the comment, another customer has that name as a login. The portal name beside a dial
+     * login is theirs only when its secret's comment names them. A refused lookup is thrown, with the names checked before it
+     * kept in $names.
+     */
+    private function ownedNames($client, $customer, &$names = [], &$rejected = [])
+    {
+        $names = [];
+        $rejected = []; // names whose secret is there and is someone else's (not merely absent)
+        $dial = !empty($customer['pppoe_username']) ? (string) $customer['pppoe_username'] : (string) $customer['username'];
+        $cands = [$dial => true];
+        if (!empty($customer['pppoe_username']) && (string) $customer['username'] !== '' && (string) $customer['username'] !== $dial) {
+            $cands[(string) $customer['username']] = false;
+        }
+        foreach ($cands as $name => $isDial) {
+            $printRequest = new RouterOS\Request('/ppp/secret/print');
+            $printRequest->setQuery(RouterOS\Query::where('name', $name));
+            $res = $client->sendSync($printRequest);
+            if (($err = RouterApi::error($res)) !== null) {
+                throw new Exception(Lang::T('The router refused the command') . ': ' . $err);
+            }
+            $id = (string) self::prop($res, '.id');
+            $owner = $id !== '' ? $this->commentOwner(self::prop($res, 'comment'), $customer) : '';
+            if ($owner === 'mine' || ($owner === '' && $isDial && !$this->loginOfOther($name, $customer))) {
+                $names[$name] = $id;
+            } elseif ($id !== '') {
+                $rejected[$name] = true;
+            }
+        }
+        return $names;
     }
 
     /** The .id of the secret with this name (empty when none); with $checked, the router's refusal is thrown */
@@ -537,11 +762,20 @@ class MikrotikVpn
             '/ppp profile print .proplist=.id',
             RouterOS\Query::where('name', $old_name['name_plan'])
         );
-        $profileID = $client->sendSync($printRequest)->getProperty('.id');
+        // a refused lookup is thrown: it is never taken for "no such profile", so no second profile is added on it
+        $printRes = $client->sendSync($printRequest);
+        if (($err = RouterApi::error($printRes)) !== null) {
+            throw new Exception(Lang::T('The router refused the command') . ': ' . $err);
+        }
+        $profileID = self::prop($printRes, '.id');
         if (empty($profileID) && $old_name['name_plan'] !== $new_plan['name_plan']) {
             // a retry after the profile was renamed already (or created under the new name): the existing one is updated, not added again
             $printNew = new RouterOS\Request('/ppp profile print .proplist=.id', RouterOS\Query::where('name', $new_plan['name_plan']));
-            $profileID = $client->sendSync($printNew)->getProperty('.id');
+            $newRes = $client->sendSync($printNew);
+            if (($err = RouterApi::error($newRes)) !== null) {
+                throw new Exception(Lang::T('The router refused the command') . ': ' . $err);
+            }
+            $profileID = self::prop($newRes, '.id');
             // a profile already under the new name is ours only when an earlier save of this plan failed after the rename (the note that
             // services.php keeps, plan_rename_pending_<id>): otherwise it is someone else's, and is reported, never overwritten
             if (!empty($profileID) && !Package::renameAuthorized($new_plan)) {
@@ -711,7 +945,7 @@ class MikrotikVpn
         if (($err = RouterApi::error($res)) !== null) {
             throw new Exception(Lang::T('The router refused the command') . ': ' . $err); // a refused lookup is not "no secret"
         }
-        $id = $res->getProperty('.id'); // (error() leaves the collection at its first reply)
+        $id = self::prop($res, '.id'); // read from the data reply itself, whatever the collection's pointer
         if (!empty($id)) { // none: already gone, and the forwards below are still cleared
             $removeRequest = new RouterOS\Request('/ppp/secret/remove');
             $removeRequest->setArgument('numbers', $id);
@@ -730,7 +964,7 @@ class MikrotikVpn
         $setRequest = new RouterOS\Request('/ppp/secret/add');
         $setRequest->setArgument('service', 'any');
         $setRequest->setArgument('profile', $plan['name_plan']);
-        $setRequest->setArgument('comment', $customer['fullname'] . ' | ' . $customer['email'] . ' | ' . implode(', ', User::getBillNames($customer['id'])));
+        $setRequest->setArgument('comment', self::ownerComment($customer));
         if (!empty($customer['pppoe_password'])) {
             $setRequest->setArgument('password', $customer['pppoe_password']);
         } else {
@@ -786,9 +1020,10 @@ class MikrotikVpn
         if (!$reserved && $ips !== '') {
             // a customer who already had an address: only the type is saved, as before. Forwards are not tracked here: each
             // later add_customer() checks them on the router and adds the missing ones.
-            $customer->service_type = 'VPN';
-            $customer->pppoe_ip = $ips;
-            $customer->save();
+            $row = self::writable($customer);
+            $row->service_type = 'VPN';
+            $row->pppoe_ip = $ips;
+            $row->save();
         }
         if ($this->expiring || $ips === '') {
             return; // the expired plan touches no forwards
@@ -928,18 +1163,20 @@ class MikrotikVpn
             throw new Exception(Lang::T('Another customer is being given an address from this pool. Try again in a moment.'));
         }
         try {
-            $ips = $this->checkIpAddr($plan['pool'], $customer['id']);
+            $row = self::writable($customer); // before an address is picked: one without a customer record is never reserved
+            $ips = $this->checkIpAddr($plan['pool'], $row['id']);
             if (!is_string($ips) || !filter_var($ips, FILTER_VALIDATE_IP)) {
                 throw new Exception(Lang::T('No free IP address is left in the pool') . ' ' . $plan['pool']);
             }
-            $before = (string) $customer->service_type;
-            $customer->service_type = 'VPN';
-            $customer->pppoe_ip = $ips;
-            if ($customer->save() === false) {
+            $before = (string) $row->service_type;
+            $row->service_type = 'VPN';
+            $row->pppoe_ip = $ips;
+            if ($row->save() === false) {
                 // a save that reports failure without throwing: the address is not reserved, so nothing is sent to the router
                 throw new Exception(Lang::T('The address could not be reserved for this customer. Try again in a moment.'));
             }
             self::autoSet($customer, $ips, $before, (string) $plan['routers']);
+            $this->provisionedIp = (string) $ips;
             return $ips;
         } finally {
             $this->unlockIn($lock);
@@ -968,11 +1205,13 @@ class MikrotikVpn
             if (ORM::for_table('tbl_appconfig')->where('setting', 'vpn_held_' . trim((string) $ips))->find_one()) {
                 return false;
             }
-            $customer->service_type = 'VPN';
-            $customer->pppoe_ip = $ips;
-            if ($customer->save() === false) {
+            $row = self::writable($customer);
+            $row->service_type = 'VPN';
+            $row->pppoe_ip = $ips;
+            if ($row->save() === false) {
                 throw new Exception(Lang::T('The address could not be saved for this customer.')); // never provision with an address that is not recorded
             }
+            $this->provisionedIp = (string) $ips;
             return true;
         } finally {
             $this->unlockIn($lock);
@@ -1053,10 +1292,29 @@ class MikrotikVpn
         if (!$fresh || (string) $fresh['pppoe_ip'] !== (string) $ips) {
             return;
         }
-        $customer->service_type = $oldType;
-        $customer->pppoe_ip = '';
-        $customer->save();
+        $row = self::writable($customer);
+        $row->service_type = $oldType;
+        $row->pppoe_ip = '';
+        $row->save();
         self::autoClear($customer);
+    }
+
+    /**
+     * The customer as a row that can be saved: the ORM row itself when given one (so the caller sees what is saved), otherwise
+     * (an array, as Sync and a voucher recharge pass) the row read again by its id. Thrown when there is no customer record to
+     * save an address on (a voucher-only recharge).
+     */
+    private static function writable($customer)
+    {
+        if (is_object($customer)) {
+            return $customer;
+        }
+        $id = (int) ($customer['id'] ?? 0);
+        $row = $id > 0 ? ORM::for_table('tbl_customers')->find_one($id) : false;
+        if (!$row) {
+            throw new Exception(Lang::T('This VPN account has no customer record, so no address can be saved for it'));
+        }
+        return $row;
     }
 
     /**
@@ -1092,7 +1350,8 @@ class MikrotikVpn
                         $row['@uncopied'][] = $k;
                     }
                 }
-                if ($row['to-addresses'] === (string) $addr || preg_match($owned, $row['comment'])) {
+                // by address only when there is one: an empty address would match every forward without a to-address
+                if (((string) $addr !== '' && $row['to-addresses'] === (string) $addr) || preg_match($owned, $row['comment'])) {
                     $rules[] = $row;
                 }
             }
@@ -1124,10 +1383,22 @@ class MikrotikVpn
             }
         }
         $first = null;
-        foreach ($ids as $one) { // none: no active session, nothing to remove
+        foreach ($ids as $i => $one) { // none: no active session, nothing to remove
             $removeRequest = new RouterOS\Request('/ppp/active/remove');
             $removeRequest->setArgument('numbers', $one);
-            if (($err = RouterApi::error($client->sendSync($removeRequest))) !== null) {
+            try {
+                $err = RouterApi::error($client->sendSync($removeRequest));
+            } catch (Exception $e) {
+                // no answer, or the connection closed (RouterApi's 408 / 503): nothing more can be sent on it, so the sessions
+                // after this one are not tried, and that is said; any other error leaves the connection usable
+                $err = $e->getMessage();
+                if (in_array($e->getCode(), [408, 503], true)) {
+                    $left = count($ids) - $i - 1;
+                    $first = ($first ?? $err) . ($left > 0 ? '; ' . $left . ' ' . Lang::T('other session(s) were not tried') : '');
+                    break;
+                }
+            }
+            if ($err !== null) {
                 $first = $first ?? $err;
             }
         }
@@ -1220,7 +1491,10 @@ class MikrotikVpn
         foreach ($tcf as $cf) {
             $name = (string) $cf['field_name'];
             if (isset($toPorts[$name])) {
-                $wanted[$name][trim((string) $cf['field_value'])] = true;
+                // a port value as the router is given it ("05000" is 5000), so two rows of one service with the same port agree;
+                // anything else is kept as saved and reported as not a port below
+                $v = trim((string) $cf['field_value']);
+                $wanted[$name][preg_match('/^\d{1,5}$/', $v) ? (string) (int) $v : $v] = true;
             }
         }
         // a saved port shared by two services of this customer, or saved for another customer, is a conflict settled before any rule
@@ -1228,15 +1502,25 @@ class MikrotikVpn
         $portUse = [];
         foreach ($toPorts as $cmnt => $tp) {
             if (!empty($wanted[$cmnt]) && count($wanted[$cmnt]) === 1) {
-                $portUse[(string) array_key_first($wanted[$cmnt])][] = $cmnt;
+                // compared as the router will be given it ("0080" is port 80), so two services cannot both claim one public port
+                $pk = (string) array_key_first($wanted[$cmnt]);
+                $portUse[preg_match('/^\d{1,5}$/', $pk) ? (string) (int) $pk : $pk][] = $cmnt;
             }
         }
         $conflicts = [];
         foreach ($portUse as $port => $svcs) {
             $shared = count($svcs) > 1;
             if (!$shared) {
-                $shared = (bool) ORM::for_table('tbl_customers_fields')->where_in('field_name', array_keys($toPorts))
-                    ->where('field_value', $port)->where_not_equal('customer_id', $cust['id'])->find_one();
+                $q = ORM::for_table('tbl_customers_fields')->where_in('field_name', array_keys($toPorts))
+                    ->where_not_equal('customer_id', $cust['id']);
+                if (preg_match('/^\d{1,5}$/', (string) $port)) {
+                    // another customer's port saved as "05000" or " 5000" is the same port as 5000
+                    // (whitespace as PHP's trim() takes it off, tabs and line breaks included, not only spaces)
+                    $q->where_raw("field_value REGEXP '^[[:space:]]*[0-9]{1,5}[[:space:]]*$' AND CAST(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(field_value, ' ', ''), CHAR(9), ''), CHAR(10), ''), CHAR(11), ''), CHAR(12), ''), CHAR(13), '') AS UNSIGNED) = ?", [(int) $port]);
+                } else {
+                    $q->where('field_value', $port);
+                }
+                $shared = (bool) $q->find_one();
             }
             if ($shared) {
                 foreach ($svcs as $svc) {
@@ -1444,7 +1728,11 @@ class MikrotikVpn
     private function dbLock($name, $wait = 30)
     {
         try {
-            return (int) ORM::getDb()->query('SELECT GET_LOCK(' . ORM::getDb()->quote($name) . ', ' . (int) $wait . ')')->fetchColumn() === 1;
+            $db = self::lockDb();
+            if ($db === null) {
+                return false;
+            }
+            return (int) $db->query('SELECT GET_LOCK(' . $db->quote($name) . ', ' . (int) $wait . ')')->fetchColumn() === 1;
         } catch (Throwable $e) {
             return false;
         }
@@ -1453,9 +1741,39 @@ class MikrotikVpn
     private function dbUnlock($name)
     {
         try {
-            ORM::getDb()->query('SELECT RELEASE_LOCK(' . ORM::getDb()->quote($name) . ')');
+            $db = self::lockDb();
+            if ($db !== null) {
+                $db->query('SELECT RELEASE_LOCK(' . $db->quote($name) . ')');
+            }
         } catch (Throwable $e) {
         }
+    }
+
+    /**
+     * The connection this driver's locks are taken on. Where the database keeps every lock a connection holds, the app's own.
+     * Where taking a lock frees the one already held (nestedLocks() false), a connection of its own: a caller holding another
+     * named lock on the app's connection (a customer's password lock, say) keeps it while VPN provisioning takes and releases
+     * its locks. null when that connection cannot be opened (no lock is then reported as got).
+     */
+    private static function lockDb()
+    {
+        if (self::nestedLocks()) {
+            return ORM::getDb();
+        }
+        static $own = null, $failed = false;
+        if ($own === null && !$failed) {
+            try {
+                // never persistent: a persistent handle could be the app's own session, whose locks this one must not touch
+                $opts = (array) (ORM::get_config('driver_options') ?: []);
+                $opts[PDO::ATTR_PERSISTENT] = false;
+                $own = new PDO(ORM::get_config('connection_string'), ORM::get_config('username'), ORM::get_config('password'), $opts);
+                $own->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+            } catch (Throwable $e) {
+                $own = null;
+                $failed = true;
+            }
+        }
+        return $own;
     }
 
     /** A lock taken while add_customer() holds its own: none is needed when that one already covers every VPN request */
@@ -1596,7 +1914,7 @@ class MikrotikVpn
      * address lock is held (reserveIp()). Every address in the range is considered, not only a few drawn at random.
      */
     /**
-     * Whether any router of a VPN plan still has a secret on $ip, or cannot be asked (then it counts as used): an expired hold
+     * Whether any router of a VPN plan still has a secret or an active session on $ip, or cannot be asked (then it counts as used): an expired hold
      * is let go only once every router has been read and none uses the address.
      */
     private function holdStillUsed($ip)
@@ -1620,6 +1938,14 @@ class MikrotikVpn
                 if (RouterApi::error($res) !== null || !empty(self::prop($res, '.id'))) {
                     return true;
                 }
+                // a session still connected with the address (its secret was changed, the session was not ended) uses it too
+                $act = new RouterOS\Request('/ppp/active/print');
+                $act->setArgument('.proplist', '.id');
+                $act->setQuery(RouterOS\Query::where('address', $ip));
+                $res = $client->sendSync($act);
+                if (RouterApi::error($res) !== null || !empty(self::prop($res, '.id'))) {
+                    return true;
+                }
             } catch (Throwable $e) {
                 return true;
             }
@@ -1632,9 +1958,23 @@ class MikrotikVpn
      * hold still has the value it had when the check began (an edit that held it again meanwhile is kept); a used one is
      * extended by ten minutes the same way.
      */
+    /** The due address holds looked at (recheckHolds()), for the cron: an address held after a manual change is let go in time */
+    public static function reconcileHolds()
+    {
+        (new self())->recheckHolds();
+    }
+
     private function recheckHolds()
     {
-        foreach (ORM::for_table('tbl_appconfig')->where_like('setting', 'vpn_held\\_%')->find_many() as $held) {
+        // bounded: the due holds that have waited longest first, at most 50 and about 20 seconds of router questions per call (each
+        // can take the routers' timeouts). A hold checked moves on (extended, or gone), so the next call reaches the ones after it
+        $until = microtime(true) + 20;
+        $due = ORM::for_table('tbl_appconfig')->where_like('setting', 'vpn_held\\_%')
+            ->where_raw('CAST(value AS UNSIGNED) <= ?', [time()])->order_by_expr('CAST(value AS UNSIGNED) ASC')->limit(50)->find_many();
+        foreach ($due as $held) {
+            if (microtime(true) >= $until) {
+                break;
+            }
             $seen = (string) $held['value'];
             if ((int) $seen > time()) {
                 continue;

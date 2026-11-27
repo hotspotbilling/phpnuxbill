@@ -95,7 +95,7 @@ if ($step == 1) {
     if ($waitIp > 0 || $waitUser > 0) {
         r2(getUrl('forgot&step=1'), 'e', Lang::T('Too many requests. Please try again later.') . ' (' . AuthThrottle::waitText(max($waitIp, $waitUser)) . ')');
     }
-    $owner = ORM::for_table('tbl_customers')->selects(['id'])->where('username', $username)->find_one();
+    $owner = ORM::for_table('tbl_customers')->selects(['id', 'username'])->where('username', $username)->find_one();
     if (Otp::check('forgot', $owner ? $username . '|' . (int) $owner['id'] : $username, $otp_code) === 'ok') {
         // bound to the account's id as well, so a username reassigned before the reset cannot move the ticket to another account
         // a username reassigned since the code was issued does not carry the code to the new account
@@ -104,6 +104,9 @@ if ($step == 1) {
             unset($_SESSION['forgot_uid']);
             r2(getUrl('forgot&step=1'), 'e', Lang::T('Invalid Username or Verification Code'));
         }
+        // the account's own spelling from here on: a case-insensitive lookup found it for the typed one, and the reset's checks
+        // under the lock compare it exactly
+        $username = (string) $owner['username'];
         $_SESSION['forgot_ok'] = ['u' => $username, 't' => time(), 'id' => $owner ? (int) $owner['id'] : 0];
         $ui->assign('username', $username);
         $ui->assign('csrf_token', Csrf::generateAndStoreToken());

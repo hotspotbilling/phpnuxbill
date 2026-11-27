@@ -86,6 +86,17 @@ $planUpdateDevice = function ($d, $old) {
     try {
         (new $d['device'])->update_plan($from, $d);
     } catch (Throwable $e) {
+        if ((int) $e->getCode() === 409) {
+            // the new name is a profile on the router that this plan did not make: no note is written (its __target would let a
+            // later save overwrite that profile), and the plan gets its old name back, so a later save does not look that profile
+            // up under its own name and change it as if it were the plan's
+            if ((string) $old['name_plan'] !== (string) $d['name_plan']) {
+                $d->name_plan = $old['name_plan'];
+                $d->save();
+                if (class_exists('RedisCache')) { RedisCache::del('rad:plan:' . (int) $d['id']); }
+            }
+            throw $e;
+        }
         if (!$note) {
             $note = ORM::for_table('tbl_appconfig')->create();
             $note->setting = $key;
@@ -100,43 +111,81 @@ $planUpdateDevice = function ($d, $old) {
     }
 };
 
+// Live mode, before an edit is saved: true when the plan's driver cannot run. Resolved as at run time (DeviceLoader): a blank device
+// is filled from the plan's type first, and a name the loader does not know is refused even if a file of that name exists
+$planDeviceMissing = function ($d) {
+    Package::getDevice($d, false);
+    $slug = (string) $d['device'];
+    return $slug === '' || DeviceLoader::runFile($slug) === null;
+};
+
+// A new plan's profile is sent with the router's answer read: a refusal is said to the admin (the plan is saved already, Sync
+// sends it again), never reported as a plain success. The router lock is let go either way. Returns the error, or null.
+$planAddDevice = function ($d) use ($planRouterLock) {
+    try {
+        (new $d['device'])->add_plan($d, true);
+    } catch (Throwable $e) {
+        $planRouterLock(null);
+        return $e->getMessage();
+    }
+    return null;
+};
+
+// The plan a plan falls back to when it expires is applied to the customer's account on this plan's router (the devices put its
+// profile there): it must be a plan of that same router (or RADIUS for a RADIUS plan), as the edit form lists them. '' when it is.
+$planExpiredCheck = function ($d, $expiredId) {
+    if ((int) $expiredId <= 0) {
+        return '';
+    }
+    $e = ORM::for_table('tbl_plans')->find_one((int) $expiredId);
+    if (!$e || (int) $e['id'] === (int) $d['id']) {
+        return Lang::T('The expired plan was not found') . '<br>';
+    }
+    // and of the same type (a Hotspot plan falls back to a Hotspot plan): the device applies it as its own kind of account
+    $sameKind = (string) $e['type'] === (string) $d['type']
+        && (!empty($d['is_radius']) ? !empty($e['is_radius']) : (empty($e['is_radius']) && (string) $e['routers'] === (string) $d['routers']));
+    return $sameKind ? '' : Lang::T('The expired plan must be of the same type and on the same router as this plan') . '<br>';
+};
+
 switch ($action) {
     case 'sync':
         set_time_limit(-1);
-        if ($routes['2'] == 'hotspot') {
-            $plans = ORM::for_table('tbl_plans')->where('type', 'Hotspot')->find_many();
-            $log = '';
-            foreach ($plans as $plan) {
-                $dvc = Package::getDevice($plan);
-                if ($_app_stage != 'demo') {
-                    if (file_exists($dvc)) {
-                        require_once $dvc;
-                        (new $plan['device'])->add_plan($plan);
-                        $log .= "DONE : $plan[name_plan], $plan[device]<br>";
-                    } else {
-                        $log .= "FAILED : $plan[name_plan], $plan[device] | Device Not Found<br>";
-                    }
-                }
-            }
-            r2(getUrl('services/hotspot'), 's', $log);
-        } else if ($routes['2'] == 'pppoe') {
-            $plans = ORM::for_table('tbl_plans')->where('type', 'PPPOE')->find_many();
-            $log = '';
-            foreach ($plans as $plan) {
-                $dvc = Package::getDevice($plan);
-                if ($_app_stage != 'demo') {
-                    if (file_exists($dvc)) {
-                        require_once $dvc;
-                        (new $plan['device'])->add_plan($plan);
-                        $log .= "DONE : $plan[name_plan], $plan[device]<br>";
-                    } else {
-                        $log .= "FAILED : $plan[name_plan], $plan[device] | Device Not Found<br>";
-                    }
-                }
-            }
-            r2(getUrl('services/pppoe'), 's', $log);
+        $types = ['hotspot' => 'Hotspot', 'pppoe' => 'PPPOE', 'vpn' => 'VPN'];
+        $kind = (string) $routes['2'];
+        if (!isset($types[$kind])) {
+            r2(getUrl('services/hotspot'), 'w', 'Unknown command');
         }
-        r2(getUrl('services/hotspot'), 'w', 'Unknown command');
+        // it writes to the routers: only from the list page's own link (the session's token), never from a link elsewhere
+        if (!Csrf::check(_req('csrf_token'))) {
+            r2(getUrl('services/' . $kind), 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
+        }
+        $plans = ORM::for_table('tbl_plans')->where('type', $types[$kind])->find_many();
+        $log = '';
+        foreach ($plans as $plan) {
+            $dvc = Package::getDevice($plan);
+            if ($_app_stage == 'demo') {
+                continue;
+            }
+            $label = htmlspecialchars($plan['name_plan'] . ', ' . $plan['device'], ENT_QUOTES);
+            if (!file_exists($dvc)) {
+                $log .= "FAILED : $label | Device Not Found<br>";
+                continue;
+            }
+            // each plan on its own: the router's answer is read (a refusal is a failure, a profile already there is done), and a
+            // router that cannot be reached fails that plan only, the next ones are still sent
+            try {
+                require_once $dvc;
+                (new $plan['device'])->add_plan($plan, true);
+                $log .= "DONE : $label<br>";
+            } catch (Throwable $e) {
+                if (stripos($e->getMessage(), 'already have') !== false) {
+                    $log .= "DONE : $label<br>"; // the profile is on the router already
+                } else {
+                    $log .= "FAILED : $label | " . htmlspecialchars($e->getMessage(), ENT_QUOTES) . "<br>";
+                }
+            }
+        }
+        r2(getUrl('services/' . $kind), strpos($log, 'FAILED') === false ? 's' : 'w', $log);
     case 'hotspot':
         $name = _req('name');
         $type1 = _req('type1');
@@ -375,7 +424,9 @@ switch ($action) {
             if ($_app_stage != 'demo') {
                 if (file_exists($dvc)) {
                     require_once $dvc;
-                    (new $d['device'])->add_plan($d);
+                    if (($addErr = $planAddDevice($d)) !== null) {
+                        r2(getUrl('services/edit/') . $d->id(), 'w', Lang::T('Data Created Successfully') . ', ' . Lang::T('but the router refused the profile') . ': ' . htmlspecialchars($addErr, ENT_QUOTES) . '. ' . Lang::T('Fix it on the router, then use Sync.'));
+                    }
                 } else {
                     new Exception(Lang::T("Devices Not Found"));
                 }
@@ -434,6 +485,9 @@ switch ($action) {
         }
         $d = ORM::for_table('tbl_plans')->where('id', $id)->find_one();
         $old = ORM::for_table('tbl_plans')->where('id', $id)->find_one();
+        if ($d) {
+            $msg .= $planExpiredCheck($d, $plan_expired);
+        }
         if ($d) {
         } else {
             $msg .= Lang::T('Data Not Found') . '<br>';
@@ -496,7 +550,7 @@ switch ($action) {
             // the router the plan names now (the lock is held) must still be there
             $planRouterCheck($d, getUrl('services/edit/') . (int) _post('id'));
             // live mode: the device driver must be there before the change is saved, or the rename would be saved and reported as done
-            if (strcasecmp((string) $_app_stage, 'demo') !== 0 && !file_exists(Package::getDevice($d, false))) {
+            if (strcasecmp((string) $_app_stage, 'demo') !== 0 && $planDeviceMissing($d)) {
                 $routerLock(false);
                 r2(getUrl('services/edit/') . (int) _post('id'), 'e', Lang::T('Devices Not Found') . ': ' . htmlspecialchars((string) $d['device'], ENT_QUOTES) . '. ' . Lang::T('Nothing was saved'));
             }
@@ -777,7 +831,9 @@ switch ($action) {
             if ($_app_stage != 'demo') {
                 if (file_exists($dvc)) {
                     require_once $dvc;
-                    (new $d['device'])->add_plan($d);
+                    if (($addErr = $planAddDevice($d)) !== null) {
+                        r2(getUrl('services/pppoe'), 'w', Lang::T('Data Created Successfully') . ', ' . Lang::T('but the router refused the profile') . ': ' . htmlspecialchars($addErr, ENT_QUOTES) . '. ' . Lang::T('Fix it on the router, then use Sync.'));
+                    }
                 } else {
                     new Exception(Lang::T("Devices Not Found"));
                 }
@@ -835,6 +891,9 @@ switch ($action) {
         }
         $d = ORM::for_table('tbl_plans')->where('id', $id)->find_one();
         $old = ORM::for_table('tbl_plans')->where('id', $id)->find_one();
+        if ($d) {
+            $msg .= $planExpiredCheck($d, $plan_expired);
+        }
         // the router cannot be changed after the package is saved: it stays as the database has it (read under the lock, so a
         // rename is followed). The form sends it back as shown; a value left out keeps it, and a different one is refused
         if ($d && empty($d['is_radius']) && $routers !== '' && (string) $routers !== (string) $d['routers']) { // (a RADIUS plan has no router: its form may send one)
@@ -890,7 +949,7 @@ switch ($action) {
             // the router the plan names now (the lock is held) must still be there
             $planRouterCheck($d, getUrl('services/pppoe-edit/') . (int) _post('id'));
             // live mode: the device driver must be there before the change is saved, or the rename would be saved and reported as done
-            if (strcasecmp((string) $_app_stage, 'demo') !== 0 && !file_exists(Package::getDevice($d, false))) {
+            if (strcasecmp((string) $_app_stage, 'demo') !== 0 && $planDeviceMissing($d)) {
                 $routerLock(false);
                 r2(getUrl('services/pppoe-edit/') . (int) _post('id'), 'e', Lang::T('Devices Not Found') . ': ' . htmlspecialchars((string) $d['device'], ENT_QUOTES) . '. ' . Lang::T('Nothing was saved'));
             }
@@ -1291,7 +1350,9 @@ switch ($action) {
             if ($_app_stage != 'demo') {
                 if (file_exists($dvc)) {
                     require_once $dvc;
-                    (new $d['device'])->add_plan($d);
+                    if (($addErr = $planAddDevice($d)) !== null) {
+                        r2(getUrl('services/vpn'), 'w', Lang::T('Data Created Successfully') . ', ' . Lang::T('but the router refused the profile') . ': ' . htmlspecialchars($addErr, ENT_QUOTES) . '. ' . Lang::T('Fix it on the router, then use Sync.'));
+                    }
                 } else {
                     new Exception(Lang::T("Devices Not Found"));
                 }
@@ -1349,6 +1410,9 @@ switch ($action) {
         }
         $d = ORM::for_table('tbl_plans')->where('id', $id)->find_one();
         $old = ORM::for_table('tbl_plans')->where('id', $id)->find_one();
+        if ($d) {
+            $msg .= $planExpiredCheck($d, $plan_expired);
+        }
         // the router cannot be changed after the package is saved: it stays as the database has it (read under the lock, so a
         // rename is followed). The form sends it back as shown; a value left out keeps it, and a different one is refused
         if ($d && empty($d['is_radius']) && $routers !== '' && (string) $routers !== (string) $d['routers']) { // (a RADIUS plan has no router: its form may send one)
@@ -1404,7 +1468,7 @@ switch ($action) {
             // the router the plan names now (the lock is held) must still be there
             $planRouterCheck($d, getUrl('services/vpn-edit/') . (int) _post('id'));
             // live mode: the device driver must be there before the change is saved, or the rename would be saved and reported as done
-            if (strcasecmp((string) $_app_stage, 'demo') !== 0 && !file_exists(Package::getDevice($d, false))) {
+            if (strcasecmp((string) $_app_stage, 'demo') !== 0 && $planDeviceMissing($d)) {
                 $routerLock(false);
                 r2(getUrl('services/vpn-edit/') . (int) _post('id'), 'e', Lang::T('Devices Not Found') . ': ' . htmlspecialchars((string) $d['device'], ENT_QUOTES) . '. ' . Lang::T('Nothing was saved'));
             }

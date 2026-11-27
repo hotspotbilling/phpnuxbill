@@ -1365,7 +1365,7 @@
                         tooltip: {
                             callbacks: {
                                 label: function (ctx) {
-                                    return 'Revenue: ' + formatMoney(ctx.parsed.y);
+                                    return dashT('Revenue') + ': ' + formatMoney(ctx.parsed.y);
                                 }
                             }
                         }
@@ -1469,7 +1469,7 @@
 
                         ctx.font = '12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
                         ctx.fillStyle = isDark ? '#a0aec0' : '#718096';
-                        ctx.fillText(onlineCount + '/' + totalNodes + ' Online', centerX, centerY + 16);
+                        ctx.fillText(onlineCount + '/' + totalNodes + ' ' + chartLabels[0], centerX, centerY + 16);
                     } else {
                         ctx.font = 'bold 18px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
                         ctx.fillStyle = isDark ? '#a0aec0' : '#718096';
@@ -1516,14 +1516,14 @@
                                     }
                                     return [
                                         {
-                                            text: 'Online: ' + onlineCount + ' (' + uptimePct + '%)',
+                                            text: chartLabels[0] + ': ' + onlineCount + ' (' + uptimePct + '%)',
                                             fillStyle: colors.green,
                                             strokeStyle: colors.green,
                                             lineWidth: 0,
                                             pointStyle: 'circle'
                                         },
                                         {
-                                            text: 'Offline: ' + offlineCount,
+                                            text: chartLabels[1] + ': ' + offlineCount,
                                             fillStyle: colors.red,
                                             strokeStyle: colors.red,
                                             lineWidth: 0,

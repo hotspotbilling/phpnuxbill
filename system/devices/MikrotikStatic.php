@@ -4,7 +4,40 @@ use PEAR2\Net\RouterOS;
 
 class MikrotikStatic
 {
+    // set while remove_customer() puts the expired plan on: only then is the address left on the Expired list. A plan that is
+    // also some plan's expiry fallback can be bought directly, and that renewal must take the address off the list
+    private $expiring = false;
+
     public function sync_customer($customer, $plan)
+    {
+        // the cron's expiry takes this per-customer lock across taking the access off and marking the recharge off: held here from
+        // the recharge check to the last router write, so an expiry cannot fall between them and have its block undone. Taken only
+        // where the database keeps the locks a connection already holds (a caller holding it, the router sync, takes it again)
+        $lock = null;
+        if ((int) $customer['id'] > 0 && (class_exists('MikrotikVpn') || DeviceLoader::load('MikrotikVpn')) && MikrotikVpn::nestedLocks()) {
+            $lock = 'phpnuxbill_exp_c_' . (int) $customer['id'];
+            try {
+                $got = (int) ORM::getDb()->query('SELECT GET_LOCK(' . ORM::getDb()->quote($lock) . ', 5)')->fetchColumn() === 1;
+            } catch (Throwable $e) {
+                $got = false;
+            }
+            if (!$got) {
+                throw new Exception(Lang::T('The customer is being changed by another request right now: nothing was sent. Try again in a moment.'));
+            }
+        }
+        try {
+            $this->syncLocked($customer, $plan, $lock !== null);
+        } finally {
+            if ($lock !== null) {
+                try {
+                    ORM::getDb()->query('SELECT RELEASE_LOCK(' . ORM::getDb()->quote($lock) . ')');
+                } catch (Throwable $e) {
+                }
+            }
+        }
+    }
+
+    private function syncLocked($customer, $plan, $guarded = true)
     {
         // only an active, unexpired recharge of this plan is sent: an expired one (the cron has not turned it off yet) would otherwise
         // recreate the queue and take the address off the Expired list
@@ -12,7 +45,28 @@ class MikrotikStatic
         if (!$t || strtotime($t['expiration'] . ' ' . $t['time']) <= time()) {
             throw new Exception(Lang::T('The customer has no active recharge of this plan: nothing was sent.'), 409);
         }
-        $this->add_customer($customer, $plan); // every refusal is thrown by add_customer() itself
+        $addErr = null;
+        try {
+            $this->add_customer($customer, $plan); // every refusal is thrown by add_customer() itself
+        } catch (Exception $e) {
+            if ($guarded) {
+                throw $e;
+            }
+            $addErr = $e; // it may have changed access already (a queue saved, the address taken off the list): reconciled below first
+        }
+        if (!$guarded) {
+            // no shared lock with the cron's expiry on this database (nested locks are not kept): an expiry that took the access off
+            // between the check above and the writes is looked for now, and its removal done again, so the address is not left
+            // off the Expired list for a recharge that is off
+            $now = ORM::for_table('tbl_user_recharges')->find_one($t['id']);
+            if (!$now || $now['status'] !== 'on' || strtotime($now['expiration'] . ' ' . $now['time']) <= time()) {
+                $this->remove_customer($customer, $plan);
+                throw new Exception(Lang::T('The customer has no active recharge of this plan: nothing was sent.'), 409, $addErr);
+            }
+        }
+        if ($addErr !== null) {
+            throw $addErr; // still eligible: the original result (a partial 207 included) stands
+        }
     }
 
     // show Description
@@ -36,7 +90,7 @@ class MikrotikStatic
         $mikrotik = $this->info($plan['routers']);
         $client = $this->getClient($mikrotik['ip_address'], $mikrotik['username'], $mikrotik['password']);
         $cid = $this->getIdByCustomer($customer, $client, true); // a refused lookup is thrown, never taken for a missing queue
-        $isExp = ORM::for_table('tbl_plans')->select("id")->where('plan_expired', $plan['id'])->find_one();
+        $isExp = $this->expiring;
         if (empty($cid)) {
             //customer not exists, add it
             $this->addStaticUser($client, $plan, $customer, $isExp);
@@ -104,12 +158,21 @@ class MikrotikStatic
         if (!empty($plan['plan_expired'])) {
             $p = ORM::for_table("tbl_plans")->find_one($plan['plan_expired']);
             if ($p) {
+                // the customer's account is on the paid plan's router: the expired profile is applied there (as MikrotikVpn does), so the
+                // account changed and the sessions ended below are on one router, never a second account made on another
+                if ((string) $p['routers'] !== (string) $plan['routers']) {
+                    $p = clone $p;
+                    $p->routers = (string) $plan['routers'];
+                }
                 // the address goes on the Expired list even when the expired plan's queue was refused (thrown below)
                 $queueErr = null;
+                $this->expiring = true;
                 try {
                     $this->add_customer($customer, $p);
                 } catch (Exception $e) {
                     $queueErr = $e;
+                } finally {
+                    $this->expiring = false;
                 }
                 $listErr = $this->expiredListAdd($client, $customer);
                 if ($queueErr !== null) {
@@ -379,12 +442,20 @@ class MikrotikStatic
     {
     }
 
+    /** RouterOS keeps a single-address entry as the bare address: "10.0.0.5/32" (accepted by the customer form) is looked for as "10.0.0.5" */
+    private static function listAddress($ip)
+    {
+        $ip = trim((string) $ip);
+        return preg_match('~^([0-9.]+)/32$~', $ip, $m) ? $m[1] : $ip;
+    }
+
     public function addIpToAddressList($client, $ip, $listName, $comment = '')
     {
         global $_app_stage;
         if ($_app_stage == 'Demo') {
             return null;
         }
+        $ip = self::listAddress($ip);
         $addRequest = new RouterOS\Request('/ip/firewall/address-list/add');
         $err = RouterApi::error($client->sendSync(
             $addRequest
@@ -428,6 +499,7 @@ class MikrotikStatic
         if ($_app_stage == 'Demo') {
             return null;
         }
+        $ip = self::listAddress($ip);
         // only the entry for this address on this list: the same address on another list is left alone
         $printRequest = new RouterOS\Request(
             '/ip firewall address-list print .proplist=.id',

@@ -337,7 +337,7 @@ switch ($action) {
             
             // the router the plan is on ($planRouterId, read with the plan above): a rename (or the old name taken by another router)
             // during or after the recharge cannot change which router the two receipts follow
-            $result = Package::rechargeUser($target['id'], $router_name, $plan['id'], $user['username'], 'Balance');
+            $result = Package::rechargeUser($target['id'], $router_name, $plan['id'], $user['username'], 'Balance', '', $planRouterId ?: null);
             if (!empty($result)) {
                 // if success, then get the balance
                 Balance::min($user['id'], $plan['price']);
@@ -348,7 +348,8 @@ switch ($action) {
                 $d->gateway = $target['username'];
                 $d->plan_id = $plan['id'];
                 $d->plan_name = $plan['name_plan'];
-                $d->routers_id = $routes['2'];
+                // the router read with the plan (not the id in the URL): the rename repair matches a receipt by this id
+                $d->routers_id = $plan['is_radius'] == '1' ? 0 : $planRouterId;
                 $d->routers = $router_name;
                 $d->price = $plan['price'];
                 $d->payment_method = "Balance";
@@ -373,7 +374,7 @@ switch ($action) {
                 $d->gateway = $user['username'];
                 $d->plan_id = $plan['id'];
                 $d->plan_name = $plan['name_plan'];
-                $d->routers_id = $routes['2'];
+                $d->routers_id = $plan['is_radius'] == '1' ? 0 : $planRouterId;
                 $d->routers = $router_name;
                 $d->price = $plan['price'];
                 $d->payment_method = "Balance";

@@ -224,9 +224,11 @@ switch ($action) {
         // days of finished RADIUS REST sessions kept in rad_acct (0 = all), removed by cron.php. Checked before any file is replaced:
         // a refused form changes nothing (the logo included)
         if (isset($_POST['frrest_keep_days'])) {
-            // the whole value must be a whole number: anything else leaves the saved value as it is
-            if (is_string($_POST['frrest_keep_days']) && preg_match('/^\s*\d{1,6}\s*$/', $_POST['frrest_keep_days'])) {
-                $_POST['frrest_keep_days'] = (string) min(3650, (int) $_POST['frrest_keep_days']);
+            // the whole value must be a whole number from 0 to 3650: anything else (a larger one too, rather than quietly saving
+            // 3650 in its place) is refused and the saved value left as it is
+            if (is_string($_POST['frrest_keep_days']) && preg_match('/^\s*\d{1,6}\s*$/', $_POST['frrest_keep_days'])
+                && (int) $_POST['frrest_keep_days'] <= 3650) {
+                $_POST['frrest_keep_days'] = (string) (int) $_POST['frrest_keep_days'];
             } else {
                 r2(getUrl('settings/app'), 'e', Lang::T('Keep Finished Sessions must be a whole number of days, 0 to 3650'));
             }
@@ -272,6 +274,14 @@ switch ($action) {
             // only an explicit choice retires it: Yes, or No after it was Yes. A site still on the legacy minutes that saves an
             // unrelated setting (the form posts No for it) keeps its 20-minute REST-only behaviour
             $csPosted = (string) ($_POST['clear_stale_sessions'] ?? '');
+            // "REST only (legacy)" is only offered while the site is still on the legacy minutes (as app.tpl decides it). A form
+            // opened before Yes or No was saved elsewhere still posts it: its cleanup fields are then ignored, so it can neither
+            // bring the retired minutes back nor change the timeout that is now in use
+            $csLegacyNow = (string) ($config['clear_stale_sessions'] ?? '') !== '1' && (int) ($config['frrest_interim_update'] ?? 0) > 0;
+            if ($csPosted === 'legacy' && !$csLegacyNow) {
+                unset($_POST['clear_stale_sessions'], $_POST['stale_session_timeout'], $_POST['frrest_interim_update'], $_POST['clear_stale_touched']);
+                $csPosted = '';
+            }
             if ($csPosted === 'legacy') {
                 // "REST only (legacy)": the former REST-only minutes stay in use; the new setting is not saved as that word. The
                 // timeout field shows those minutes, so an edit of it is saved to them (MySQL sessions stay untouched, as before),
@@ -1210,11 +1220,16 @@ switch ($action) {
             $force_logout = isset($_POST['maintenance_mode_logout']) ? 1 : 0; // Checkbox returns 1 if checked, otherwise 0
             // the end date and time ("2026-12-01T09:30" from the form), kept as "2026-12-01 09:30"; anything else is dropped
             $date = '';
+            // a value that is not text (maintenance_date[]=...) is refused, not read as blank: that would clear the saved end date
+            if (isset($_POST['maintenance_date']) && !is_string($_POST['maintenance_date'])) {
+                r2(getUrl('settings/maintenance'), 'e', Lang::T('The maintenance end date or time is not valid'));
+            }
             $posted = is_string($_POST['maintenance_date'] ?? null) ? trim($_POST['maintenance_date']) : '';
             if ($posted !== '') {
-                // the whole value is checked: a real calendar date and a real time (00:00 to 23:59); date-only input is midnight
+                // the whole value is checked: a real calendar date and a real time (00:00 to 23:59, seconds as some browsers send
+                // them are dropped); date-only input is midnight
                 $validDate = false;
-                if (preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?$/', $posted, $dm)) {
+                if (preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::[0-5]\d(?:\.\d+)?)?)?$/', $posted, $dm)) {
                     $validDate = checkdate((int) $dm[2], (int) $dm[3], (int) $dm[1])
                         && (!isset($dm[4]) || ((int) $dm[4] <= 23 && (int) $dm[5] <= 59));
                 }

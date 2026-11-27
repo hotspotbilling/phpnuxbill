@@ -71,10 +71,12 @@
   direction: ltr;
   text-align: right;
 }
-[dir="rtl"] input[type="email"]::placeholder,
-[dir="rtl"] input[type="url"]::placeholder,
-[dir="rtl"] input[type="tel"]::placeholder,
-[dir="rtl"] input[type="password"]::placeholder {
+/* while empty, the field itself is right to left, so its placeholder (written in the page's language) reads and sits as it
+   should; once something is typed it is left to right again (the rule above) */
+[dir="rtl"] input[type="email"]:placeholder-shown,
+[dir="rtl"] input[type="url"]:placeholder-shown,
+[dir="rtl"] input[type="tel"]:placeholder-shown,
+[dir="rtl"] input[type="password"]:placeholder-shown {
   direction: rtl;
 }
 

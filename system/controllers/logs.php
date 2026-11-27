@@ -149,13 +149,18 @@ switch ($action) {
         break;
     case 'radius-rest':
         // what radius.php could not do while it answered FreeRADIUS (a file, so no RADIUS database is needed)
-        $q = trim((string) (_post('q') ?: _get('q')));
+        // "0" is a search term too: GET only when nothing was posted
+        $q = trim((string) _post('q'));
+        if ($q === '') {
+            $q = trim((string) _get('q'));
+        }
         $level = _get('level') === 'error' ? 'error' : (_get('level') === 'info' ? 'info' : '');
         // read from a file, not a table: the file reader keeps only the page asked for and counts the rest, and Paginator draws the
         // same pager as the other log pages from that count (the small object below stands in for the query it expects)
         $perPage = 25;
         $page = max(1, (int) _get('p', 1));
-        $rows = RadiusRestLog::read($perPage, $q, $level, ($page - 1) * $perPage, $total);
+        $rows = RadiusRestLog::read($perPage, $q, $level, ($page - 1) * $perPage, $total, $busy);
+        $ui->assign('busy', $busy);
         $search = array_filter(['q' => $q, 'level' => $level], 'strlen');
         $rows = Paginator::findMany(new class ($rows) {
             private $rows;

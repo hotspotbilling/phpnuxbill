@@ -25,10 +25,12 @@ class Migrator
     private $db;
     private $updates = [];
     private $locked = false;
+    private $updatesFile;
 
     public function __construct(PDO $db, $updatesFile)
     {
         $this->db = $db;
+        $this->updatesFile = (string) $updatesFile;
         $this->db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         // an EXECUTE of a guarded statement can answer with a result set (the "nothing to do" branch is a SELECT); it must not block the next query
         $this->db->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, true);
@@ -257,19 +259,78 @@ class Migrator
      */
     public function pause()
     {
-        $cfg = $this->setting('maintenance_mode');
-        if ($cfg === '1' || $this->setting('update_set_maintenance') === '1') {
-            return;
+        // read and marked under the migration lock (the one resume() takes): two runs started together cannot both find no mark, and
+        // the second take the first one's maintenance mode for the admin's own
+        if (!$this->lock()) {
+            throw new RuntimeException('Another database update is running. Wait for it to finish, then try again.');
         }
-        $this->setSetting('maintenance_mode', '1');
-        $this->setSetting('update_set_maintenance', '1');
+        try {
+            $cfg = $this->setting('maintenance_mode');
+            $mark = $this->setting('update_set_maintenance');
+            if ($mark === null) {
+                if ($cfg === '1') {
+                    // the admin's own maintenance mode: left as it is, but the update is still marked as running ('2'), so the RADIUS
+                    // accounting writer queues its packets meanwhile (RadiusSessions::schemaReady())
+                    $this->setSetting('update_set_maintenance', '2');
+                } else {
+                    $this->setSetting('maintenance_mode', '1');
+                    $this->setSetting('update_set_maintenance', '1');
+                }
+            }
+        } finally {
+            $this->unlock();
+        }
+        // Accounting writes that began before the mark was set are waited for: a replay of queued packets (it holds the ".run" lock and
+        // checks the mark before every write) and live ones from radius.php and the cron (they hold the ".write" lock shared, and check
+        // the mark once they hold it, RadiusSessions::writeLock()). Once both are got here, every later write sees the mark and queues.
+        // The files are found from this file's place (system/cache), not through RadiusSessions: the updaters load no autoloader.
+        // Not got within a minute (or a lock file that cannot be opened): the update does not start; the mark stays, so accounting keeps
+        // being queued, and the next run tries again.
+        $queue = dirname($this->updatesFile) . DIRECTORY_SEPARATOR . 'cache' . DIRECTORY_SEPARATOR . 'radius_acct_retry.jsonl';
+        foreach (['.run', '.write'] as $suffix) {
+            $fh = @fopen($queue . $suffix, 'c');
+            $got = false;
+            if ($fh) {
+                $until = microtime(true) + 60;
+                while (!($got = flock($fh, LOCK_EX | LOCK_NB)) && microtime(true) < $until) {
+                    usleep(50000);
+                }
+                if ($got) {
+                    flock($fh, LOCK_UN);
+                }
+                fclose($fh);
+            }
+            if (!$got) {
+                throw new RuntimeException('RADIUS accounting is still being written (' . basename($queue . $suffix) . ' is busy or cannot be opened in system/cache): the database update was not started. Try again in a moment.');
+            }
+        }
     }
 
     /** Lift the maintenance mode set by pause(); a mode the admin switched on themselves is left alone. */
     public function resume()
     {
-        if ($this->setting('update_set_maintenance') === '1') {
+        // only by the run that holds the migration lock, and only once nothing is left: a caller that finished (and let the lock go)
+        // must not lift the mark while another run has started meanwhile
+        if (!$this->lock()) {
+            return;
+        }
+        try {
+            if ($this->pending()) {
+                return;
+            }
+            $this->lift();
+        } finally {
+            $this->unlock();
+        }
+    }
+
+    private function lift()
+    {
+        $mark = $this->setting('update_set_maintenance');
+        if ($mark === '1') {
             $this->setSetting('maintenance_mode', '0');
+        }
+        if ($mark !== null) {
             $this->db->exec("DELETE FROM tbl_appconfig WHERE setting = 'update_set_maintenance'");
         }
     }
@@ -327,6 +388,7 @@ class Migrator
             return $out;
         }
         $names = [];
+        $maybe = []; // tables a guarded change may rebuild: which branch runs is only known when it runs
         foreach ($other->pending() as [$v, $pos, $sql]) {
             // a site with no record yet starts from the version it is on
             if ($this->isEmpty() && $from !== null && $from !== '' && version_compare($v, $from, '<=')) {
@@ -336,13 +398,25 @@ class Migrator
             if (preg_match('/^\s*(?:ALTER\s+TABLE|UPDATE|DELETE\s+FROM|INSERT\s+(?:IGNORE\s+)?INTO|CREATE\s+(?:UNIQUE\s+)?INDEX\s+\S+\s+ON|TRUNCATE\s+TABLE|RENAME\s+TABLE)\s+`?(\w+)`?/i', $sql, $m)) {
                 $names[strtolower($m[1])] = true;
             }
+            // a guarded change (SET @s = IF(..., 'ALTER TABLE x ...', 'SELECT 1'), run by PREPARE) names its table inside the text: it
+            // may rebuild it, or pick the no-op branch (a table that does not exist on this site is left out by the size query below)
+            if (preg_match('/^\s*SET\s+@\w+\s*=/i', $sql) && preg_match_all('/(?:ALTER\s+TABLE|CREATE\s+(?:UNIQUE\s+)?INDEX\s+\S+\s+ON)\s+`?(\w+)`?/i', $sql, $mm)) {
+                foreach ($mm[1] as $t) {
+                    $maybe[strtolower($t)] = true;
+                }
+            }
         }
-        if ($names) {
-            $in = implode(',', array_fill(0, count($names), '?'));
+        $all = $names + $maybe;
+        $sure = []; // sizes of the tables that are certainly rebuilt
+        if ($all) {
+            $in = implode(',', array_fill(0, count($all), '?'));
             $st = $this->db->prepare("SELECT TABLE_NAME, TABLE_ROWS, (DATA_LENGTH + INDEX_LENGTH) / 1048576 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) IN ($in)");
-            $st->execute(array_keys($names));
+            $st->execute(array_keys($all));
             foreach ($st->fetchAll(PDO::FETCH_NUM) as [$t, $rows, $mb]) {
                 $out['tables'][$t] = [(int) $rows, round((float) $mb, 1)];
+                if (isset($names[strtolower($t)])) {
+                    $sure[] = round((float) $mb, 1);
+                }
             }
             uasort($out['tables'], function ($a, $b) {
                 return $b[1] <=> $a[1];
@@ -354,10 +428,14 @@ class Migrator
                 $free = $dir !== '' && is_dir($dir) ? @disk_free_space($dir) : false;
                 if ($free !== false) {
                     $out['free_mb'] = (int) round($free / 1048576);
-                    // changing a table rewrites it, so the biggest table has to fit again beside the original
-                    $big = $out['tables'] ? max(array_column($out['tables'], 1)) : 0;
+                    // changing a table rewrites it, so the biggest table has to fit again beside the original. Only a table that is
+                    // certainly rebuilt stops the update; one a guarded change may leave alone is a warning
+                    $big = $sure ? max($sure) : 0;
+                    $maybeBig = $out['tables'] ? max(array_column($out['tables'], 1)) : 0;
                     if ($out['free_mb'] < $big * 1.2 + 50) {
                         $out['problems'][] = 'Free disk space where the database lives (' . $out['free_mb'] . ' MB) is less than the largest table to change needs (about ' . (int) ceil($big * 1.2 + 50) . ' MB).';
+                    } elseif ($out['free_mb'] < $maybeBig * 1.2 + 50) {
+                        $out['warnings'][] = 'Free disk space where the database lives (' . $out['free_mb'] . ' MB) may be less than the largest table a change could rebuild needs (about ' . (int) ceil($maybeBig * 1.2 + 50) . ' MB), if that change is not already in place.';
                     }
                 }
             } catch (PDOException $e) {

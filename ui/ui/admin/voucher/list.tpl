@@ -23,6 +23,7 @@
         {if $made neq ''}
         <div class="ls-bar">
             <span><i class="fa fa-filter" aria-hidden="true"></i> {Lang::T('Showing only the vouchers that form created.')}</span>
+            {if $made_print neq ''}<a href="{$made_print|escape}" target="print_voucher" class="ls-btn"><i class="fa fa-print" aria-hidden="true"></i> {Lang::T('Print')}</a>{/if}
             <a href="{Text::url('')}plan/voucher/" class="ls-btn"><i class="fa fa-times" aria-hidden="true"></i> {Lang::T('Show all')}</a>
         </div>
         {/if}

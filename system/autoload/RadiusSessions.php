@@ -76,17 +76,27 @@ class RadiusSessions
                 if ($queued) {
                     $out['lines'][] = 'REST: accounting updates are still queued; stale sessions are not closed until they are written';
                 }
-                $queued || self::close(
-                    $out,
-                    'REST',
-                    'rad_acct',
-                    null,
-                    'acctstatustype = ?',
-                    ['Stale'],
-                    // a row with receivedAt (epoch microseconds, set by radius.php) is judged by it, not by the date text; an older row by its dates
-                    "(acctstatustype IN (?, ?) OR acctstatustype IS NULL) AND IF(receivedAt IS NOT NULL AND receivedAt > ?, receivedAt < ?, COALESCE(dateUpdated, dateAdded) > ? AND COALESCE(dateUpdated, dateAdded) < ?)",
-                    ['Start', 'Interim-Update', 946684800000000, (time() - $seconds) * 1000000, '2000-01-01 00:00:00', $cutoff]
-                );
+                // not while a database update changes rad_acct: the shared write lock first, then the update mark (see writeLock())
+                $wl = $queued ? null : self::writeLock();
+                if (!$queued && (!$wl || self::updateBusy())) {
+                    $out['lines'][] = 'REST: a database update is running or unfinished; stale sessions are checked on the next run';
+                    $queued = true;
+                }
+                try {
+                    $queued || self::close(
+                        $out,
+                        'REST',
+                        'rad_acct',
+                        null,
+                        'acctstatustype = ?',
+                        ['Stale'],
+                        // a row with receivedAt (epoch microseconds, set by radius.php) is judged by it, not by the date text; an older row by its dates
+                        "(acctstatustype IN (?, ?) OR acctstatustype IS NULL) AND IF(receivedAt IS NOT NULL AND receivedAt > ?, receivedAt < ?, COALESCE(dateUpdated, dateAdded) > ? AND COALESCE(dateUpdated, dateAdded) < ?)",
+                        ['Start', 'Interim-Update', 946684800000000, (time() - $seconds) * 1000000, '2000-01-01 00:00:00', $cutoff]
+                    );
+                } finally {
+                    self::writeUnlock($wl);
+                }
             }
         } finally {
             if ($qlock) {
@@ -135,24 +145,38 @@ class RadiusSessions
         }
         $nasidRaw = trim($nasid);
         $nasid = mb_substr($nasidRaw, 0, 32); // as the column holds it
+        $idKey = self::nasIdKey($nasidRaw); // the key of sessions this NAS sent with only its identifier
         $db = ORM::get_db();
         $db->beginTransaction();
         try {
-            // the mark first (kept at its highest), then the rows: a replayed packet's insert reads the mark in its own statement
-            $key = self::resetMark($nas);
-            $up = $db->prepare('UPDATE tbl_appconfig SET value = GREATEST(CAST(value AS UNSIGNED), CAST(? AS UNSIGNED)) WHERE setting = ?');
-            $up->execute([$receivedAt, $key]);
-            $has = $db->prepare('SELECT COUNT(*) FROM tbl_appconfig WHERE setting = ?');
-            $has->execute([$key]);
-            if ((int) $has->fetchColumn() === 0) {
-                $db->prepare('INSERT INTO tbl_appconfig (setting, value) VALUES (?, ?)')->execute([$key, (string) $receivedAt]);
+            // the mark first (kept at its highest), then the rows: a replayed packet's insert reads the mark in its own statement.
+            // Kept under the address and under the identifier's key, so a queued packet keyed either way finds it
+            foreach (array_unique(array_filter([$nas, $idKey], 'strlen')) as $markNas) {
+                $key = self::resetMark($markNas);
+                $up = $db->prepare('UPDATE tbl_appconfig SET value = GREATEST(CAST(value AS UNSIGNED), CAST(? AS UNSIGNED)) WHERE setting = ?');
+                $up->execute([$receivedAt, $key]);
+                $has = $db->prepare('SELECT COUNT(*) FROM tbl_appconfig WHERE setting = ?');
+                $has->execute([$key]);
+                if ((int) $has->fetchColumn() === 0) {
+                    $db->prepare('INSERT INTO tbl_appconfig (setting, value) VALUES (?, ?)')->execute([$key, (string) $receivedAt]);
+                }
             }
+            // Rows of this NAS: under its key (the address, or the hash of its whole identifier), and the rows stored before the
+            // upgrade under the identifier itself (cut to 45) or under a blank address with the identifier in nasid (cut to 32).
+            // Those older ones are matched only when the stored value is the whole identifier: a cut one would also match another
+            // NAS whose identifier starts the same, so it is left for the stale cleanup instead
+            $len = mb_strlen($nasidRaw);
             $stmt = $db->prepare("UPDATE rad_acct SET acctstatustype = 'Stale', receivedAt = ?
-                WHERE (nasipaddress = ? OR (? <> '' AND (nasipaddress = '' OR nasipaddress = ?) AND nasid = ?))
+                WHERE (nasipaddress = ? OR (? <> '' AND nasipaddress = ?)
+                       OR (? = 1 AND nasipaddress = ? AND nasid = ?) OR (? = 1 AND nasipaddress = '' AND nasid = ?))
                   AND (acctstatustype IN ('Start', 'Interim-Update') OR acctstatustype IS NULL)
                   AND COALESCE(receivedAt, 0) < ?");
-            // (rows kept under the identifier itself, as stored before it was hashed, are closed too)
-            if (!$stmt || !$stmt->execute([$receivedAt, $nas, $nasid, mb_substr($nasidRaw, 0, 45), $nasid, $receivedAt])) {
+            // shorter than the column only: a stored value as long as the column may be a longer identifier cut to it (another NAS's).
+            // A row under the raw identifier counts as this NAS's only when its nasid says so too (the writer stored both): an address
+            // column that merely equals the identifier text is another NAS's row
+            $whole45 = ($len > 0 && $len < 45) ? 1 : 0;
+            $whole32 = ($len > 0 && $len < 32) ? 1 : 0;
+            if (!$stmt || !$stmt->execute([$receivedAt, $nas, $idKey, $idKey, $whole45, $nasidRaw, $nasid, $whole32, $nasid, $receivedAt])) {
                 throw new RuntimeException('rad_acct update failed');
             }
             $closed = $stmt->rowCount();
@@ -179,6 +203,16 @@ class RadiusSessions
      * address column). Never the identifier cut to the column, so two long identifiers sharing a prefix stay two NASes, and never
      * an address (an IP has no "id:" start), so an identifier cannot collide with one. '' for no identifier.
      */
+    /**
+     * The session id as stored: up to 64 characters as they are, a longer one as its first 23 characters, "~" and the SHA-1 of the
+     * whole id (64 in all), so two long ids sharing a prefix stay two sessions and the same id always gives the same key.
+     */
+    public static function sessionKey($id): string
+    {
+        $id = (string) $id;
+        return mb_strlen($id) > 64 ? mb_substr($id, 0, 23) . '~' . sha1($id) : $id;
+    }
+
     public static function nasIdKey($id): string
     {
         $id = trim((string) $id);
@@ -210,7 +244,7 @@ class RadiusSessions
         $raw = mb_substr($nasid, 0, 45);
         // the nasid column holds 32 characters: a longer identifier is stored cut, and is compared cut
         $known = ORM::for_table('rad_acct')->select('nasipaddress')
-            ->where('username', $username)->where('acctsessionid', $sessionId)
+            ->where('username', $username)->where('acctsessionid', self::sessionKey($sessionId))
             ->where('nasid', mb_substr($nasid, 0, 32))->where_in('nasipaddress', ['', $raw, $key])
             ->order_by_desc('nasipaddress')->find_one();
         return $known ? (string) $known['nasipaddress'] : $key;
@@ -235,6 +269,14 @@ class RadiusSessions
             $p['receivedAt'] = (int) strtotime((string) ($p['dateUpdated'] ?? '')) * 1000000;
         }
         $p['receivedAt'] = (int) $p['receivedAt'];
+        // the NAS whose reset mark a replayed packet is checked against, from the whole identifier (before the columns are cut
+        // below): a session kept under a blank address or under the raw identifier (rows from before the upgrade) is keyed by
+        // that for the row, but its NAS's reset is kept under the identifier's key (closeNas())
+        $nasRaw = trim((string) ($p['nasid'] ?? ''));
+        $addr = self::normalizeNas($p['nasipaddress'] ?? '');
+        $markNas = ($addr === '' || ($nasRaw !== '' && $addr === mb_substr($nasRaw, 0, 45))) ? self::nasIdKey($nasRaw) : $addr;
+        $rawSession = (string) ($p['acctsessionid'] ?? '');
+        $p['acctsessionid'] = self::sessionKey($rawSession); // before the cut below, which would drop the end of a long id
         // values longer than their rad_acct column are cut (strict mode would refuse the whole packet, and a replay would never succeed)
         foreach (['acctsessionid' => 64, 'username' => 64, 'realm' => 128, 'nasid' => 32, 'nasportid' => 32, 'nasporttype' => 32, 'macaddr' => 50, 'framedipaddress' => 15] as $col => $max) {
             if (isset($p[$col]) && is_string($p[$col]) && mb_strlen($p[$col]) > $max) {
@@ -242,6 +284,9 @@ class RadiusSessions
             }
         }
         $p['nasipaddress'] = mb_substr(self::normalizeNas($p['nasipaddress'] ?? ''), 0, 45); // also for packets queued before the spelling was unified
+        if (mb_strlen($rawSession) > 64) {
+            $p['acctsessionid'] = self::legacyLongSession($p, $rawSession, $nasRaw);
+        }
         $db = ORM::get_db();
         // the packet's own type (a literal, not VALUES(acctstatustype): a replayed packet may be stored as Stale, below)
         $type = $p['acctstatustype'] ?? null;
@@ -278,13 +323,13 @@ class RadiusSessions
         $values = [];
         $marks = [];
         foreach ($cols as $col) {
-            if ($col === 'acctstatustype' && $replay) {
-                // a queued packet received before its NAS last sent Accounting-On/Off (closeNas()) is about a session that NAS has
-                // dropped: stored as Stale, never as a live one. The mark is read inside this statement, so a closeNas() that commits
+            if ($col === 'acctstatustype') {
+                // a packet (queued and replayed, or live but overtaken by a concurrent Accounting-On/Off) received before its NAS last
+                // sent Accounting-On/Off (closeNas()) is about a session that NAS has dropped: stored as Stale, never as a live one.
+                // One received after it is not touched by the mark. The mark is read inside this statement, so a closeNas() that commits
                 // first is seen here, and one that comes after finds (and closes) the row this writes. A Stop stays a Stop.
-                $nasKey = (string) $p['nasipaddress'] !== '' ? (string) $p['nasipaddress'] : self::nasIdKey($p['nasid'] ?? '');
                 $marks[] = "IF(COALESCE(?, '') <> 'Stop' AND CAST(? AS UNSIGNED) < COALESCE((SELECT MAX(CAST(value AS UNSIGNED)) FROM tbl_appconfig WHERE setting = ?), 0), 'Stale', ?)";
-                array_push($values, $type, $p['receivedAt'], self::resetMark($nasKey), $type);
+                array_push($values, $type, $p['receivedAt'], self::resetMark($markNas), $type);
                 continue;
             }
             $marks[] = '?';
@@ -293,9 +338,202 @@ class RadiusSessions
         $stmt = $db->prepare('INSERT INTO rad_acct (' . implode(', ', $cols) . ') VALUES ('
             . implode(', ', $marks) . ') ON DUPLICATE KEY UPDATE ' . implode(', ', $parts));
         // the connection throws on errors (PDO::ERRMODE_EXCEPTION); a false result is treated the same, never as saved
-        if (!$stmt || !$stmt->execute($values)) {
-            throw new RuntimeException('rad_acct write failed: ' . implode(' ', $stmt ? $stmt->errorInfo() : ORM::get_db()->errorInfo()));
+        try {
+            if (!$stmt || !$stmt->execute($values)) {
+                throw new RuntimeException('rad_acct write failed: ' . implode(' ', $stmt ? $stmt->errorInfo() : ORM::get_db()->errorInfo()));
+            }
+        } catch (PDOException $e) {
+            // an unknown column (1054) or no table (1146): the readiness remembered was for a table that is no longer there as checked
+            if (in_array((int) ($e->errorInfo[1] ?? 0), [1054, 1146], true)) {
+                self::forgetReady();
+            }
+            throw $e;
         }
+    }
+
+    /**
+     * The key for a session id longer than 64 characters: always the hashed one (sessionKey()). Before the upgrade such an id was
+     * stored as its first 64 characters; such a row, still open, with no row under the new key yet, and confirmed as this session by
+     * what the packet carries (the same user and NAS, and the same MAC and address), is moved to the new key here, once. The
+     * association is then kept in the row itself: later packets of this session find it under the new key whatever its status, and no
+     * other id sharing the prefix can take that row any more. For a NAS that sends only its NAS-Identifier, the old row may be under a
+     * blank address or the identifier itself (with the identifier in nasid): it is moved to the hashed NAS key the packet now uses.
+     */
+    private static function legacyLongSession(array $p, string $rawSession, string $nasidFull = ''): string
+    {
+        $key = self::sessionKey($rawSession);
+        $mac = (string) ($p['macaddr'] ?? '');
+        $ip = (string) ($p['framedipaddress'] ?? '');
+        if ($mac === '' || $ip === '') {
+            return $key; // nothing to confirm it by
+        }
+        $nas = (string) $p['nasipaddress'];
+        $user = (string) $p['username'];
+        if (ORM::for_table('rad_acct')->select('id')->where('username', $user)->where('acctsessionid', $key)->where('nasipaddress', $nas)->find_one()) {
+            return $key;
+        }
+        $legacy = mb_substr($rawSession, 0, 64);
+        $find = function ($addrs, $nasid = null) use ($user, $legacy, $mac, $ip) {
+            $q = ORM::for_table('rad_acct')->select('id')->where('username', $user)->where('acctsessionid', $legacy)
+                ->where_in('nasipaddress', $addrs)->where('macaddr', $mac)->where('framedipaddress', $ip)
+                ->where_raw("(acctstatustype IS NULL OR acctstatustype IN ('Start', 'Interim-Update', 'Stale'))");
+            if ($nasid !== null) {
+                $q->where('nasid', $nasid);
+            }
+            return $q->find_one();
+        };
+        $row = $find([$nas]);
+        // the whole identifier (the nasid column of $p is already cut to 32): its hash and its 45-character form are made from it,
+        // and only the nasid comparison uses the cut one
+        $nasid = trim($nasidFull !== '' ? $nasidFull : (string) ($p['nasid'] ?? ''));
+        if (!$row && $nasid !== '' && $nas === self::nasIdKey($nasid)) {
+            $row = $find(['', mb_substr($nasid, 0, 45)], mb_substr($nasid, 0, 32));
+        }
+        if ($row) {
+            // the key of the row becomes the packet's (a concurrent insert under it makes this throw: the packet is then queued)
+            ORM::raw_execute('UPDATE rad_acct SET acctsessionid = ?, nasipaddress = ? WHERE id = ? AND acctsessionid = ?', [$key, $nas, $row['id'], $legacy]);
+        }
+        return $key;
+    }
+
+    /** The longest queue line the replay reads, newline included, plus one (fgets() length): admission leaves room for the retry fields */
+    const QUEUE_LINE_MAX = 1048576;
+
+    /** Bumped when the accounting writer needs more of rad_acct, so a site that was ready is checked again */
+    const SCHEMA = 1;
+
+    /**
+     * Whether rad_acct is ready for the accounting writer: no database update is running (update.php and migrate.php set
+     * update_set_maintenance for the whole run, and leave it on when a statement fails), and the table has the receivedAt
+     * column, the unique key on (username, acctsessionid, nasipaddress) and the 45-character nasipaddress. Until then
+     * radius.php queues every packet and the replay waits, so the new writer never runs against the old schema (the new files
+     * are in place before the database step runs). Once ready, that is remembered in system/cache, so a packet costs one
+     * file check. False when it cannot be told.
+     */
+    /** The migration generation schemaReady() last found ready in this request (null: not yet) */
+    private static $ready = null;
+
+    /**
+     * rad_acct turned out not to fit the writer (a column or the table missing: a table restored on its own from an older backup):
+     * the readiness remembered, in this request and in system/cache, is dropped, so the next packet checks the table again and is
+     * queued until it fits.
+     */
+    private static function forgetReady(): void
+    {
+        global $CACHE_PATH;
+        self::$ready = null;
+        @unlink(rtrim((string) $CACHE_PATH, '/\\') . DIRECTORY_SEPARATOR . 'rad_acct_schema.ok');
+    }
+
+    public static function schemaReady(): bool
+    {
+        global $CACHE_PATH, $db_host, $db_name;
+        $ready = &self::$ready;
+        try {
+            // the update mark, and the newest entry of the migration record: a database restored from a backup in place has the record
+            // of that backup, so a readiness remembered for the newer schema is not trusted for it (it is checked again)
+            [$busy, $generation] = self::updateState();
+        } catch (Throwable $e) {
+            return false;
+        }
+        if ($busy) {
+            return false;
+        }
+        if ($ready === $generation) {
+            return true;
+        }
+        $mark = rtrim((string) $CACHE_PATH, '/\\') . DIRECTORY_SEPARATOR . 'rad_acct_schema.ok';
+        // the marker names the database it was checked on: a site pointed at another database (or another server) checks again
+        $markValue = self::SCHEMA . '|' . substr(sha1((string) $db_host . '|' . (string) $db_name), 0, 16) . '|' . $generation;
+        if (@file_get_contents($mark) === $markValue) {
+            $ready = $generation;
+            return true;
+        }
+        try {
+            $db = ORM::getDb();
+            $col = $db->query("SELECT
+                (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'rad_acct' AND COLUMN_NAME = 'receivedAt'),
+                (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'rad_acct' AND COLUMN_NAME = 'nasipaddress' AND CHARACTER_MAXIMUM_LENGTH >= 45),
+                (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'rad_acct' AND INDEX_NAME = 'unique_session_nas'),
+                (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'rad_acct' AND INDEX_NAME = 'unique_session_nas'
+                    AND NON_UNIQUE = 0 AND SUB_PART IS NULL AND ((SEQ_IN_INDEX = 1 AND COLUMN_NAME = 'username')
+                    OR (SEQ_IN_INDEX = 2 AND COLUMN_NAME = 'acctsessionid') OR (SEQ_IN_INDEX = 3 AND COLUMN_NAME = 'nasipaddress'))),
+                (SELECT COUNT(*) FROM (SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'rad_acct'
+                    AND NON_UNIQUE = 0 GROUP BY INDEX_NAME HAVING COUNT(*) = 2 AND SUM(COLUMN_NAME IN ('username', 'acctsessionid')) = 2) u)")->fetch(PDO::FETCH_NUM);
+        } catch (Throwable $e) {
+            return false;
+        }
+        // unique_session_nas must be a unique key over exactly the three whole columns (not just an index of that name, nor one on a
+        // prefix), and the old unique key on (username, acctsessionid) must be gone: it would refuse the same session from a second NAS
+        if (!$col || (int) $col[0] < 1 || (int) $col[1] < 1 || (int) $col[2] !== 3 || (int) $col[3] !== 3 || (int) $col[4] !== 0) {
+            return false;
+        }
+        @file_put_contents($mark, $markValue, LOCK_EX);
+        $ready = $generation;
+        return true;
+    }
+
+    /**
+     * [whether a database update is running, the migration record's newest id] in one query. A site without the record table yet
+     * gives '' for the second (the update mark is still read); throws when the database cannot be asked.
+     */
+    private static function updateState(): array
+    {
+        try {
+            $row = ORM::get_db()->query("SELECT (SELECT COUNT(*) FROM tbl_appconfig WHERE setting = 'update_set_maintenance' AND value IN ('1', '2')),
+                (SELECT COALESCE(MAX(id), 0) FROM tbl_migrations)")->fetch(PDO::FETCH_NUM);
+            return [(int) $row[0] > 0, (string) $row[1]];
+        } catch (Throwable $e) {
+            return [self::updateRunning(), ''];
+        }
+    }
+
+    /** Whether a database update is running (true when that cannot be told): for writers that also run where rad_acct is absent */
+    public static function updateBusy(): bool
+    {
+        try {
+            return self::updateState()[0];
+        } catch (Throwable $e) {
+            return true;
+        }
+    }
+
+    /**
+     * Held (shared) by every accounting write to rad_acct outside the replay: radius.php, closeNas(), the stale cleanup and the cron's
+     * removal of old sessions. Migrator::pause() sets the update mark and then takes this lock exclusively once, so a write that holds
+     * it either finished before the update began or, taking it after, sees the mark (schemaReady() is asked once it is held) and
+     * stays away from the table. The handle, or null when it was not got within $ms (a database update is starting): the caller then
+     * does not write. Released by writeUnlock(), or when the request ends.
+     */
+    public static function writeLock(int $ms = 1000)
+    {
+        $fh = @fopen(self::queueFile() . '.write', 'c');
+        if (!$fh) {
+            return null;
+        }
+        $until = microtime(true) + $ms / 1000;
+        while (!flock($fh, LOCK_SH | LOCK_NB)) {
+            if (microtime(true) >= $until) {
+                fclose($fh);
+                return null;
+            }
+            usleep(10000);
+        }
+        return $fh;
+    }
+
+    public static function writeUnlock($fh): void
+    {
+        if (is_resource($fh)) {
+            flock($fh, LOCK_UN);
+            fclose($fh);
+        }
+    }
+
+    /** Whether a database update is running or did not finish (Migrator::pause() marks it '1', or '2' over the admin's own maintenance) */
+    private static function updateRunning(): bool
+    {
+        return ORM::for_table('tbl_appconfig')->where('setting', 'update_set_maintenance')->where_in('value', ['1', '2'])->count() > 0;
     }
 
     /** True while accounting packets wait in the retry queue (or its snapshots) */
@@ -335,6 +573,11 @@ class RadiusSessions
                 return false;
             }
             $line .= "\n";
+            // the replay reads a line of up to QUEUE_LINE_MAX - 1 bytes (replaySnapshot), and a retry adds its counters to it: a record
+            // without room for them would be dropped there, so it is not queued (a Stop is then refused with 503, and the NAS resends it)
+            if (strlen($line) >= self::QUEUE_LINE_MAX - 256) {
+                return false;
+            }
             // the lock file is separate from the queue: the replay swaps files under it, and an append must never go to a
             // file that was just replaced
             // waited for 1.5 s at most: the cron holds this lock while it closes stale sessions or removes old ones, and the router
@@ -402,11 +645,14 @@ class RadiusSessions
      */
     public static function replayAccounting(int $max = 20000): array
     {
-        $out = ['replayed' => 0, 'failed' => 0];
+        $out = ['replayed' => 0, 'failed' => 0, 'quarantined' => 0, 'quarantined_stop' => 0];
         $file = self::queueFile();
         clearstatcache(true);
         if ((int) @filesize($file) === 0 && !self::snapshots($file)) {
             return $out;
+        }
+        if (!self::schemaReady()) {
+            return $out; // a database update is running or unfinished: the packets wait for it (see schemaReady())
         }
         $run = null;
         try {
@@ -424,14 +670,15 @@ class RadiusSessions
                 self::replaySnapshot($snap, $state, $out);
                 // the bound reached, or the database most likely down: the rest of this snapshot was kept as it was, and the later
                 // snapshots are left untouched for the next run (not read and written back)
-                if ($state['stop'] || $state['tried'] >= $state['max'] || $state['streak'] >= 25) {
+                if ($state['stop'] || !empty($state['halt']) || $state['tried'] >= $state['max'] || $state['streak'] >= 25) {
                     break;
                 }
             }
-            if ($out['replayed'] > 0 || $out['failed'] > 0) {
+            if ($out['replayed'] > 0 || $out['failed'] > 0 || $out['quarantined'] > 0) {
                 try {
-                    _log("RADIUS accounting queue: {$out['replayed']} packet(s) written, {$out['failed']} still waiting", 'CRON');
-                    RadiusRestLog::write($out['failed'] > 0 ? 'error' : 'info', "Accounting queue replayed by the cron: {$out['replayed']} packet(s) written, {$out['failed']} still waiting");
+                    $q = $out['quarantined'] > 0 ? ", {$out['quarantined']} refused by the database and set aside ({$out['quarantined_stop']} Stop)" : '';
+                    _log("RADIUS accounting queue: {$out['replayed']} packet(s) written, {$out['failed']} still waiting{$q}", 'CRON');
+                    RadiusRestLog::write($out['failed'] > 0 || $out['quarantined'] > 0 ? 'error' : 'info', "Accounting queue replayed by the cron: {$out['replayed']} packet(s) written, {$out['failed']} still waiting{$q}");
                 } catch (Throwable $ignored) {
                 }
             }
@@ -529,10 +776,10 @@ class RadiusSessions
                 }
                 $kept += (int) $n;
             };
-            while (($line = fgets($in, 1048576)) !== false) {
+            while (($line = fgets($in, self::QUEUE_LINE_MAX)) !== false) {
                 if (substr($line, -1) !== "\n" && !feof($in)) {
                     // longer than any packet: not one. Drop it up to its end.
-                    while (($rest = fgets($in, 1048576)) !== false && substr($rest, -1) !== "\n") {
+                    while (($rest = fgets($in, self::QUEUE_LINE_MAX)) !== false && substr($rest, -1) !== "\n") {
                     }
                     continue;
                 }
@@ -540,55 +787,94 @@ class RadiusSessions
                     continue;
                 }
                 $p = json_decode($line, true);
-                if (!is_array($p) || !isset($p['username'], $p['acctsessionid']) || (string) $p['username'] === '' || (string) $p['acctsessionid'] === '') {
-                    continue;
-                }
-                // the unique index compares with a case-insensitive collation that ignores trailing spaces (utf8mb4_general_ci): the
-                // parts are folded alike and kept as a tuple, so no delimiter inside one can make two sessions look like one
-                $fold = function ($v) {
-                    $v = rtrim((string) $v, ' ');
-                    // utf8mb4_general_ci also treats an accented letter as its plain one (Café = Cafe): accents are taken off before the case is folded
-                    if (class_exists('Normalizer') && ($d = Normalizer::normalize($v, Normalizer::FORM_D)) !== false) {
-                        $v = preg_replace('/\p{Mn}+/u', '', $d) ?? $v;
+                // an Accounting-On/Off that radius.php could not apply (closeNas()): it closes only the rows received before it, and a
+                // packet received before it and replayed after finds its mark, so it is applied in any order and holds nothing back
+                $isReset = is_array($p) && !empty($p['_reset']);
+                if ($isReset) {
+                    $keys = [];
+                } else {
+                    if (!is_array($p) || !isset($p['username'], $p['acctsessionid']) || (string) $p['username'] === '' || (string) $p['acctsessionid'] === '') {
+                        continue;
                     }
-                    return mb_strtolower($v);
-                };
-                // the NAS spelled as the writer stores it (saveAccounting), so equivalent IPv6 spellings share one key; kept that way
-                // when the packet is written back for a retry
-                $p['nasipaddress'] = self::normalizeNas($p['nasipaddress'] ?? '');
-                // the row a packet writes is keyed by its NAS address, which for a NAS that sends only its identifier is either that
-                // identifier or, for a session stored before the upgrade, a blank address: which one is decided only when the
-                // packet is written (legacyNasAddress()). Both are held under the identifier here, so a later packet of the same row
-                // never gets past an earlier one that is waiting
-                $nasid = trim((string) ($p['nasid'] ?? ''));
-                $byId = (string) $p['nasipaddress'] === '' || !empty($p['_nasid_unresolved'])
-                    || ($nasid !== '' && in_array((string) $p['nasipaddress'], [mb_substr($nasid, 0, 45), self::nasIdKey($nasid)], true));
-                $nasKey = $byId ? $nasid : $p['nasipaddress'];
-                $key = json_encode([$fold($nasKey), $fold($p['username']), $fold($p['acctsessionid'])], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+                    // the unique index compares with a case-insensitive collation that ignores trailing spaces (utf8mb4_general_ci): the
+                    // parts are folded alike and kept as a tuple, so no delimiter inside one can make two sessions look like one
+                    $fold = function ($v) {
+                        $v = rtrim((string) $v, ' ');
+                        // utf8mb4_general_ci also treats an accented letter as its plain one (Café = Cafe): accents are taken off before the case is folded
+                        if (class_exists('Normalizer') && ($d = Normalizer::normalize($v, Normalizer::FORM_D)) !== false) {
+                            $v = preg_replace('/\p{Mn}+/u', '', $d) ?? $v;
+                        }
+                        return mb_strtolower($v);
+                    };
+                    // the NAS spelled as the writer stores it (saveAccounting), so equivalent IPv6 spellings share one key; kept that way
+                    // when the packet is written back for a retry
+                    $p['nasipaddress'] = self::normalizeNas($p['nasipaddress'] ?? '');
+                    // Held under the row the packet writes: (username, session, NAS address as stored), folded as the unique index compares
+                    // them, so packets of one row share a key and packets of different rows never do (a blank-address row of the old format
+                    // is one row whichever NAS-Identifier its packets carry; a hashed identifier key is lowercase hex, unchanged by folding).
+                    // A packet whose row is not resolved yet (legacyNasAddress() failed when it was received) may write a blank-address row,
+                    // one under the identifier itself, or one under its hash: it is held under all three
+                    $nasid = trim((string) ($p['nasid'] ?? ''));
+                    // the username as saveAccounting() stores it (cut to its 64-character column), so two packets of one row share a key
+                    $sessParts = [$fold(mb_substr((string) $p['username'], 0, 64)), $fold(self::sessionKey($p['acctsessionid']))];
+                    $keyOf = function ($nasKey) use ($sessParts, $fold) {
+                        return json_encode(array_merge([$fold(mb_substr((string) $nasKey, 0, 45))], $sessParts), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+                    };
+                    if (!empty($p['_nasid_unresolved']) && $nasid !== '') {
+                        $keys = [$keyOf(''), $keyOf($nasid), $keyOf(self::nasIdKey($nasid))];
+                    } else {
+                        $keys = [$keyOf($p['nasipaddress'])];
+                    }
+                }
+                $isBlocked = false;
+                foreach ($keys as $k) {
+                    $isBlocked = $isBlocked || isset($state['blocked'][$k]);
+                }
                 // held back behind an earlier packet of its session that is waiting
-                if (isset($state['blocked'][$key])) {
+                if ($isBlocked) {
+                    foreach ($keys as $k) {
+                        $state['blocked'][$k] = true;
+                    }
                     $keep($line);
                     continue;
                 }
                 // over the bound, or the database is most likely down: streamed on unchanged, and its session is not held back
                 // (nothing is being replayed any more, so there is no later packet to keep in order)
-                if ($state['tried'] >= $state['max'] || $state['streak'] >= 25) {
+                if (!empty($state['halt']) || $state['tried'] >= $state['max'] || $state['streak'] >= 25) {
                     $keep($line);
                     continue;
                 }
                 if ((int) ($p['_next'] ?? 0) > $state['now']) {
-                    $state['blocked'][$key] = true; // still backing off: this session's later packets wait too
+                    foreach ($keys as $k) {
+                        $state['blocked'][$k] = true; // still backing off: this session's later packets wait too
+                    }
+                    $keep($line);
+                    continue;
+                }
+                // a database update that began after this run started: nothing more is written (Migrator::pause() waits for
+                // this run to end); this packet and the rest stay queued, in order, for the run after the update
+                try {
+                    $updating = self::updateRunning();
+                } catch (Throwable $e) {
+                    $updating = true;
+                }
+                if ($updating) {
+                    $state['halt'] = true;
                     $keep($line);
                     continue;
                 }
                 $state['tried']++; // a Stop counts like any other: the bound holds for every packet
                 try {
-                    if (!empty($p['_nasid_unresolved'])) {
+                    if ($isReset) {
+                        self::closeNas((string) ($p['nas'] ?? ''), (int) ($p['receivedAt'] ?? 0), (string) ($p['nasid'] ?? ''));
+                    } elseif (!empty($p['_nasid_unresolved'])) {
                         // the lookup for a blank-address row of the old format failed when this was received: made now
                         $p['nasipaddress'] = self::legacyNasAddress((string) $p['username'], (string) $p['acctsessionid'], (string) ($p['nasid'] ?? ''));
                         unset($p['_nasid_unresolved']);
                     }
-                    self::saveAccounting($p, true);
+                    if (!$isReset) {
+                        self::saveAccounting($p, true);
+                    }
                     $out['replayed']++;
                     $state['streak'] = 0;
                 } catch (Throwable $e) {
@@ -596,16 +882,24 @@ class RadiusSessions
                         // a packet the database will never take (bad data): set aside for the operator, so it neither retries for
                         // ever nor holds back stale cleanup. Dropped from the queue only once it is safely in the quarantine file.
                         if (self::quarantine($line)) {
+                            $out['quarantined']++;
+                            if (($p['acctstatustype'] ?? null) === 'Stop') {
+                                $out['quarantined_stop']++; // a session's final usage that was refused: for the operator to enter by hand
+                            }
                             continue;
                         }
                     }
                     $out['failed']++;
                     $state['streak']++;
-                    $state['blocked'][$key] = true;
+                    foreach ($keys as $k) {
+                        $state['blocked'][$k] = true;
+                    }
                     $p['_tries'] = (int) ($p['_tries'] ?? 0) + 1;
                     $p['_next'] = $state['now'] + min(3600, 60 * (2 ** min(6, $p['_tries'] - 1)));
                     $again = json_encode($p, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
-                    $keep($again !== false ? $again : $line); // kept, a Stop included
+                    // kept, a Stop included; as it was when the retry fields would take it past what the replay reads (it is then tried
+                    // again on the next run, without the delay, rather than dropped as too long)
+                    $keep($again !== false && strlen($again) + 1 < self::QUEUE_LINE_MAX ? $again : $line);
                 }
             }
             $complete = feof($in); // false: fgets() stopped on a read error, not at the end of the file

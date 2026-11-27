@@ -29,7 +29,7 @@ class Rtl
     const OWN_RTL = ['sweetalert2', 'select2'];
 
     /** Bumped when the mirroring changes, so the copies already made are made again */
-    const VERSION = 11;
+    const VERSION = 12;
 
     /**
      * Put on what has been mirrored already. Smarty runs the filter on fetch() as well as display(), so a part fetched and then
@@ -61,6 +61,12 @@ class Rtl
         if (!is_string($html) || $html === '' || !self::active()) {
             return $html;
         }
+        // stylesheets resolved during this render are remembered for it only (a shared import is checked once), and forgotten
+        // after it, so the next request still sees a deploy
+        $outer = self::$memo === null;
+        if ($outer) {
+            self::$memo = [];
+        }
         try {
             // script blocks are left alone: positions worked out by code are not CSS. So is what a textarea holds: it is text
             // being edited (a voucher template's HTML), saved back as it is, and must not come back mirrored
@@ -68,7 +74,14 @@ class Rtl
             if ($parts === false) {
                 return $html;
             }
-            $extra = false;
+            // decided once for the whole page (outside scripts and textareas): a stylesheet link in one part means none is added in another
+            $plainParts = '';
+            foreach ($parts as $i => $part) {
+                if ($i % 2 === 0) {
+                    $plainParts .= $part;
+                }
+            }
+            $extra = self::hasRtlStylesheet($plainParts);
             foreach ($parts as $i => $part) {
                 if ($i % 2 === 1) {
                     // a textarea's start tag is mirrored like any other (its style="" and so on); what it holds is text being
@@ -81,7 +94,7 @@ class Rtl
                 }
                 // a step that fails (a regular expression that gives up on very large input returns null) keeps the page as it was
                 $part = self::htmlTag($part);
-                $part = $part === null ? null : preg_replace_callback('/<link\b[^>]*>/i', function ($m) {
+                $part = $part === null ? null : preg_replace_callback('/<link\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*>/i', function ($m) {
                     return self::link($m[0]);
                 }, $part);
                 $part = $part === null ? null : preg_replace_callback('/(<style\b[^>]*>)(.*?)(<\/style\s*>)/is', function ($m) {
@@ -95,19 +108,54 @@ class Rtl
                 if ($part === null) {
                     return $html;
                 }
-                if (!$extra && stripos($part, '</head>') !== false && stripos($part, '/ui/ui/styles/rtl.css') === false) {
-                    $part = preg_replace('/<\/head>/i', self::extraLink() . '</head>', $part, 1);
+                if (!$extra && stripos($part, '</head>') !== false) {
+                    // the real closing tag: one inside a comment or a <style> block is text
+                    $link = self::extraLink();
+                    $part = preg_replace_callback('/(<!--.*?-->|<style\b[^>]*>.*?<\/style\s*>)|<\/head>/is', function ($m) use ($link, &$extra) {
+                        if (($m[1] ?? '') !== '' || $extra) {
+                            return $m[0];
+                        }
+                        $extra = true;
+                        return $link . $m[0];
+                    }, $part);
                     if ($part === null) {
                         return $html;
                     }
-                    $extra = true;
                 }
                 $parts[$i] = $part;
             }
             return implode('', $parts);
         } catch (Throwable $e) {
             return $html; // a page shown left to right is better than no page
+        } finally {
+            if ($outer) {
+                self::$memo = null;
+            }
         }
+    }
+
+    /**
+     * Whether the page already applies rtl.css: a real <link> (not in a comment or a <style> block) whose rel is "stylesheet" (a
+     * preload, or an alternate stylesheet, does not apply it) and whose href is ui/ui/styles/rtl.css
+     */
+    private static function hasRtlStylesheet($part)
+    {
+        $plain = preg_replace('/<!--.*?-->|<style\b[^>]*>.*?<\/style\s*>/is', '', $part);
+        if ($plain === null || !preg_match_all('/<link\b((?:[^>"\']|"[^"]*"|\'[^\']*\')*)>/i', $plain, $tags)) {
+            return false;
+        }
+        foreach ($tags[1] as $attrs) {
+            $rel = preg_match('/\srel\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))/i', $attrs, $r) ? strtolower(trim($r[1] . ($r[2] ?? '') . ($r[3] ?? ''))) : '';
+            $relTokens = preg_split('/\s+/', $rel);
+            if (!in_array('stylesheet', $relTokens, true) || in_array('alternate', $relTokens, true)) {
+                continue;
+            }
+            // an absolute address (https://site/ui/..., /ui/...) or one relative to the application (ui/..., ./ui/...)
+            if (preg_match('/\shref\s*=\s*["\']?(?:[^"\'\s>]*\/)?ui\/ui\/styles\/rtl\.css/i', $attrs)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** style="" attributes mirrored on the real tags only: the text of a <style> block (already mirrored) is never read as tags */
@@ -226,6 +274,10 @@ class Rtl
     /** A <link rel="stylesheet"> to a local file points to its mirrored copy instead */
     private static function link($tag)
     {
+        // a link pinned with an integrity hash is left as it is: the mirrored copy could not match the hash it names
+        if (preg_match('/\sintegrity\s*=/i', $tag)) {
+            return $tag;
+        }
         if (!preg_match('/\srel\s*=\s*["\']?stylesheet/i', $tag) || !preg_match('/\shref\s*=\s*("([^"]*)"|\'([^\']*)\')/i', $tag, $h, PREG_OFFSET_CAPTURE)) {
             return $tag;
         }
@@ -234,9 +286,7 @@ class Rtl
         if ($url === null) {
             return $tag;
         }
-        $tag = substr_replace($tag, '"' . htmlspecialchars($url, ENT_QUOTES) . '"', $h[1][1], strlen($h[1][0]));
-        // an integrity hash is for the original file: the browser would refuse the mirrored copy with it
-        return preg_replace('/\sintegrity\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $tag);
+        return substr_replace($tag, '"' . htmlspecialchars($url, ENT_QUOTES) . '"', $h[1][1], strlen($h[1][0]));
     }
 
     private static function extraLink()
@@ -257,6 +307,9 @@ class Rtl
      */
     /** The stylesheets being mirrored now (real paths): an @import that leads back to one of them is not followed */
     private static $busy = [];
+
+    /** real path => URL of its mirrored copy, for the render under way (null outside filter(): nothing is remembered) */
+    private static $memo = null;
 
     /** A stylesheet that is never mirrored: a component that turns itself, a mirrored copy already, or rtl.css */
     private static function excluded($path)
@@ -279,11 +332,14 @@ class Rtl
         if ($path === null || isset(self::$busy[$path]) || self::excluded($path)) {
             return null;
         }
+        if (self::$memo !== null && isset(self::$memo[$path])) {
+            return self::$memo[$path];
+        }
         $rel = substr($path, strlen(rtrim(realpath($root_path), DIRECTORY_SEPARATOR)) + 1);
         $rel = str_replace(DIRECTORY_SEPARATOR, '/', $rel);
         $cache = ($UI_PATH ?: 'ui') . '/cache/rtl';
         $dir = $root_path . $cache;
-        $name = substr(sha1($rel), 0, 12) . '-' . preg_replace('/[^A-Za-z0-9_.-]/', '_', basename($rel));
+        $name = self::copyName($rel);
         $out = $dir . '/' . $name;
         // the source's time and a short hash of its bytes: a file replaced with the same time (a deploy that keeps times, a fast edit)
         // still makes the copy again
@@ -321,7 +377,8 @@ class Rtl
                     if (preg_match('#^([a-z][a-z0-9+.-]*:|//)#i', $target)) {
                         // a full address: one of this site's stylesheets is mirrored like a link to it; another site (or data:)
                         // is left as it is
-                        if (self::localPath($target) === null) {
+                        // (a same-site address whose file is missing is not another site: it goes on to the missing-file path below)
+                        if (self::localPath($target) === null && self::sitePath($target) === null) {
                             return $m[0];
                         }
                         $site = $target;
@@ -381,6 +438,11 @@ class Rtl
                     if ($fingerprint() !== $mtime) {
                         return null;
                     }
+                    // an imported stylesheet changed while this copy was being made: its address (and so the stamp) is no longer the one
+                    // built. Only read here, never made again under this lock (that would take the imports' own locks while this is held)
+                    if (self::stamp($mtime, array_map([self::class, 'publishedUrl'], $deps)) !== $stamp) {
+                        return null;
+                    }
                     $now = self::readStamp($out);
                     if (!($now && $now['stamp'] === $stamp && is_file($out))) {
                         // the stamp goes after the copy: a copy with no matching stamp is simply made again
@@ -400,7 +462,11 @@ class Rtl
         } finally {
             unset(self::$busy[$path]);
         }
-        return APP_URL . '/' . $cache . '/' . $name . '?' . $stamp;
+        $url = APP_URL . '/' . $cache . '/' . $name . '?' . $stamp;
+        if (self::$memo !== null) {
+            self::$memo[$path] = $url;
+        }
+        return $url;
     }
 
     /**
@@ -451,6 +517,38 @@ class Rtl
         }
     }
 
+    /** The file name of the mirrored copy of a stylesheet (its path in the install) */
+    private static function copyName($rel)
+    {
+        return substr(sha1($rel), 0, 12) . '-v' . self::VERSION . '-' . preg_replace('/[^A-Za-z0-9_.-]/', '_', basename($rel));
+    }
+
+    /**
+     * The address of the copy of an imported stylesheet ($dep, its path in the install) as published now, without making it: "-"
+     * when it has no copy, or the copy is not of the stylesheet as it is now (its stamp starts with the source's fingerprint).
+     * Gives what mirrored() would for a copy that is up to date, so a change made meanwhile shows as a different address.
+     */
+    private static function publishedUrl($dep)
+    {
+        global $UI_PATH;
+        $path = self::localPath(APP_URL . '/' . $dep);
+        if ($path === null || self::excluded($path)) {
+            return '-';
+        }
+        $cache = ($UI_PATH ?: 'ui') . '/cache/rtl';
+        $name = self::copyName($dep);
+        $head = self::readStamp($GLOBALS['root_path'] . $cache . '/' . $name);
+        if (!$head || !is_file($GLOBALS['root_path'] . $cache . '/' . $name)) {
+            return '-';
+        }
+        $h = @hash_file('crc32b', $path);
+        $fp = filemtime($path) . ($h !== false ? '-' . $h : '');
+        if (strpos($head['stamp'], $fp . '.' . self::VERSION) !== 0) {
+            return '-';
+        }
+        return APP_URL . '/' . $cache . '/' . $name . '?' . $head['stamp'];
+    }
+
     /** The stamp of a copy: the source's time and the mirroring version, and the addresses of the copies it imports */
     private static function stamp($mtime, array $importUrls)
     {
@@ -461,14 +559,25 @@ class Rtl
      * The addresses of the mirrored copies of these stylesheets (paths in the install), made again where they are out of date;
      * "-" for one that has no copy now. A change either way (a copy made at last, or one no longer possible) changes the stamp.
      */
-    private static function depUrls(array $deps)
+    private static function depUrls(array $deps, $fresh = false)
     {
-        $urls = [];
-        foreach ($deps as $d) {
-            $u = self::mirrored(APP_URL . '/' . $d);
-            $urls[] = $u === null ? '-' : $u;
+        // fresh: read again past this render's memo (the check under the lock looks for a change made meanwhile)
+        $memo = self::$memo;
+        if ($fresh) {
+            self::$memo = null;
         }
-        return $urls;
+        try {
+            $urls = [];
+            foreach ($deps as $d) {
+                $u = self::mirrored(APP_URL . '/' . $d);
+                $urls[] = $u === null ? '-' : $u;
+            }
+            return $urls;
+        } finally {
+            if ($fresh) {
+                self::$memo = $memo;
+            }
+        }
     }
 
     /** The stamp and imports written on a copy's first line, or null when the copy is missing or from before this format */
@@ -778,7 +887,7 @@ class Rtl
     private static function value($name, $value)
     {
         switch (true) {
-            case in_array($name, ['float', 'clear', 'text-align', 'text-align-last', 'caption-side', 'justify-self', 'justify-items', 'transition', 'transition-property', 'will-change'], true):
+            case in_array($name, ['float', 'clear', 'text-align', 'text-align-last', 'caption-side', 'justify-self', 'justify-items', 'justify-content', 'transition', 'transition-property', 'will-change'], true):
                 return self::swapWords($value);
             case in_array($name, ['margin', 'padding', 'border-width', 'border-style', 'border-color', 'inset', 'scroll-margin', 'scroll-padding'], true):
                 return self::fourValues($value);
@@ -878,6 +987,10 @@ class Rtl
             }
             if ($t && preg_match('/^(-?[\d.]+)%$/', $t[0], $m) && count($t) <= 2) {
                 $t[0] = (100 - (float) $m[1]) . '%';
+                $layers[$i] = self::lead($layer) . implode(' ', $t) . self::trail($layer);
+            } elseif ($t && count($t) <= 2 && preg_match('/^[+-]?(?:\d*\.)?\d+(?:px|em|rem|ch|ex|vw|vh|vmin|vmax|cm|mm|in|pt|pc)$/i', $t[0])) {
+                // a length from the left edge is the same length from the right; the vertical value is kept
+                $t[0] = 'calc(100% - ' . ltrim($t[0], '+') . ')';
                 $layers[$i] = self::lead($layer) . implode(' ', $t) . self::trail($layer);
             } else {
                 $layers[$i] = self::swapWords($layer);

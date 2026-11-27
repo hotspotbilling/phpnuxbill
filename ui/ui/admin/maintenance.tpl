@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{$page_lang|default:'en'|escape}">
 
 <head>
     <meta charset="utf-8">
@@ -329,6 +329,7 @@
     <script>
         (function () {
             // the site is asked again every 30 seconds (and on the button): the page opens it once it no longer answers 503
+            var app = '{$app_url|escape:"javascript"}';
             var btn = document.getElementById('mtCheck'), note = document.getElementById('mtNote');
             var busy = false, wait = 30, idle = note.textContent;
             function check() {
@@ -336,14 +337,21 @@
                 busy = true;
                 btn.disabled = true;
                 btn.classList.add('is-busy');
-                // a stalled answer is given up on after 10 seconds, and then goes through the same cleanup as any other
+                // a stalled answer is given up on after 10 seconds, and then goes through the same cleanup as any other. The deadline
+                // is raced against the request, so it holds where a request cannot be cancelled too (no AbortController)
                 var ctl = window.AbortController ? new AbortController() : null;
-                var stop = setTimeout(function () { if (ctl) ctl.abort(); }, 10000);
+                var stop;
+                var deadline = new Promise(function (resolve) {
+                    stop = setTimeout(function () { if (ctl) ctl.abort(); resolve(null); }, 10000);
+                });
                 // the login page, never the address shown here: that can be a path that does something (a delete, an extend), and this
                 // check must only ask whether the site answers again (login answers 503 itself while Maintenance Mode is on)
-                fetch('{$app_url}/?_route=login', { cache: 'no-store', credentials: 'same-origin', headers: { 'X-Requested-With': 'maintenance-check' }, signal: ctl ? ctl.signal : undefined })
+                Promise.race([
+                    fetch(app + '/?_route=login', { cache: 'no-store', credentials: 'same-origin', headers: { 'X-Requested-With': 'maintenance-check' }, signal: ctl ? ctl.signal : undefined }),
+                    deadline
+                ])
                     // reloads only when the application itself answered: a 502, 503 or 504 (a proxy or the maintenance page) keeps waiting
-                    .then(function (r) { if (r.ok) location.href = '{$app_url}/'; })
+                    .then(function (r) { if (r && r.ok) location.href = app + '/'; })
                     .catch(function () { })
                     .then(function () { clearTimeout(stop); })
                     .then(function () {

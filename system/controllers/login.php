@@ -356,27 +356,34 @@ switch ($do) {
                     // username typed with its own voucher) has a recharge on it, or has changed the password, and then it stays.
                     // under the customer lock a redemption takes (Package::rechargeUser), so a redemption that has the account at this
                     // moment is waited for and then seen (its recharge exists), never deleted from under it; not got in time, the account stays
+                    // true once settled (removed, or kept because it is no longer this request's alone); false when the lock was
+                    // not got in time, so the clean-up is still pending. The guards are applied on every attempt. The password is
+                    // compared byte for byte (BINARY): under the column's case-insensitive collation a password changed only in case
+                    // would still match
                     $dropNewAccount = function () use ($user, $voucher) {
                         if (!Package::passwordLock((int) $user['id'], true, 5)) {
-                            return;
+                            return false;
                         }
                         try {
                             ORM::raw_execute(
-                                "DELETE FROM tbl_customers WHERE id = ? AND password = ? AND NOT EXISTS (SELECT 1 FROM tbl_user_recharges r WHERE r.customer_id = tbl_customers.id)",
+                                "DELETE FROM tbl_customers WHERE id = ? AND BINARY password = ? AND NOT EXISTS (SELECT 1 FROM tbl_user_recharges r WHERE r.customer_id = tbl_customers.id)",
                                 [(int) $user['id'], (string) $voucher]
                             );
                         } finally {
                             Package::passwordLock((int) $user['id'], false);
                         }
+                        return true;
                     };
                     // a refusal that ends the request (a disabled plan or an inactive customer redirects with r2()/_alert(), which exits and
                     // runs no catch or finally): the new account is dropped at shutdown, unless redemption went through or began to write
                     $cleanupPending = $createdHere;
                     if ($createdHere) {
-                        register_shutdown_function(function () use (&$cleanupPending, $dropNewAccount) {
+                        register_shutdown_function(function () use (&$cleanupPending, $dropNewAccount, $user) {
                             if ($cleanupPending && !Package::rechargeWrote()) {
                                 try {
-                                    $dropNewAccount();
+                                    if (!$dropNewAccount()) {
+                                        _log('Voucher login: the account made for ' . $user['username'] . ' could not be removed (it is locked by another request): check it', 'Voucher');
+                                    }
                                 } catch (Throwable $ignored) {
                                 }
                             }
@@ -390,7 +397,7 @@ switch ($do) {
                         $cleanupPending = false;
                         if ($createdHere && !Package::rechargeWrote()) {
                             try {
-                                $dropNewAccount();
+                                $cleanupPending = !$dropNewAccount(); // not got in time: left to the shutdown step
                             } catch (Throwable $cleanupErr) {
                                 $cleanupPending = true;
                                 try {
@@ -402,10 +409,8 @@ switch ($do) {
                         throw $e;
                     }
                     // a recharge that began to write and then reported failure left rows for this account: it is kept
-                    if (!$redeemed && $createdHere && !Package::rechargeWrote()) {
-                        $dropNewAccount();
-                    }
-                    $cleanupPending = false; // settled here (kept, or dropped above): nothing is left for the shutdown step
+                    // settled here (kept, or dropped): nothing is left for the shutdown step, unless the drop could not get the lock
+                    $cleanupPending = !$redeemed && $createdHere && !Package::rechargeWrote() && !$dropNewAccount();
                     if ($redeemed) {
                         $v1->status = "1";
                         $v1->used_date = date('Y-m-d H:i:s');

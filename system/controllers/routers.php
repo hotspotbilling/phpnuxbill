@@ -109,7 +109,14 @@ $splitAddress = function ($addr) {
 // without a port being on 8728, so "10.0.0.1" and "10.0.0.1:8728" are one router while "10.0.0.1:8729" is another.
 // $enabledOnly: only an enabled router counts (enabling one: a disabled draft with the same address is no conflict)
 $endpointKey = function ($a) {
-    [$h, $p] = RouterAddress::split($a);
+    try {
+        [$h, $p] = RouterAddress::split($a);
+    } catch (InvalidArgumentException $e) {
+        // a saved address whose port cannot be read (an old malformed one): a key of its own, the address in one spelling, so
+        // the row still compares (with itself, unchanged) and never blocks a check. It starts with a NUL byte, which a valid key
+        // never does (the host is trimmed, and trim() takes NUL off), so it can never equal a real endpoint's key.
+        return "\0invalid|" . strtolower(RouterAddress::normalize($a));
+    }
     $h = strtolower(trim((string) $h));
     // an IPv6 address has many spellings ("2001:db8::1", "2001:0db8:0:0::1"): compared in one form
     if (filter_var($h, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) && ($bin = @inet_pton($h)) !== false) {
@@ -121,8 +128,15 @@ $endpointTaken = function ($address, $exceptId = 0, $enabledOnly = false) use ($
     $key = $endpointKey;
     $want = $key($address);
     foreach (ORM::for_table('tbl_routers')->select_many('id', 'ip_address', 'enabled')->find_array() as $r) {
-        if ((int) $r['id'] !== (int) $exceptId && trim((string) $r['ip_address']) !== '' && (!$enabledOnly || (int) $r['enabled'] === 1)
-            && $key($r['ip_address']) === $want) {
+        if ((int) $r['id'] === (int) $exceptId || trim((string) $r['ip_address']) === '' || ($enabledOnly && (int) $r['enabled'] !== 1)) {
+            continue;
+        }
+        try {
+            $theirs = $key($r['ip_address']);
+        } catch (Throwable $e) {
+            continue; // a saved address that cannot be read (an old malformed one) is no endpoint: the others are still checked
+        }
+        if ($theirs === $want) {
             return true;
         }
     }
@@ -195,7 +209,12 @@ $hostMissing = function ($address) {
     if ($address === '') {
         return false;
     }
-    [$h] = RouterAddress::split($address);
+    try {
+        [$h] = RouterAddress::split($address);
+    } catch (InvalidArgumentException $e) {
+        // the port written into the address is not valid: that is $validAddressPort's to report, the host is judged on its own
+        $h = RouterAddress::host($address);
+    }
     $h = (string) $h;
     if ($h === '' || trim($h) !== $h) {
         return true;
@@ -460,16 +479,25 @@ switch ($action) {
             }
             $values['router_alert_phone'] = $phone;
             $values['router_backup_keep'] = (string) max(1, min(30, (int) _post('router_backup_keep', '7')));
-            // the backup password: kept as typed (not trimmed: spaces count), never shown again; empty keeps the saved one
-            $backupPass = (string) ($_POST['router_backup_password'] ?? '');
-            if ($backupPass !== '') {
-                if (mb_strlen($backupPass, 'UTF-8') < 8 || mb_strlen($backupPass, 'UTF-8') > 128) { // characters, not bytes
-                    r2(getUrl('routers/settings'), 'e', Lang::T('The backup password must be 8 to 128 characters.'));
+            // backups are the SuperAdmin's (as Save a backup on the list): an Admin's save keeps the backup settings as they are, and
+            // what it sent for them is dropped before anything is checked (so it can never stop the Admin's other settings)
+            $backupPass = '';
+            if ($admin['user_type'] !== 'SuperAdmin') {
+                foreach (['router_backup', 'router_backup_plain_ok', 'router_backup_keep'] as $k) {
+                    unset($values[$k]);
                 }
-                $values['router_backup_password'] = $backupPass;
+            } else {
+                // the backup password: kept as typed (not trimmed: spaces count), never shown again; empty keeps the saved one
+                $backupPass = (string) ($_POST['router_backup_password'] ?? '');
+                if ($backupPass !== '') {
+                    if (mb_strlen($backupPass, 'UTF-8') < 8 || mb_strlen($backupPass, 'UTF-8') > 128) { // characters, not bytes
+                        r2(getUrl('routers/settings'), 'e', Lang::T('The backup password must be 8 to 128 characters.'));
+                    }
+                    $values['router_backup_password'] = $backupPass;
+                }
             }
             // no backup is made without a password: nightly backups are not turned on until one is saved or typed here
-            if ($values['router_backup'] === '1' && $backupPass === '' && (string) ($config['router_backup_password'] ?? '') === '') {
+            if (($values['router_backup'] ?? '0') === '1' && $backupPass === '' && (string) ($config['router_backup_password'] ?? '') === '') {
                 r2(getUrl('routers/settings'), 'e', Lang::T('Nightly backups need a backup password. Type one to turn them on.'));
             }
             // all or nothing: a write that fails leaves the settings as they were
@@ -754,6 +782,10 @@ switch ($action) {
                     if (strtotime($tur['expiration'] . ' ' . $tur['time']) <= time()) {
                         continue;
                     }
+                    // a delete that did not finish taking the access off (plan.php): not given it back
+                    if (ORM::for_table('tbl_appconfig')->where('setting', 'rm_pending_' . (int) $tur['id'])->find_one()) {
+                        continue;
+                    }
                     $p = ORM::for_table('tbl_plans')->where('id', $tur['plan_id'])->where('routers', $d['name'])->find_one();
                     // a voucher-only recharge (customer ID 0) has no customer row: it is sent as the voucher code, as when it was redeemed
                     $c = (int) $tur['customer_id'] === 0 ? Package::voucherCustomer($tur) : ORM::for_table('tbl_customers')->find_one($tur['customer_id']);
@@ -773,13 +805,32 @@ switch ($action) {
                         if ($p['device'] === 'MikrotikVpn' && !MikrotikVpn::nestedLocks()) {
                             throw new Exception(Lang::T('VPN customers cannot be synced on this database version while the router is protected from changes'));
                         }
-                        $dev = new $p['device'];
-                        if (method_exists($dev, 'sync_customer')) {
-                            $dev->sync_customer($c, $p); // a change the router refuses is thrown (caught below)
-                            $done++;
-                        } else {
-                            $dev->add_customer($c, $p);
-                            $unsure[] = $tur['username'];
+                        // the lock a plan delete holds through its removal, with the recharge read again under it: one deleted (or
+                        // being deleted) meanwhile is not given its access back. Only where the database keeps the locks already held
+                        // (taking another would free the endpoint lock there)
+                        $pwHeld = false;
+                        if ($expLocksOk()) {
+                            if (!Package::syncHold($tur, $why)) {
+                                if ($why === 'busy') {
+                                    $failed[] = $tur['username'];
+                                }
+                                continue;
+                            }
+                            $pwHeld = true;
+                        }
+                        try {
+                            $dev = new $p['device'];
+                            if (method_exists($dev, 'sync_customer')) {
+                                $dev->sync_customer($c, $p); // a change the router refuses is thrown (caught below)
+                                $done++;
+                            } else {
+                                $dev->add_customer($c, $p);
+                                $unsure[] = $tur['username'];
+                            }
+                        } finally {
+                            if ($pwHeld) {
+                                Package::syncRelease($tur);
+                            }
                         }
                     } catch (Throwable $e) {
                         if ($e->getCode() === 207) { // the Mikrotik drivers' "saved, but a follow-up step failed" (MikrotikPppoe::PARTIAL)
@@ -1785,9 +1836,9 @@ switch ($action) {
         // the answer too is only for the router's details as they are now: a router disabled (or left without an address)
         // meanwhile gets the disabled answer, one whose address or login changed meanwhile is asked to try again, not handed a
         // reading of the old details
-        if ($now === false) {
-            $now = ORM::for_table('tbl_routers')->find_one($id);
-        }
+        // read again after the store: an edit (a new login) that committed after the read under the lock above must still stop
+        // the answer, not only the store
+        $now = ORM::for_table('tbl_routers')->find_one($id);
         if (!$now || (int) $now['enabled'] !== 1 || trim((string) $now['ip_address']) === '') {
             echo json_encode(['ok' => false, 'skip' => true, 'error' => Lang::T('Disabled')]);
             exit;
@@ -1819,14 +1870,19 @@ switch ($action) {
         $site = mb_substr(_post('site'), 0, 32);
 
         $msg = '';
+        // the host is read only from an address whose port is valid (split() cannot read the rest), and an address that is not
+        // valid is not compared with the others: the duplicate checks below run only for one that is ($addrOk)
+        $addrOk = true;
         if (!$validPort(_post('api_port')) || !$validAddressPort($ip_address)) {
             $msg .= Lang::T('The API port must be a number from 1 to 65535') . '<br>';
-        }
-        if ($hostMissing($ip_address)) {
+            $addrOk = false;
+        } elseif ($hostMissing($ip_address)) {
             $msg .= Lang::T('Enter the router\'s IP address or host name') . '<br>';
+            $addrOk = false;
         }
         if ($addressTooLong($ip_address)) {
             $msg .= Lang::T('The address is too long (128 characters at most)') . '<br>';
+            $addrOk = false;
         }
         if (Validator::Length($name, 30, 1) == false) {
             $msg .= 'Name should be between 1 to 30 characters' . '<br>';
@@ -1839,7 +1895,7 @@ switch ($action) {
                 $msg .= Lang::T('All field is required') . '<br>';
             }
 
-            if ($endpointTaken($ip_address)) {
+            if ($addrOk && $endpointTaken($ip_address)) {
                 $msg .= Lang::T('IP Router Already Exist') . '<br>';
             }
         }
@@ -1890,14 +1946,19 @@ switch ($action) {
         $enabled = $_POST['enabled'];
         $site = mb_substr(_post('site'), 0, 32);
         $msg = '';
+        // the host is read only from an address whose port is valid (split() cannot read the rest), and an address that is not
+        // valid is not compared with the others: the duplicate checks below run only for one that is ($addrOk)
+        $addrOk = true;
         if (!$validPort(_post('api_port')) || !$validAddressPort($ip_address)) {
             $msg .= Lang::T('The API port must be a number from 1 to 65535') . '<br>';
-        }
-        if ($hostMissing($ip_address)) {
+            $addrOk = false;
+        } elseif ($hostMissing($ip_address)) {
             $msg .= Lang::T('Enter the router\'s IP address or host name') . '<br>';
+            $addrOk = false;
         }
         if ($addressTooLong($ip_address)) {
             $msg .= Lang::T('The address is too long (128 characters at most)') . '<br>';
+            $addrOk = false;
         }
         if (Validator::Length($name, 30, 4) == false) {
             $msg .= 'Name should be between 5 to 30 characters' . '<br>';
@@ -1920,6 +1981,15 @@ switch ($action) {
             r2(getUrl('routers/list'), 'e', Lang::T('Data Not Found'));
         }
 
+        // the saved address as an endpoint, or null when it cannot be read (an old malformed one): then any valid replacement is a
+        // change of address (checked for duplicates, and the old address's readings dropped)
+        $savedKey = function ($a) use ($endpointKey) {
+            try {
+                return $endpointKey($a);
+            } catch (Throwable $e) {
+                return null;
+            }
+        };
         $oldname = (string) $d['name'];
         // compared as text, strictly: "1000" and "01000" (equal as numbers to PHP's ==) are two names, and so a rename
         $renamed = $oldname !== (string) $name;
@@ -1933,7 +2003,7 @@ switch ($action) {
         if($enabled || _post("testIt")){
             // a new address must be free; enabling (even with the address unchanged) needs no other enabled router on it. "New"
             // as an endpoint: the same host and port written another way (":8728" added or dropped, letter case) is not new
-            if (($endpointKey($d['ip_address']) !== $endpointKey($ip_address) && $endpointTaken($ip_address, $id)) || ($enabled && $endpointTaken($ip_address, $id, true))) {
+            if ($addrOk && (($savedKey($d['ip_address']) !== $endpointKey($ip_address) && $endpointTaken($ip_address, $id)) || ($enabled && $endpointTaken($ip_address, $id, true)))) {
                 $msg .= 'IP Already Exists<br>';
             }
         }
@@ -1949,7 +2019,7 @@ switch ($action) {
             }
             // another router answers at a new address: what the last check said (Online, last seen) was about the old one, and
             // the history's readings and alert states are too (RouterMonitor starts again from the change)
-            $moved = $endpointKey($d['ip_address']) !== $endpointKey($ip_address);
+            $moved = $savedKey($d['ip_address']) !== $endpointKey($ip_address);
             $enabledChanged = (int) $d['enabled'] !== (int) $enabled;
             // enabling a router whose address did not change: with Router Check off nothing else writes its status, so it is read now
             $refreshStatus = !$moved && $enabledChanged && $enabled && empty($config['router_check']);

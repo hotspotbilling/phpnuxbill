@@ -106,8 +106,9 @@ class RadiusRestLog
         $logs = rtrim((string) $root_path, '/\\') . DIRECTORY_SEPARATOR . 'system' . DIRECTORY_SEPARATOR . 'logs';
         foreach ([$logs, rtrim((string) $CACHE_PATH, '/\\')] as $dir) {
             foreach (@scandir($dir) ?: [] as $n) {
-                if (preg_match('/^radius_rest\.[0-9a-f]{16}\.log$/', $n)) {
-                    array_push($all, $dir . DIRECTORY_SEPARATOR . $n, $dir . DIRECTORY_SEPARATOR . $n . '.1');
+                // a rotated half (.log.1) is found too when its current file is gone
+                if (preg_match('/^(radius_rest\.[0-9a-f]{16}\.log)(?:\.1)?$/', $n, $m)) {
+                    array_push($all, $dir . DIRECTORY_SEPARATOR . $m[1], $dir . DIRECTORY_SEPARATOR . $m[1] . '.1');
                 }
             }
         }
@@ -140,8 +141,10 @@ class RadiusRestLog
             }
             try {
                 clearstatcache(true, $file);
-                if ((int) @filesize($file) > self::MAX_BYTES) {
-                    @rename($file, $file . '.1');
+                if ((int) @filesize($file) > self::MAX_BYTES && !@rename($file, $file . '.1')) {
+                    // not rotated: nothing more is appended past the limit (tried again with the next line); said in the PHP error log
+                    @error_log('[RADIUS] REST log ' . basename($file) . ' is over ' . self::MAX_BYTES . ' bytes and could not be rotated: line not written: ' . mb_substr($message, 0, 300));
+                    return;
                 }
                 $fh = @fopen($file, 'ab');
                 if (!$fh) {
@@ -167,21 +170,46 @@ class RadiusRestLog
     /**
      * The newest entries first, at most $limit after skipping the first $offset, the ones that contain $q (any field, no matter the
      * case) and, when given, of $level. $total is set to how many entries match in all (for the pager): every line is looked at,
-     * but only the page asked for is kept.
+     * but only the page asked for is kept. $busy is set to true (and nothing is read) when the writers' lock could not be got in
+     * time: a rotation could be under way, so the page is to be asked again in a moment.
      * @return array<int,array<string,string>>
      */
-    public static function read(int $limit = 300, string $q = '', string $level = '', int $offset = 0, &$total = null): array
+    public static function read(int $limit = 300, string $q = '', string $level = '', int $offset = 0, &$total = null, &$busy = null): array
     {
-        $rows = [];
         $total = 0;
+        $busy = false;
         $offset = max(0, $offset);
-        foreach (self::files() as $file) {
-            if (!is_file($file)) {
-                continue;
+        $keep = $offset + max(0, $limit); // only the newest this many matches are ever held: memory stays bounded
+        // Every matching entry of every file is ordered by time (newest first; within one second, the earlier file of files() and
+        // then the later line first), so the page holds the newest entries whichever file (logs folder, cache fallback, rotated)
+        // has them. The files are opened, and their sizes noted, under the writers' lock (a short wait at most): a rotation only
+        // renames, so an open file keeps its lines and nothing moves between two of them while they are read. They are read after
+        // the lock is let go, line by line, up to the size they had then. Not got in time, nothing is read (busy: asked again).
+        $handles = [];
+        $lock = self::lockHandle(1000);
+        if (!$lock) {
+            $busy = true;
+            return [];
+        }
+        try {
+            foreach (self::files() as $file) {
+                if (is_file($file) && ($h = @fopen($file, 'rb'))) {
+                    $handles[] = [$h, (int) (fstat($h)['size'] ?? 0)];
+                }
             }
-            $lines = @file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
-            for ($i = count($lines) - 1; $i >= 0; $i--) {
-                $r = json_decode($lines[$i], true);
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+        $cmp = function ($a, $b) {
+            return strcmp((string) $b[0]['at'], (string) $a[0]['at']) ?: ($a[1] <=> $b[1]) ?: ($b[2] <=> $a[2]);
+        };
+        $best = [];
+        foreach ($handles as $fi => [$h, $size]) {
+            $ln = 0;
+            while (ftell($h) < $size && ($line = fgets($h)) !== false) {
+                $ln++;
+                $r = json_decode(rtrim($line, "\r\n"), true);
                 if (!is_array($r) || !isset($r['at'], $r['message'])) {
                     continue;
                 }
@@ -191,12 +219,22 @@ class RadiusRestLog
                 if ($q !== '' && mb_stripos(implode(' ', array_map('strval', $r)), $q, 0, 'UTF-8') === false) {
                     continue;
                 }
-                if ($total >= $offset && count($rows) < $limit) {
-                    $rows[] = $r;
-                }
                 $total++;
+                if ($keep === 0) {
+                    continue;
+                }
+                $best[] = [$r, $fi, $ln];
+                if (count($best) >= 2 * $keep + 64) {
+                    usort($best, $cmp);
+                    $best = array_slice($best, 0, $keep);
+                }
             }
+            fclose($h);
         }
+        usort($best, $cmp);
+        $rows = array_map(function ($e) {
+            return $e[0];
+        }, array_slice($best, $offset, max(0, $limit)));
         return $rows;
     }
 

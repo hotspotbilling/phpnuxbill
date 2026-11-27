@@ -19,6 +19,7 @@
     var EVERY = 1000;        // ms between readings while a panel is open (the next is asked once the last has answered)
     var EVERY_DOWN = 30000;  // ms between tries while the router does not answer
     var MAX_LIVE = 600000;   // ms a panel keeps reading before it pauses itself
+    var GAP = 10;            // seconds between two readings beyond which they are not joined (they normally come every second)
     var data = {};           // id => last answer
     var live = {};           // id => { cpu: [[at, v]], mem: [[at, v]], prev: {name: {rx, tx, at}}, ifs: {name: {type, total}}, rate: {name: [[at, down, up]]}, iface, boot, up, timer, paused, started }
     var queue = [];
@@ -118,6 +119,12 @@
         }
         if (!L || !d.at) return;
         if (d.at <= (L.lastAt || 0)) return; // the same (cached) reading again, whether or not it had a CPU figure
+        if (L.lastAt && d.at - L.lastAt > GAP) {
+            // a long time since the last reading (a throttled timer, a slow answer): both readings are kept, but the lines are not
+            // joined across the gap and these counters are a new traffic baseline, so no speed is averaged over it
+            L.prev = Object.create(null);
+            L.gap = true;
+        }
         L.lastAt = d.at;
         // the router's address was changed since the last reading: its readings are another router's, so its graphs start
         // again (CPU, memory, traffic, the reading picked on them and the interface chosen) and no speed across the change

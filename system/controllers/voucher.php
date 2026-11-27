@@ -61,7 +61,12 @@ switch ($action) {
         $v1 = ORM::for_table('tbl_voucher')->whereRaw("BINARY code = '$code'")->where('status', 0)->find_one();
         run_hook('customer_activate_voucher'); #HOOK
         if ($v1) {
-            if (Package::redeemVoucher($v1, $user['id'], $user['username'], $code)) {
+            $redeemed = Package::redeemVoucher($v1, $user['id'], $user['username'], $code);
+            if ($redeemed === Package::REDEEM_PARTIAL) {
+                // the recharge began and then failed: the voucher is used and cannot be activated again, so this is not a failure
+                // to retry; an admin finishes it (logged)
+                r2(getUrl('voucher/list-activated'), 'w', Lang::T('The voucher was used, but part of the activation did not finish. Please contact support.'));
+            } elseif ($redeemed) {
                 // redeemVoucher() has already marked the voucher used (status, date, owner): writing the stale row again could
                 // undo a rename made since
                 r2(getUrl('voucher/list-activated'), 's', Lang::T('Activation Vouchers Successfully'));

@@ -16,10 +16,8 @@ if (php_sapi_name() !== 'cli') {
 
 include __DIR__ . "/../../init.php";
 
-// Check if freeradius module is enabled
-if (($config['radius_enable'] ?? '') !== '1') {
-    die("FreeRadius module is not enabled.");
-}
+// Not tied to radius_enable (the FreeRadius MySQL module): RADIUS REST (radius.php, rad_acct) works without it, and the main cron
+// closes stale sessions whatever it is set to. A table that does not exist is skipped by closeStale(), not reported as a failure.
 
 // the same closing the main cron does on every run (RadiusSessions): this script is for a site that wants it more often
 $minutes = RadiusSessions::staleMinutes($config);

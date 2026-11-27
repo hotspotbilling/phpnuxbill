@@ -184,7 +184,9 @@ function u_fail($step, $message)
 {
     u_unlock();
     u_page('Update stopped at step ' . (int) $step, '<div class="alert alert-danger">' . u_h($message) . '</div>
-        ' . ((int) $step <= 3 ? '<p>Nothing was left half-changed.</p>' : '<p>The new files are already installed; run the update again to retry this step.</p>') . '<p><a href="update.php" class="btn">Back</a></p>', null, '', ['bad' => (int) $step, 'done' => max(0, (int) $step - 1)]);
+        ' . ((int) $step <= 3 ? '<p>Nothing was left half-changed.</p><p><a href="update.php" class="btn">Back</a></p>' : '<p>The new files are already installed; this step can be run again.</p>'
+            . '<form method="post" action="update.php"><input type="hidden" name="token" value="' . u_h(u_token()) . '"><input type="hidden" name="step" value="' . (int) $step . '">'
+            . '<button type="submit" class="btn btn-primary">Try this step again</button> <a href="./?_route=dashboard" class="btn">Leave it for now</a></form>'), null, '', ['bad' => (int) $step, 'done' => max(0, (int) $step - 1)]);
 }
 
 // ------------------------------------------------------------------------------------------------ files

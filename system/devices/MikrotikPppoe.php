@@ -18,6 +18,17 @@ class MikrotikPppoe
     /** The code of an exception for a partial update: the secret was saved, a later step was refused */
     const PARTIAL = 207;
 
+    // the logins add_customer() verified as this customer's (the dial name, and the name the secret was found under): the
+    // sessions remove_customer() ends after it, so a login of another customer's is never disconnected
+    private $sessionNames = [];
+
+    // the router info() was last asked for: the secrets looked up are on it
+    private $routerName = null;
+
+    // change_username(): the .id of the record whose rename was sent (null until the write is sent), so a caller whose call failed
+    // can tell a lookup that failed (nothing renamed) from a write whose answer was lost, and undo only that very record
+    public $renameWrite = null;
+
     // show Description
     function description()
     {
@@ -38,8 +49,12 @@ class MikrotikPppoe
         global $isChangePlan;
         $mikrotik = $this->info($plan['routers']);
         $client = $this->getClient($mikrotik['ip_address'], $mikrotik['username'], $mikrotik['password']);
-        $cid = self::getIdByCustomer($customer, $client, true); // a refused lookup is thrown, never taken for a missing secret
+        $cid = self::getIdByCustomer($customer, $client, true, $foundName); // a refused lookup is thrown, never taken for a missing secret
         $isExp = ORM::for_table('tbl_plans')->select("id")->where('plan_expired', $plan['id'])->find_one();
+        // the logins whose sessions are this customer's: the dial name the secret is saved under, and the name it was found under
+        // (verified by getIdByCustomer) when that differs; RouterOS lists an active session by its login, so no other name is ended
+        $dialName = !empty($customer['pppoe_username']) ? (string) $customer['pppoe_username'] : (string) $customer['username'];
+        $this->sessionNames = array_values(array_unique(array_filter([$dialName, (string) $foundName])));
         if (empty($cid)) {
             //customer not exists, add it
             $this->addPpoeUser($client, $plan, $customer, $isExp);
@@ -63,7 +78,7 @@ class MikrotikPppoe
                 $unsetIP = true;
 			}
             $setRequest->setArgument('profile', $plan['name_plan']);
-            $setRequest->setArgument('comment', $customer['fullname'] . ' | ' . $customer['email'] . ' | ' . implode(', ', User::getBillNames($customer['id'])));
+            $setRequest->setArgument('comment', $this->secretComment($customer));
             $setRes = $this->checked($client->sendSync($setRequest));
             $setErr = RouterApi::error($setRes);
             $setTaken = $setErr === null;
@@ -103,7 +118,10 @@ class MikrotikPppoe
             }
 
 
-            //disconnect then: the secret is saved already, so a session that cannot be ended is not a failed update
+            //disconnect then: the secret is saved already, so a session that cannot be ended is not a failed update, but a partial
+            // one: the old session keeps the old plan until it ends, and the callers do not retry it, so it is reported (code 207)
+            // and the change is not taken as complete
+            $discErr = null;
             if(isset($isChangePlan) && $isChangePlan){
                 if ($connLost) {
                     try {
@@ -113,21 +131,17 @@ class MikrotikPppoe
                         $client = null;
                     }
                 }
-                $discErr = $client ? $this->dropSessions($client, $customer, $mikrotik) : null;
-                if ($discErr !== null) {
-                    if ($unsetErr === null) {
-                        try {
-                            _log('PPPoE ' . $customer['username'] . ': ' . Lang::T('the active session could not be disconnected') . ': ' . $discErr->getMessage(), 'Router');
-                        } catch (Throwable $ignored) { // diagnostic only: the secret is saved, and a log failure must not turn that into a failed update
-                        }
-                    } else {
-                        $unsetErr .= '; ' . Lang::T('the active session could not be disconnected') . ': ' . $discErr->getMessage();
-                    }
-                }
+                $discErr = $client ? $this->dropSessions($client, $this->sessionNames, $mikrotik) : null;
             }
             if ($unsetErr !== null) {
                 // the router took the secret change and refused (or did not answer) only the clear: the address is still to be cleared
+                if ($discErr !== null) {
+                    $unsetErr .= '; ' . Lang::T('the active session could not be disconnected') . ': ' . $discErr->getMessage();
+                }
                 throw new Exception(Lang::T('Saved, but the fixed IP address could not be cleared') . ': ' . $unsetErr, self::PARTIAL, $unsetCause);
+            }
+            if ($discErr !== null) {
+                throw new Exception(Lang::T('Saved, but the active session could not be disconnected') . ': ' . $discErr->getMessage(), self::PARTIAL, $discErr);
             }
         }
     }
@@ -161,7 +175,14 @@ class MikrotikPppoe
         if (!empty($plan['plan_expired'])) {
             $p = ORM::for_table("tbl_plans")->find_one($plan['plan_expired']);
             if($p){
+                // the customer's account is on the paid plan's router: the expired profile is applied there (as MikrotikVpn does), so the
+                // account changed and the sessions ended below are on one router, never a second account made on another
+                if ((string) $p['routers'] !== (string) $plan['routers']) {
+                    $p = clone $p;
+                    $p->routers = (string) $plan['routers'];
+                }
                 $pending = null;
+                $this->sessionNames = [];
                 try {
                     $this->add_customer($customer, $p);
                 } catch (Exception $e) {
@@ -176,7 +197,8 @@ class MikrotikPppoe
                     } catch (Throwable $ignored) { // diagnostic only: the session drop and the pending result below must still happen
                     }
                 }
-                $e = $this->dropSessions($client, $customer, $mikrotik);
+                // the logins add_customer() verified (the dial name the secret now has, and the one it was found under)
+                $e = $this->dropSessions($client, $this->sessionNames, $mikrotik);
                 if ($e !== null) {
                     if ($pending === null) {
                         throw $e;
@@ -187,11 +209,24 @@ class MikrotikPppoe
             }
         }
         // each name's secret and each name's session is tried whatever another one did; the first failure is thrown after all
-        // were attempted, so the caller keeps the recharge and a retry finishes what was refused
+        // were attempted, so the caller keeps the recharge and a retry finishes what was refused. Only a secret that is this
+        // customer's is removed (removePpoeUser checks it), and only the sessions of such a name, or of a name whose secret is gone
+        // already (a retry): a name another customer's secret holds is left alone, session and all
         $first = null;
+        $sessionNames = [];
         foreach (array_unique(array_filter([(string) $customer['username'], (string) ($customer['pppoe_username'] ?? '')])) as $name) {
             try {
-                $this->removePpoeUser($client, $name);
+                $removed = $this->removePpoeUser($client, $name, $customer);
+                if ($removed === false) {
+                    try {
+                        _log('PPPoE ' . $customer['username'] . ': ' . Lang::T('A PPPoE secret named') . ' "' . $name . '" ' . Lang::T('is not this customer\'s and was left on the router'), 'Router');
+                    } catch (Throwable $ignored) { // diagnostic only
+                    }
+                } elseif ($removed === true || !$this->otherClaimant($name, $customer)) {
+                    // removed now, or no secret left (a retry) under a login no other customer has: this customer's session. A
+                    // name another customer claims, with no secret to tell whose it is, is left connected
+                    $sessionNames[] = $name;
+                }
             } catch (Exception $e) {
                 $first = $first ?? $e;
                 if (in_array($e->getCode(), [408, 503], true)) {
@@ -204,7 +239,7 @@ class MikrotikPppoe
                 }
             }
         }
-        $dropErr = $client === null ? null : $this->dropSessions($client, $customer, $mikrotik);
+        $dropErr = $client === null ? null : $this->dropSessions($client, $sessionNames, $mikrotik);
         $first = $first ?? $dropErr;
         if ($first !== null) {
             throw $first;
@@ -212,13 +247,18 @@ class MikrotikPppoe
     }
 
     // customer change username
-    public function change_username($plan, $from, $to)
+    public function change_username($plan, $from, $to, $onlyId = null)
     {
+        $this->renameWrite = null;
         $mikrotik = $this->info($plan['routers']);
         $client = $this->getClient($mikrotik['ip_address'], $mikrotik['username'], $mikrotik['password']);
         //check if customer exists
         $cid = $this->secretId($client, $from, true); // a refused lookup is thrown: nothing is renamed or assumed missing
+        if ($onlyId !== null && (string) $cid !== (string) $onlyId) {
+            return; // (an undo) the secret under that name is not the one renamed: nothing to put back
+        }
         if (!empty($cid)) {
+            $this->renameWrite = (string) $cid;
             $setRequest = new RouterOS\Request('/ppp/secret/set');
             $setRequest->setArgument('numbers', $cid);
             $setRequest->setArgument('name', $to);
@@ -260,13 +300,13 @@ class MikrotikPppoe
     }
 
     /**
-     * Ends the sessions of the customer's distinct names, each one tried whatever the other did; the first failure comes back
-     * (null when none), after every attempt
+     * Ends the sessions of the given logins (names verified as the customer's by the caller), each one tried whatever the other
+     * did; the first failure comes back (null when none), after every attempt
      */
-    private function dropSessions($client, $customer, $mikrotik = null)
+    private function dropSessions($client, array $names, $mikrotik = null)
     {
         $first = null;
-        foreach (array_unique(array_filter([(string) $customer['username'], (string) ($customer['pppoe_username'] ?? '')])) as $name) {
+        foreach (array_unique(array_filter(array_map('strval', $names))) as $name) {
             if ($client === null) {
                 break; // no connection to use any more: the first error says it
             }
@@ -340,24 +380,103 @@ class MikrotikPppoe
      * (a !trap), so a refusal is never taken for "no such secret" and no secret is made on it; empty means the router answered
      * and has none.
      */
-    function getIdByCustomer($customer, $client, $checked = null){
+    function getIdByCustomer($customer, $client, $checked = null, &$found = null){
         $checked = $checked ?? $this->strict;
         // the dial login first when there is an explicit one (it is the name the secret is made under), so a portal-named secret
-        // of someone else is not mistaken for it; the portal username when there is none, and as the legacy fallback
+        // of someone else is not mistaken for it; the portal username when there is none, and as the legacy fallback.
+        // $found is set to the name the secret was found under (null when none), a login verified as this customer's
+        $found = null;
         $id = '';
         if (!empty($customer['pppoe_username'])) {
-            $id = $this->secretId($client, $customer['pppoe_username'], $checked);
+            $id = $this->explicitSecretId($client, $customer['pppoe_username'], $customer, $checked);
+            $found = empty($id) ? null : (string) $customer['pppoe_username'];
         }
         if (empty($id)) {
             if (!empty($customer['pppoe_username'])) {
                 // a dial login is set: a secret under the portal name is this customer's only when its comment (written by
-                // addPpoeUser: full name | email | ...) says so; someone else's secret of that name is never taken for it
+                // addPpoeUser: full name | email | ... | #cid:id) says so; someone else's secret of that name is never taken for it
                 $id = $this->ownSecretId($client, $customer['username'], $customer, $checked);
             } else {
-                $id = $this->secretId($client, $customer['username'], $checked);
+                $id = $this->portalSecretId($client, $customer['username'], $customer, $checked);
             }
+            $found = empty($id) ? null : (string) $customer['username'];
         }
         return $id;
+    }
+
+    /** The comment a secret is written with: "full name | email | bills", then " | #cid:<customer id>", the proof of whose it is */
+    private function secretComment($customer)
+    {
+        return $customer['fullname'] . ' | ' . $customer['email'] . ' | ' . implode(', ', User::getBillNames($customer['id']))
+            . ' | #cid:' . (int) $customer['id'];
+    }
+
+    /** The customer id a comment's "#cid:<id>" token names (its last field), null for an older comment without one */
+    private static function commentCid($comment)
+    {
+        return preg_match('/(?:^| \| )#?cid:(\d+)$/' /* MikrotikVpn writes "cid:" */, (string) $comment, $m) ? (int) $m[1] : null;
+    }
+
+    /**
+     * Whether a secret's comment names this customer. With a "#cid:" token, only that id counts. An older comment ("full name |
+     * email | bills") counts when its first two fields are exactly this customer's full name and email (never a prefix: "Ann" is not
+     * "Anne"), those are not both empty, and no other customer has the same two (then it cannot be told whose it is)
+     */
+    private function commentIsMine($comment, $customer)
+    {
+        $id = (int) ($customer['id'] ?? 0);
+        $cid = self::commentCid($comment);
+        if ($cid !== null) {
+            return $id > 0 && $cid === $id;
+        }
+        $parts = explode(' | ', (string) $comment);
+        if (count($parts) < 2 || $parts[0] !== (string) $customer['fullname'] || $parts[1] !== (string) $customer['email']) {
+            return false;
+        }
+        if (trim($parts[0]) === '' && trim($parts[1]) === '') {
+            return false;
+        }
+        $twin = ORM::for_table('tbl_customers')->select('id')->where_not_equal('id', $id)
+            ->where('fullname', (string) $customer['fullname'])->where('email', (string) $customer['email'])->find_one();
+        return !$twin;
+    }
+
+    /** Whether a comment's "#cid:" token names another customer who still exists (then the secret is theirs) */
+    private static function commentNamesOther($comment, $customer)
+    {
+        $cid = self::commentCid($comment);
+        return $cid !== null && $cid !== (int) ($customer['id'] ?? 0) && ORM::for_table('tbl_customers')->select('id')->find_one($cid);
+    }
+
+    /**
+     * The .id of the secret under the customer's dial login. Not taken when its comment names someone else and another customer
+     * has that name as their own login (dial or portal), or its "#cid:" token names another customer: that secret is theirs. A
+     * secret whose comment names this customer, or that no other customer can claim, is this one's. $exists says whether a
+     * secret of that name is there at all (so an empty result tells "gone" from "someone else's")
+     */
+    private function explicitSecretId($client, $name, $customer, $checked, &$exists = null)
+    {
+        $exists = false;
+        $printRequest = new RouterOS\Request('/ppp/secret/print');
+        $printRequest->setQuery(RouterOS\Query::where('name', $name));
+        $res = $client->sendSync($printRequest);
+        if ($checked && ($err = RouterApi::error($res)) !== null) {
+            throw new Exception($err);
+        }
+        $res->rewind();
+        $id = $res->getProperty('.id');
+        if (empty($id)) {
+            return '';
+        }
+        $exists = true;
+        $comment = (string) RouterApi::text($res->getProperty('comment'));
+        if ($this->commentIsMine($comment, $customer)) {
+            return $id;
+        }
+        if (self::commentNamesOther($comment, $customer)) {
+            return '';
+        }
+        return $this->otherClaimant($name, $customer) ? '' : $id;
     }
 
     /** The .id of the secret with this name when its comment names this customer (empty otherwise) */
@@ -375,19 +494,49 @@ class MikrotikPppoe
             return '';
         }
         $comment = (string) RouterApi::text($res->getProperty('comment'));
-        $mine = $customer['fullname'] . ' | ' . $customer['email'];
-        if (strncmp($comment, $mine, strlen($mine)) === 0) {
+        if ($this->commentIsMine($comment, $customer)) {
             return $id;
+        }
+        if (self::commentNamesOther($comment, $customer)) {
+            return ''; // its "#cid:" token names another customer: theirs, left alone
         }
         // a secret of that name whose owner cannot be established: another customer's own (their dial login or portal name) is left
         // alone, as before. Otherwise it may be this customer's secret from before comments named the owner (or the name or email
         // changed since), and a second secret would be made beside it: reported as a conflict, nothing is changed
-        $other = ORM::for_table('tbl_customers')->select('id')->where_not_equal('id', (int) ($customer['id'] ?? 0))
-            ->where_raw('(pppoe_username = ? OR username = ?)', [$name, $name])->find_one();
-        if ($other) {
+        if ($this->otherClaimant($name, $customer)) {
             return '';
         }
         throw new Exception(Lang::T('A PPPoE secret named') . ' "' . $name . '" ' . Lang::T('exists on the router but is not recognised as this customer\'s. Nothing was changed: fix its comment or rename it there, then use Sync.'), 409);
+    }
+
+    /**
+     * The .id of the secret under a customer's portal name (no separate dial login): empty when there is none, or when its
+     * comment's "#cid:" token names another customer who still exists (theirs: never updated as this customer's). A secret with no
+     * owner in its comment is taken, as before
+     */
+    private function portalSecretId($client, $name, $customer, $checked)
+    {
+        $printRequest = new RouterOS\Request('/ppp/secret/print');
+        $printRequest->setQuery(RouterOS\Query::where('name', $name));
+        $res = $client->sendSync($printRequest);
+        if ($checked && ($err = RouterApi::error($res)) !== null) {
+            throw new Exception($err);
+        }
+        $res->rewind();
+        $id = $res->getProperty('.id');
+        if (empty($id)) {
+            return '';
+        }
+        $comment = (string) RouterApi::text($res->getProperty('comment'));
+        if (self::commentNamesOther($comment, $customer)) {
+            return '';
+        }
+        // an older comment (no "#cid:") that does not name this customer, on a name another customer has as their login: theirs, left
+        // alone (as explicitSecretId()); a secret no other customer can claim is this one's, as before
+        if (!$this->commentIsMine($comment, $customer) && $this->otherClaimant($name, $customer)) {
+            return '';
+        }
+        return $id;
     }
 
     /** The .id of the secret with this name (empty when none); with $checked, the router's refusal is thrown */
@@ -412,7 +561,13 @@ class MikrotikPppoe
             '/ppp profile print .proplist=.id',
             RouterOS\Query::where('name', $old_name['name_plan'])
         );
-        $profileID = $client->sendSync($printRequest)->getProperty('.id');
+        $resOld = $client->sendSync($printRequest);
+        // a refused lookup is thrown: it is never taken for a missing profile (which would add or adopt one under the new name)
+        if (($err = RouterApi::error($resOld)) !== null) {
+            throw new Exception(Lang::T('The router refused the command') . ': ' . $err);
+        }
+        $resOld->rewind();
+        $profileID = $resOld->getProperty('.id');
         if (empty($profileID) && $old_name['name_plan'] !== $new_plan['name_plan']) {
             // a retry after the profile was renamed already (or created under the new name): the existing one is updated
             $printNew = new RouterOS\Request('/ppp profile print .proplist=.id', RouterOS\Query::where('name', $new_plan['name_plan']));
@@ -565,7 +720,22 @@ class MikrotikPppoe
 
     function info($name)
     {
+        $this->routerName = (string) $name; // the router the secrets looked up next are on (see otherClaimant())
         return ORM::for_table('tbl_routers')->where('name', $name)->find_one();
+    }
+
+    /**
+     * Whether another customer has $name as their own login (dial or portal). PPPoE logins are not unique across routers, so only a
+     * customer with a recharge on the router being worked on (info()) can claim a secret there; with no router known, any customer.
+     */
+    private function otherClaimant($name, $customer)
+    {
+        $q = ORM::for_table('tbl_customers')->select('tbl_customers.id')->where_not_equal('tbl_customers.id', (int) ($customer['id'] ?? 0))
+            ->where_raw('(tbl_customers.pppoe_username = ? OR tbl_customers.username = ?)', [$name, $name]);
+        if ($this->routerName !== null && $this->routerName !== '') {
+            $q->where_raw('EXISTS (SELECT 1 FROM tbl_user_recharges r WHERE r.customer_id = tbl_customers.id AND r.routers = ?)', [$this->routerName]);
+        }
+        return (bool) $q->find_one();
     }
 
     function getClient($ip, $user, $pass)
@@ -578,11 +748,28 @@ class MikrotikPppoe
         return RouterApi::deviceClient($host, $user, $pass, $port); // every read time-limited
     }
 
-    function removePpoeUser($client, $username)
+    /**
+     * Removes the secret with this name. With $customer, only when it is that customer's (explicitSecretId(): its comment names
+     * them, or no other customer can claim the name): true when removed, null when there is none (already gone, safe to retry),
+     * false when the secret there belongs to someone else and was left alone
+     */
+    function removePpoeUser($client, $username, $customer = null)
     {
         global $_app_stage;
         if ($_app_stage == 'Demo') {
             return null;
+        }
+        if ($customer !== null) {
+            $id = $this->explicitSecretId($client, $username, $customer, true, $exists); // a refused lookup is thrown
+            if (empty($id)) {
+                return $exists ? false : null;
+            }
+            $removeRequest = new RouterOS\Request('/ppp/secret/remove');
+            $removeRequest->setArgument('numbers', $id);
+            if (($err = RouterApi::error($client->sendSync($removeRequest))) !== null) {
+                throw new Exception($err);
+            }
+            return true;
         }
         $printRequest = new RouterOS\Request('/ppp/secret/print');
         //$printRequest->setArgument('.proplist', '.id');
@@ -608,7 +795,7 @@ class MikrotikPppoe
         $setRequest = new RouterOS\Request('/ppp/secret/add');
         $setRequest->setArgument('service', 'pppoe');
         $setRequest->setArgument('profile', $plan['name_plan']);
-        $setRequest->setArgument('comment', $customer['fullname'] . ' | ' . $customer['email'] . ' | ' . implode(', ', User::getBillNames($customer['id'])));
+        $setRequest->setArgument('comment', $this->secretComment($customer));
         if (!empty($customer['pppoe_password'])) {
             $setRequest->setArgument('password', $customer['pppoe_password']);
         } else {

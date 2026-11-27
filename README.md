@@ -38,7 +38,7 @@ Most current web servers with PHP and MySQL can run PHPNuxBill, a Raspberry Pi i
 
 - **PHP 8.2 or newer** with PDO MySQL, MySQLi, GD, cURL, ZIP, mbstring and JSON
 - **MySQL or MariaDB**
-- **Writable folders:** `system/cache`, `system/logs`, `system/uploads`, `ui/compiled`, `ui/cache` and `pages`
+- **Writable folders:** `system/cache`, `system/logs`, `system/uploads`, `ui/compiled`, `ui/cache` and `pages`. The RADIUS REST log goes to `system/logs` when it is writable; otherwise it falls back to `system/cache`, where a cache clean-up may remove it.
 - **With RADIUS REST, run the cron as the PHP web user** (for example `www-data`), or put both in one group that can write to `system/cache` and `system/logs` and to the files created there (a setgid folder and a group-writable umask). The web server and the cron share the queued accounting files and their locks there, so a file one of them creates must stay writable for the other. Never make these files writable by everyone.
 - **Deny web access to `system/logs` and `system/cache` before enabling RADIUS.** They hold RADIUS logs and queued accounting packets. The bundled `.htaccess` files do this on Apache; on nginx, IIS or any server that ignores `.htaccess`, add the equivalent deny rule to your server configuration.
 - *Recommended:* the OpenSSL and Sodium extensions, used to verify signed extensions

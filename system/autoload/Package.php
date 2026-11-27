@@ -24,6 +24,16 @@ class Package
     /** How many rechargeUser() calls are running inside each other (a hook of the finished recharge can start another) */
     private static $depth = 0;
 
+    /** How many rechargeUser() calls have started in this request: tells a recharge whether a hook ran another one meanwhile */
+    private static $runs = 0;
+
+    /**
+     * redeemVoucher(): the recharge began to write and then failed (an exception, or a refusal after it wrote). The voucher stays used
+     * and cannot be redeemed again, so this is not a failed activation: truthy, so a caller that only tests success treats it as
+     * done; a caller that can tell the customer compares with it and says part of the activation needs an admin.
+     */
+    const REDEEM_PARTIAL = 2;
+
     /** True once the last recharge started to change things: a voucher it was for must then stay used, whatever happened after */
     public static function rechargeWrote()
     {
@@ -37,9 +47,12 @@ class Package
      * @param string $gateway payment gateway name
      * @param string $channel channel payment gateway
      * @param array $pgids payment gateway ids
+     * @param int|null $router_id the id the router had under $router_name when the caller read it (optional): the active recharge
+     *        is then found, and the renewal saved, on that router through a rename made since, never on another router that
+     *        took the old name. Without it the id is looked up from the name, as before.
      * @return boolean
      */
-    public static function rechargeUser($id_customer, $router_name, $plan_id, $gateway, $channel, $note = '')
+    public static function rechargeUser($id_customer, $router_name, $plan_id, $gateway, $channel, $note = '', $router_id = null)
     {
         // A recharge reads the customer's credential and sends it to the device (add_customer), so it takes the lock a password
         // change holds (passwordLock) before reading the customer and keeps it through the device write: a change that commits
@@ -50,7 +63,17 @@ class Package
         // a recharge started from a hook of another one must not clear what the outer one already wrote: the outer voucher
         // is released at shutdown by that flag, and an inner refusal would otherwise give back a voucher already saved
         $outerWrote = self::$depth > 0 && self::$wrote;
+        // the globals rechargeUserRun() fills ($c customer, $p plan, $b recharge ...) belong to the outer recharge while a nested one
+        // runs (a hook): saved here and put back when the nested one returns, so the outer one never continues with the inner's values
+        $outerState = null;
+        if (self::$depth > 0) {
+            $outerState = [];
+            foreach (['c', 'p', 'b', 't', 'd', 'zero', 'trx', 'isChangePlan'] as $g) {
+                $outerState[$g] = array_key_exists($g, $GLOBALS) ? [$GLOBALS[$g]] : null;
+            }
+        }
         self::$depth++;
+        self::$runs++;
         self::$wrote = false;
         self::$pwState = 'none';
         $voucher = trim((string) $gateway) == 'Voucher' && $id_customer == 0;
@@ -72,9 +95,18 @@ class Package
             }
         }
         try {
-            return self::rechargeUserRun($id_customer, $router_name, $plan_id, $gateway, $channel, $note);
+            return self::rechargeUserRun($id_customer, $router_name, $plan_id, $gateway, $channel, $note, $router_id);
         } finally {
             self::$depth--;
+            if ($outerState !== null) {
+                foreach ($outerState as $g => $v) {
+                    if ($v === null) {
+                        unset($GLOBALS[$g]);
+                    } else {
+                        $GLOBALS[$g] = $v[0];
+                    }
+                }
+            }
             if ($outerWrote) {
                 self::$wrote = true;
             }
@@ -93,11 +125,22 @@ class Package
      * cannot both use it), and recharged only by the request that got the claim. Returns false when it was claimed by another
      * request or the recharge was refused (the voucher is then unused again). A recharge that ends the request before it wrote
      * anything (a disabled plan or an inactive customer redirects with r2() or _alert()) also gives the voucher back, at the end
-     * of the request. An exception from the recharge keeps it used: part of the recharge may have happened, so an admin checks it.
+     * of the request. A failure once the recharge began to write keeps it used (part of the recharge may have happened, so an
+     * admin checks it, told by the log) and returns REDEEM_PARTIAL, never false: the claim cannot be retried.
+     * $customerId: the customer's id, or 0 (an int) for a voucher redeemed on its own. Anything else (null or '' from a lookup that
+     * found nobody) is refused before the claim, never taken for 0.
      * $username: the customer's username saved on the voucher, null to leave it as it is.
      */
     public static function redeemVoucher($v, $customerId, $username, $code)
     {
+        // a missing customer is refused before anything is claimed or written: null == 0 would otherwise make it a voucher-only
+        // redemption (the code itself as the account) instead of the customer's recharge
+        if (!is_int($customerId) && !(is_string($customerId) && ctype_digit($customerId))) {
+            return false;
+        }
+        if ((int) $customerId > 0 && !ORM::for_table('tbl_customers')->select('id')->find_one((int) $customerId)) {
+            return false;
+        }
         $db = ORM::get_db();
         // One router for the whole redemption: the voucher's. The recharge looks up and saves the customer's plans on the router it is
         // given (the voucher's) while the device is sent to the router the plan is on: a plan moved to another router since the
@@ -159,9 +202,20 @@ class Package
                 throw new RuntimeException(Lang::T('The voucher could not be restored after an error. Please contact support.'), 0, $e);
             }
             $finished = true; // once it began to write it is kept used (part of the recharge may have happened)
-            throw $e;
+            if (!$mark->wrote) {
+                throw $e; // given back: nothing was written, the voucher can be used again
+            }
+            // the claim is spent and cannot be tried again: said as a partial activation (logged for an admin), not as a failure
+            self::redeemPartial($id, $e->getMessage());
+            return self::REDEEM_PARTIAL;
         } finally {
             array_pop(self::$claims);
+        }
+        if (!$ok && $mark->wrote) {
+            // refused after it began to write: the voucher stays used, so not reported as a failed activation either
+            $finished = true;
+            self::redeemPartial($id, 'the recharge did not finish');
+            return self::REDEEM_PARTIAL;
         }
         if (!$ok) {
             if (!$release()) {
@@ -173,7 +227,17 @@ class Package
         return true;
     }
 
-    private static function rechargeUserRun($id_customer, $router_name, $plan_id, $gateway, $channel, $note = '')
+    /** A voucher whose recharge failed after it began to write: logged (and sent to Telegram) for an admin to check */
+    private static function redeemPartial($id, $why)
+    {
+        try {
+            _log("Voucher #{$id} is used, but its recharge did not finish, check it: " . $why, 'Voucher');
+            Message::sendTelegram("Voucher #{$id} is used, but its recharge did not finish. Check the customer's plan.\n" . $why);
+        } catch (Throwable $ignored) {
+        }
+    }
+
+    private static function rechargeUserRun($id_customer, $router_name, $plan_id, $gateway, $channel, $note = '', $caller_router_id = null)
     {
         global $config, $admin, $c, $p, $b, $t, $d, $zero, $trx, $_app_stage, $isChangePlan;
         $date_only = date("Y-m-d");
@@ -210,7 +274,11 @@ class Package
         }
 
         if (!$isVoucher) {
+            // read under the customer lock rechargeUser() took: a customer deleted meanwhile gets nothing provisioned or written
             $c = ORM::for_table('tbl_customers')->where('id', $id_customer)->find_one();
+            if (!$c) {
+                return false;
+            }
             if ($c['status'] != 'Active') {
                 _alert(Lang::T('This account status') . ' : ' . Lang::T($c['status']), 'danger', "");
             }
@@ -296,7 +364,18 @@ class Package
         // the router this recharge is for, by its id: a rename keeps it, so a rename made while this runs can be told from a
         // plan moved to another router (see followRename)
         // (the plan's own router, as read with the plan, is not looked up twice)
-        $router_id = ($plan_routers !== null && (string) $router_name === $plan_routers) ? $plan_router_id : self::routerId($router_name);
+        // the caller's id first (read with its plan before this ran): a rename between that read and this one leaves $router_name
+        // naming no router, or another router that took the name, and a lookup by name would then lose the caller's router
+        if ((int) $caller_router_id > 0) {
+            // the plan, read now, names another router than the one the caller read it with: the plan was moved, not the router
+            // renamed (a rename keeps the id). Refused before anything is written, so nothing is sent to either router
+            if ($plan_router_id !== null && $plan_router_id !== (int) $caller_router_id) {
+                return false;
+            }
+            $router_id = (int) $caller_router_id;
+        } else {
+            $router_id = ($plan_routers !== null && (string) $router_name === $plan_routers) ? $plan_router_id : self::routerId($router_name);
+        }
         $findActive = function ($routers) use ($p, $isVoucher, $c, $id_customer) {
             $query = ORM::for_table('tbl_user_recharges')
                 ->select('tbl_user_recharges.id', 'id')
@@ -353,7 +432,13 @@ class Package
         }
 
         $markWrote(); // the hook below may write
+        $runsBefore = self::$runs;
         run_hook("recharge_user");
+        if (self::$runs !== $runsBefore) {
+            // a recharge the hook ran may have renewed (or made) this customer's recharge of this kind: read again, so its new expiry
+            // is the one extended here, never the one read before it
+            $b = $findActive($renamed !== null ? $renamed : $router_name);
+        }
 
         if ($p['validity_unit'] == 'Months') {
             $date_exp = date("Y-m-d", strtotime('+' . $p['validity'] . ' month'));
@@ -495,6 +580,9 @@ class Package
                     $b->admin_id = '0';
                 }
                 $b->save();
+                // renewed in place (the access was sent again above): an unfinished delete's marker no longer applies, or every Sync
+                // would go on skipping the renewed recharge as "being deleted"
+                ORM::for_table('tbl_appconfig')->where('setting', 'rm_pending_' . (int) $b->id())->delete_many();
                 self::followRename('tbl_user_recharges', $b->id(), $router_name, $plan_id, $router_id);
             }
 
@@ -1147,7 +1235,11 @@ class Package
                 ORM::raw_execute("UPDATE `$table` t JOIN `tbl_routers` r2 ON r2.id = ? SET t.routers = r2.name
                     WHERE t.id IN (" . implode(',', $ids) . ") AND t.routers = ? AND r2.name <> t.routers", [(int) $router_id, $router_name]);
             } catch (Throwable $e2) {
-                _log('Router rename not followed by ' . $table . ' ' . implode(',', $ids) . ': ' . $e2->getMessage(), 'Package');
+                try {
+                    _log('Router rename not followed by ' . $table . ' ' . implode(',', $ids) . ': ' . $e2->getMessage(), 'Package');
+                } catch (Throwable $ignored) {
+                    // diagnostic only: the repair record below is still kept
+                }
                 // kept for the cron (repairRenames), which tries again until the rows are on the router's current name
                 // one row per repair (inserted, never read and written back), so two requests adding one at once cannot lose either
                 try {
@@ -1182,8 +1274,11 @@ class Package
                     continue; // not an entry this can act on
                 }
                 try {
+                    // a payment row also names its router by id: only one made for the queued router is moved
+                    $pg = $e['table'] === 'tbl_payment_gateway';
                     ORM::raw_execute("UPDATE `{$e['table']}` t JOIN `tbl_routers` r2 ON r2.id = ? SET t.routers = r2.name
-                        WHERE t.id IN (" . implode(',', $ids) . ") AND t.routers = ? AND r2.name <> t.routers", [(int) $e['router'], (string) $e['name']]);
+                        WHERE t.id IN (" . implode(',', $ids) . ") AND t.routers = ? AND r2.name <> t.routers" . ($pg ? ' AND t.routers_id = ?' : ''),
+                        array_merge([(int) $e['router'], (string) $e['name']], $pg ? [(int) $e['router']] : []));
                     $done++;
                 } catch (Throwable $x) {
                     $left[] = $e;
@@ -1217,16 +1312,38 @@ class Package
             return;
         }
         foreach ($pend as $pr) {
-            (new $plan['device'])->change_username($plan, $pr[0], $pr[1]);
+            // an undo kept with the record it renamed (a third entry) changes only that record: a new account that took the name
+            // since is left as it is
+            $args = [$plan, $pr[0], $pr[1]];
+            if (isset($pr[2]) && (string) $pr[2] !== '') {
+                $args[] = (string) $pr[2];
+            }
+            (new $plan['device'])->change_username(...$args);
         }
-        $now = json_decode((string) User::getAttribute($key, $customerId), true);
-        $left = [];
-        foreach ((is_array($now) ? $now : []) as $e) {
-            if (!in_array($e, $pend, true)) {
-                $left[] = $e;
+        // Only the entries sent are taken out, by a write that applies only while the list is still what was read: a rename an
+        // edit appends meanwhile makes it miss, and the list is read again, so that rename is never overwritten
+        for ($try = 0; $try < 5; $try++) {
+            $row = ORM::for_table('tbl_customers_fields')->where('field_name', $key)->where('customer_id', $customerId)->find_one();
+            if (!$row) {
+                return;
+            }
+            $raw = (string) $row['field_value'];
+            $now = json_decode($raw, true);
+            // one occurrence per entry sent, the earliest: the same rename appended again meanwhile (A→B, B→A, A→B) is kept, in order
+            $left = is_array($now) ? array_values($now) : [];
+            foreach ($pend as $sent) {
+                $at = array_search($sent, $left, true);
+                if ($at !== false) {
+                    array_splice($left, $at, 1);
+                }
+            }
+            $st = ORM::get_db()->prepare('UPDATE tbl_customers_fields SET field_value = ? WHERE id = ? AND BINARY field_value = BINARY ?');
+            $st->execute([$left ? json_encode($left) : '', (int) $row['id'], $raw]);
+            if ($st->rowCount() === 1 || ($left ? json_encode($left) : '') === $raw) {
+                return;
             }
         }
-        User::setAttribute($key, $left ? json_encode($left) : '', $customerId);
+        throw new Exception(Lang::T('The pending username changes kept for this plan changed while they were sent: run Sync customers again.'));
     }
 
     /** The customer a voucher-only recharge (customer ID 0) is provisioned as: the code is its username and password */
@@ -1326,18 +1443,38 @@ class Package
         // that passes the clock between the two is not scanned as live and then skipped (or the other way round)
         $now = time();
         $eligible = [];
+        // nor one whose delete did not finish taking the access off (rm_pending_, as $mayAdd below): it is not sent a password, so it
+        // cannot make the hotspot plan take the dial password either
+        $rmPending = function ($id) {
+            return (bool) ORM::for_table('tbl_appconfig')->where('setting', 'rm_pending_' . (int) $id)->find_one();
+        };
         foreach ($turs as $tur) {
-            $eligible[$tur['id']] = strtotime($tur['expiration'] . ' ' . $tur['time']) > $now;
+            $eligible[$tur['id']] = strtotime($tur['expiration'] . ' ' . $tur['time']) > $now && !$rmPending($tur['id']);
         }
         $hsCustomer = null;
+        $dialCustomer = null; // the customer with the dial password as its password: what a RADIUS dial (PPPoE / VPN) plan is sent
+        $dialTurs = []; // the RADIUS dial recharges that share the password row with a hotspot one
         $pppoePass = (string) $customer['pppoe_password'];
         if ($pppoePass !== '' && $pppoePass !== (string) $customer['password']) {
+            // a dial plan writes the dial password whatever its driver does with the plan type (RadiusALE's customerPassword writes
+            // the portal one for a VPN): the row a VPN dials with never takes the portal password, before or after a hotspot write
+            if (is_object($customer)) {
+                $dialCustomer = clone $customer; // not saved: only what is sent to the RADIUS dial plan
+                $dialCustomer->password = $pppoePass;
+            } else {
+                $dialCustomer = $customer;
+                $dialCustomer['password'] = $pppoePass;
+            }
             $share = [];
             foreach ($turs as $tur) {
                 try {
                     // only a recharge that is sent the password below counts: an expired one is skipped there, so it cannot conflict
                     if ($plans[$tur['id']][1] === null && $eligible[$tur['id']]) {
-                        $share[(string) self::radiusShare($plans[$tur['id']][0])] = true;
+                        $kind = (string) self::radiusShare($plans[$tur['id']][0]);
+                        $share[$kind] = true;
+                        if ($kind === 'dial') {
+                            $dialTurs[] = $tur;
+                        }
                     }
                 } catch (Throwable $e) {
                     // a plan that cannot be read is said as its own error below
@@ -1394,7 +1531,17 @@ class Package
                 // or user is not created for it, only one that exists gets the new password
                 // checked again now, not only when this began: the routers before this one can take a while, and a recharge that
                 // expired meanwhile must not get a missing account created (an existing one is still updated in place)
-                $mayAdd = $eligible[$tur['id']] && strtotime($tur['expiration'] . ' ' . $tur['time']) > time();
+                // a check, not a value: the device helpers ask it again after their router lookup, right before a missing account is made
+                // nor for a recharge whose delete did not finish taking the access off (plan.php rm_pending_), as the Sync entry points
+                // the recharge is read again too: one deleted (or switched off) since this began has no account to make
+                $mayAdd = function () use ($eligible, $tur) {
+                    if (!$eligible[$tur['id']] || strtotime($tur['expiration'] . ' ' . $tur['time']) <= time()) {
+                        return false;
+                    }
+                    $cur = ORM::for_table('tbl_user_recharges')->select('status')->find_one($tur['id']);
+                    return $cur && $cur['status'] === 'on'
+                        && !ORM::for_table('tbl_appconfig')->where('setting', 'rm_pending_' . (int) $tur['id'])->find_one();
+                };
                 if ($p['device'] === 'MikrotikHotspot') {
                     self::hotspotPassword($dev, $customer, $p, $mayAdd);
                 } elseif ($p['device'] === 'MikrotikPppoe') {
@@ -1403,10 +1550,23 @@ class Package
                     self::vpnPassword($dev, $customer, $p, $mayAdd);
                 } elseif (method_exists($dev, 'customerUpsert') || method_exists($dev, 'customerPassword')) {
                     // past its expiry the account was switched off: writing the password would bring its credential back
-                    if ($mayAdd) {
-                        self::radiusPassword($dev, ($hsCustomer !== null && self::radiusShare($p) === 'other') ? $hsCustomer : $customer, $p, $tur);
+                    if ($mayAdd()) {
+                        // the PPPoE password goes to the shared row only while a dial plan that writes it there is still live
+                        $dialLive = false;
+                        foreach ($dialTurs as $dt) {
+                            $dialLive = $dialLive || (strtotime($dt['expiration'] . ' ' . $dt['time']) > time() && !$rmPending($dt['id']));
+                        }
+                        $kind = self::radiusShare($p);
+                        if ($kind === 'dial' && $dialCustomer !== null) {
+                            $send = $dialCustomer;
+                        } elseif ($kind === 'other' && $hsCustomer !== null && $dialLive) {
+                            $send = $hsCustomer; // the shared row keeps the dial password (written by the dial plan too)
+                        } else {
+                            $send = $customer;
+                        }
+                        self::radiusPassword($dev, $send, $p, $tur);
                     }
-                } elseif ($mayAdd) {
+                } elseif ($mayAdd()) {
                     // any other driver has no in-place password change: add_customer() would create the account or renew its access,
                     // which a recharge past its expiry must not get back
                     $dev->add_customer($customer, $p);
@@ -1416,6 +1576,40 @@ class Package
             }
         }
         return $errors;
+    }
+
+    /**
+     * For a Sync entry point, right before it writes a recharge to its device: takes the customer's credential lock (passwordLock,
+     * which a plan delete holds from its pending mark until the recharge is gone, and a password change holds too) and reads the
+     * recharge again under it. True when it may still be sent (it exists, is on and unexpired, and no delete is under way): the
+     * lock is then held until syncRelease(). False when not, with nothing held: $why is 'busy' when the lock was not got.
+     */
+    public static function syncHold($tur, &$why = null)
+    {
+        $why = '';
+        $cid = (int) $tur['customer_id'];
+        if (!self::passwordLock($cid, true, 10)) {
+            $why = 'busy';
+            return false;
+        }
+        try {
+            $now = ORM::for_table('tbl_user_recharges')->find_one((int) $tur['id']);
+            $ok = $now && $now['status'] === 'on' && strtotime($now['expiration'] . ' ' . $now['time']) > time()
+                && !ORM::for_table('tbl_appconfig')->where('setting', 'rm_pending_' . (int) $tur['id'])->find_one();
+        } catch (Throwable $e) {
+            self::passwordLock($cid, false);
+            throw $e;
+        }
+        if (!$ok) {
+            self::passwordLock($cid, false);
+        }
+        return $ok;
+    }
+
+    /** Lets go of what syncHold() took */
+    public static function syncRelease($tur)
+    {
+        self::passwordLock((int) $tur['customer_id'], false);
     }
 
     /**
@@ -1528,7 +1722,7 @@ class Package
         $client = self::deviceClient($dev, $plan);
         $id = self::hotspotUserId($client, $customer['username']);
         if ($id === '') {
-            if (!$mayAdd) {
+            if (!self::mayAdd($mayAdd)) {
                 return;
             }
             if (!method_exists($dev, 'addHotspotUserChecked')) {
@@ -1566,7 +1760,7 @@ class Package
         $client = self::deviceClient($dev, $plan);
         $id = $dev->getIdByCustomer($customer, $client, true); // a refused lookup is thrown: nothing is made then
         if (empty($id)) {
-            if (!$mayAdd) {
+            if (!self::mayAdd($mayAdd)) {
                 return;
             }
             if (!method_exists($dev, 'addPpoeUserChecked')) {
@@ -1600,12 +1794,14 @@ class Package
             self::secretPassword($client, $id, $customer);
             return;
         }
-        if (!$mayAdd) {
+        if (!self::mayAdd($mayAdd)) {
             return;
         }
         if (!MikrotikVpn::nestedLocks()) {
             throw new Exception(Lang::T('The VPN secret is not on the router. Use Sync customers to create it.'));
         }
+        // asked once more under the VPN lock, right before the secret is made: the recharge may expire while this waits for it
+        $dev->addGuard = is_callable($mayAdd) ? $mayAdd : null;
         try {
             $dev->add_customer($customer, $plan);
         } catch (Exception $e) {
@@ -1614,6 +1810,12 @@ class Package
             }
             // the secret was made with the password; only a port forward is missing, finished by the next recharge or sync
         }
+    }
+
+    /** sendPassword's "may a missing account be made" (a bool, or a check asked now, after the device lookup) */
+    private static function mayAdd($mayAdd)
+    {
+        return is_callable($mayAdd) ? (bool) $mayAdd() : (bool) $mayAdd;
     }
 
     /** /ppp/secret/set of the password only (the PPPoE password, else the portal one), the router's refusal thrown */

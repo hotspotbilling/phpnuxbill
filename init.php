@@ -433,6 +433,9 @@ function displayMaintenanceMessage(): void
         $ui->assign('date', $date);
     }
     http_response_code(503);
+    // the language Lang::T() writes this page in ($config['language'], checked above), as its code; English when it has none
+    $iso = Rtl::iso();
+    $ui->assign('page_lang', preg_match('/^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i', $iso) ? $iso : 'en');
     $ui->assign('companyName', $config['CompanyName']);
     $ui->display('admin/maintenance.tpl');
     die();
