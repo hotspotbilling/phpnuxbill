@@ -124,6 +124,28 @@ $ui->setCompileDir(File::pathFixer($UI_PATH . '/compiled/'));
 $ui->setConfigDir(File::pathFixer($UI_PATH . '/conf/'));
 $ui->setCacheDir(File::pathFixer($UI_PATH . '/cache/'));
 $ui->assign('app_url', APP_URL);
+$ui->assign('_favicon', File::favicon());
+$ui->assign('_apple_touch_icon', File::appleTouchIcon());
+// the iPhone home-screen app draws its page behind the clock and battery, on a strip of the App Bar Colour (ui/ui/theme-color.tpl):
+// only when that colour (and the dark one, if set) is dark enough for their white text (contrast with white of 3 or more)
+$ui->assign('_ios_bar', (function () use ($config) {
+    $lum = function ($hex) {
+        $l = 0;
+        foreach ([0.2126, 0.7152, 0.0722] as $i => $w) {
+            $c = hexdec(substr($hex, 1 + 2 * $i, 2)) / 255;
+            $l += $w * ($c <= 0.03928 ? $c / 12.92 : pow(($c + 0.055) / 1.055, 2.4));
+        }
+        return $l;
+    };
+    $light = strtolower((string) ($config['theme_color'] ?? ''));
+    $dark = strtolower((string) ($config['theme_color_dark'] ?? ''));
+    if (!preg_match('/^#[0-9a-f]{6}$/', $light) || $lum($light) > 0.3) {
+        return false;
+    }
+    return $dark === '' || (preg_match('/^#[0-9a-f]{6}$/', $dark) && $lum($dark) <= 0.3);
+})());
+$ui->assign('_manifest_admin', APP_URL . '/?_route=manifest/admin');
+$ui->assign('_manifest', APP_URL . '/?_route=manifest');
 $ui->assign('_domain', str_replace('www.', '', parse_url(APP_URL, PHP_URL_HOST)));
 $ui->assign('_url', APP_URL . '/?_route=');
 $ui->assign('_path', __DIR__);
@@ -139,6 +161,61 @@ $ui->assign('csrf_token', Csrf::generateAndStoreToken());
 register_menu('Marketplace', true, 'marketplace', 'AFTER_LOGS',
     '<svg class="icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 21l18 0"/><path d="M3 7v1a3 3 0 0 0 6 0v-1m0 1a3 3 0 0 0 6 0v-1m0 1a3 3 0 0 0 6 0v-1h-18l2 -4h14l2 4"/><path d="M5 21l0 -10.15"/><path d="M19 21l0 -10.15"/><path d="M9 21v-4a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v4"/></svg>',
     '', 'success', ['SuperAdmin', 'Admin']);
+
+/**
+ * The badge markup of a menu item: what its "badge" function gives now (a label, [label, color], or a list of those), else its
+ * fixed label and color. The function is called only here, for a menu the signed-in user is shown; one that fails or is missing
+ * shows the fixed label.
+ */
+function _menu_badges($item)
+{
+    global $PLUGIN_PATH;
+    $list = [];
+    $fn = $item['badge'] ?? '';
+    // as for plugin/<function> (controllers/plugin.php): only a function defined under system/plugin that needs no arguments
+    $runnable = false;
+    if (is_string($fn) && $fn !== '' && function_exists($fn)) {
+        $ref = new ReflectionFunction($fn);
+        $definedIn = $ref->getFileName(); // false for a built-in function
+        $pluginRoot = realpath($PLUGIN_PATH);
+        $runnable = $definedIn && $pluginRoot
+            && strpos((string) realpath($definedIn), $pluginRoot . DIRECTORY_SEPARATOR) === 0
+            && $ref->getNumberOfRequiredParameters() === 0;
+    }
+    if ($runnable) {
+        try {
+            $got = call_user_func($fn);
+            // an array of exactly two scalars is one [label, colour] pair; any other array is a list of badges, each a label or a
+            // pair (two badges with no colour: [['3'], ['7']])
+            if (is_array($got)) {
+                $got = array_values($got);
+                $list = count($got) === 2 && is_scalar($got[0]) && is_scalar($got[1]) ? [$got] : $got;
+            } else {
+                $list = $got === null || $got === '' ? [] : [$got];
+            }
+        } catch (Throwable $e) {
+            $list = null;
+        }
+    } else {
+        $list = null;
+    }
+    if ($list === null) {
+        // the fixed label, printed as given (it may hold markup); an array (wrong argument order) printed "Array"
+        return !empty($item['label']) && is_scalar($item['label'])
+            ? '<span class="pull-right-container"><small class="label pull-right bg-' . $item['color'] . '">' . $item['label'] . '</small></span>'
+            : '';
+    }
+    $html = '';
+    foreach ($list as $b) {
+        [$label, $color] = is_array($b) ? [$b[0] ?? '', $b[1] ?? ($item['color'] ?? 'success')] : [$b, $item['color'] ?? 'success'];
+        if (!is_scalar($label) || (string) $label === '') {
+            continue;
+        }
+        $color = is_scalar($color) ? (preg_replace('/[^a-z-]/', '', strtolower((string) $color)) ?: 'success') : 'success';
+        $html .= '<small class="label pull-right bg-' . $color . '">' . htmlspecialchars((string) $label, ENT_QUOTES) . '</small>';
+    }
+    return $html === '' ? '' : '<span class="pull-right-container">' . $html . '</span>';
+}
 
 /**
  * Sidebar icon markup that looks like the built-in items. Built-in entries use an inline <svg class="icon">;
@@ -332,9 +409,7 @@ try {
                 }
                 $html .= _menu_icon($item['icon'] ?? '', true) . ' '; // the space matches the built-in markup: the customer sidebar is inline, not flex
                 $html .= '<span class="text">' . $item['name'] . '</span>';
-                if (!empty($item['label']) && is_scalar($item['label'])) { // an array here (wrong argument order) printed "Array"
-                    $html .= '<span class="pull-right-container"><small class="label pull-right bg-' . $item['color'] . '">' . $item['label'] . '</small></span>';
-                }
+                $html .= _menu_badges($item);
                 if (!empty($kids)) {
                     // both chevrons are emitted; each theme's CSS shows the one it uses (default: fa-angle-down; a theme may use the svg)
                     $html .= '<span class="pull-right-container"><i class="fa fa-angle-down pull-right"></i>'
@@ -354,9 +429,7 @@ try {
                         $html .= '<li' . $kidActive . '><a href="' . $kidMenuUrl . '" title="' . htmlspecialchars(strip_tags($kid['name']), ENT_QUOTES) . '">';
                         $html .= _menu_icon($kid['icon'] ?? '') . ' ';
                         $html .= '<span class="text">' . $kid['name'] . '</span>';
-                        if (!empty($kid['label']) && is_scalar($kid['label'])) { // after the name, so the badge sits at the end of the row
-                            $html .= '<span class="pull-right-container"><small class="label pull-right bg-' . $kid['color'] . '">' . $kid['label'] . '</small></span>';
-                        }
+                        $html .= _menu_badges($kid); // after the name, so the badge sits at the end of the row
                         $html .= '</a></li>';
                     }
                     $html .= '</ul>';

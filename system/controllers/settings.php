@@ -95,6 +95,11 @@ switch ($action) {
             $logo = $UPLOAD_URL_PATH . DIRECTORY_SEPARATOR . 'logo.default.png';
         }
         $ui->assign('logo', $logo);
+        $ui->assign('site_favicon', File::favicon());
+        $ui->assign('webapp_https', stripos(APP_URL, 'https://') === 0);
+        $ui->assign('app_icon', File::appleTouchIcon());
+        $ui->assign('app_icon_custom', File::hasAppIcon());
+        $ui->assign('site_favicon_custom', is_file($UPLOAD_PATH . DIRECTORY_SEPARATOR . 'favicon.png') || is_file($UPLOAD_PATH . DIRECTORY_SEPARATOR . 'favicon.ico'));
 
         if (!empty($config['login_page_logo']) && file_exists($UPLOAD_URL_PATH . DIRECTORY_SEPARATOR . $config['login_page_logo'])) {
             $login_logo = $UPLOAD_URL_PATH . DIRECTORY_SEPARATOR . $config['login_page_logo'];
@@ -233,6 +238,17 @@ switch ($action) {
                 r2(getUrl('settings/app'), 'e', Lang::T('Keep Finished Sessions must be a whole number of days, 0 to 3650'));
             }
         }
+        // the app bar colours, light and dark (browser bar, installed app): #rrggbb, or empty for none. Checked here, before any
+        // file is replaced
+        foreach (['theme_color', 'theme_color_dark'] as $key) {
+            if (isset($_POST[$key])) {
+                $tc = strtolower(trim((string) $_POST[$key]));
+                if ($tc !== '' && !preg_match('/^#[0-9a-f]{6}$/', $tc)) {
+                    r2(getUrl('settings/app'), 'e', Lang::T('The app bar colour must be written as #RRGGBB, for example #4f46e5, or left empty'));
+                }
+                $_POST[$key] = $tc;
+            }
+        }
         run_hook('save_settings'); #HOOK
         if (!empty($_FILES['logo']['name'])) {
             if (function_exists('imagecreatetruecolor')) {
@@ -244,6 +260,30 @@ switch ($action) {
             } else {
                 r2(getUrl('settings/app'), 'e', 'PHP GD is not installed');
             }
+        }
+        // the site's favicon (every page) and the app icon (Settings > Web App; none: made from the favicon): a new one replaces
+        // it, or "remove" goes back to the default. Neither is a setting. Both are checked and staged here, and put in place
+        // together only once the rest of the form has passed (see commitIcons below), so a refused form changes neither
+        $iconPlans = [];
+        register_shutdown_function(function () use (&$iconPlans) {
+            File::discardIcons($iconPlans); // a refused form (r2() ends the request) leaves no temporary files
+        });
+        foreach ([
+            'favicon' => [Lang::T('The favicon could not be uploaded, try again.'), 'File::stageFavicon', 'File::faviconRemoval'],
+            'app_icon' => [Lang::T('The app icon could not be uploaded, try again.'), 'File::stageAppIcon', 'File::appIconRemoval'],
+        ] as $field => [$retry, $stage, $removal]) {
+            if (!empty($_FILES[$field]['name'])) {
+                $plan = is_uploaded_file($_FILES[$field]['tmp_name'])
+                    ? call_user_func($stage, $_FILES[$field]['tmp_name'], $_FILES[$field]['name'])
+                    : $retry;
+                if (!is_array($plan)) {
+                    r2(getUrl('settings/app'), 'e', $plan);
+                }
+                $iconPlans[] = $plan;
+            } elseif (!empty($_POST[$field . '_remove'])) {
+                $iconPlans[] = call_user_func($removal);
+            }
+            unset($_POST[$field . '_remove']);
         }
         if ($_POST['general'] && $company == '') {
             r2(getUrl('settings/app'), 'e', Lang::T('All field is required'));
@@ -408,6 +448,10 @@ switch ($action) {
                     r2(getUrl('settings/app'), 'e', 'Logo must be a JPG, JPEG, or PNG image.');
                 }
             }
+            if ($iconPlans && !File::commitIcons($iconPlans)) {
+                r2(getUrl('settings/app'), 'e', Lang::T('The icons could not be saved: check that system/uploads is writable.'));
+            }
+            $iconPlans = [];
             foreach ($_POST as $key => $value) {
                 $d = ORM::for_table('tbl_appconfig')->where('setting', $key)->find_one();
                 if ($d) {

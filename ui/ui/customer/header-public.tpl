@@ -5,7 +5,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
     <title>{$_title} - {$_c['CompanyName']}</title>
-    <link rel="shortcut icon" href="{$app_url}/ui/ui/images/logo.png" type="image/x-icon" />
+    <link rel="icon" href="{$_favicon}" />
+    <link rel="apple-touch-icon" href="{$_apple_touch_icon}" />
+    <link rel="manifest" href="{$_manifest}" />
+    {include file="theme-color.tpl"}
+    {include file="sw-register.tpl"}
 
     <script>
         var appUrl = '{$app_url}';

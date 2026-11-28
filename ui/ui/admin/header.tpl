@@ -5,7 +5,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
     <title>{$_title} - {$_c['CompanyName']}</title>
-    <link rel="shortcut icon" href="{$app_url}/ui/ui/images/logo.png" type="image/x-icon" />
+    <link rel="icon" href="{$_favicon}" />
+    <link rel="apple-touch-icon" href="{$_apple_touch_icon}" />
+    <link rel="manifest" href="{$_manifest_admin}" />
+    {include file="theme-color.tpl"}
+    {include file="sw-register.tpl"}
 
     <script>
         var appUrl = '{$app_url}';
@@ -30,7 +34,7 @@
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/loading.css?2026.11.11.1" />
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/plugins/pace.css" />
     <link rel="stylesheet" href="{$app_url}/ui/ui/summernote/summernote.min.css" />
-    <link rel="stylesheet" href="{$app_url}/ui/ui/styles/styles.css?2026.11.27" />
+    <link rel="stylesheet" href="{$app_url}/ui/ui/styles/styles.css?2026.11.28" />
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/admin-chrome.css?2026.11.24.2" />
     <script src="{$app_url}/ui/ui/scripts/sweetalert2.all.min.js"></script>
     <script src="{$app_url}/ui/ui/scripts/chart.min.js"></script>

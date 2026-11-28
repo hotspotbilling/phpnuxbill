@@ -5,7 +5,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>{$_title} - {$_c['CompanyName']}</title>
-    <link rel="shortcut icon" href="./{$favicon}" type="image/x-icon" />
+    <link rel="icon" href="{if !empty($_c['login_page_favicon'])}./{$favicon}{else}{$_favicon}{/if}" />
+    <link rel="apple-touch-icon" href="{$_apple_touch_icon}" />
+    <link rel="manifest" href="{$_manifest}" />
+    {include file="theme-color.tpl"}
+    {include file="sw-register.tpl"}
     <link rel='stylesheet' href='https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css' />
     <link rel='stylesheet' href='https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.css' />
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/sweetalert2.min.css" />
@@ -693,7 +697,7 @@
 
             document.querySelectorAll('input').forEach(input => {
                 input.addEventListener('focus', () => {
-                    metaViewport.content = 'width=device-width, initial-scale=1.0, maximum-scale=1.0';
+                    metaViewport.content = 'width=device-width, initial-scale=1.0, maximum-scale=1.0' + (/viewport-fit\s*=\s*cover/.test(originalContent) ? ', viewport-fit=cover' : '');
                 });
 
                 input.addEventListener('blur', () => {

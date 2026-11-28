@@ -16,6 +16,9 @@ $pluginRunnable = false;
 $pluginRefusal = 'Function not found';
 if ($pluginFunction !== '' && function_exists($pluginFunction)) {
     $reflection = new ReflectionFunction($pluginFunction);
+    // the name as PHP resolves it: "\foo" (and any other spelling PHP accepts) runs foo, so the declared-route and menu checks below,
+    // and the call, all use that one name, never a spelling that a check could read as another function
+    $pluginFunction = $reflection->getName();
     $definedIn = $reflection->getFileName(); // false for a built-in function
     $pluginRoot = realpath($PLUGIN_PATH);
     $pluginRunnable = $definedIn && $pluginRoot

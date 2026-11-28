@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
     <title>{Lang::T('Site is down for maintenance')} - {$companyName|escape}</title>
-    <link rel="shortcut icon" href="{$app_url}/ui/ui/images/logo.png" type="image/x-icon">
+    <link rel="icon" href="{$_favicon}">
     {*
         Shown (HTTP 503) to everyone while Maintenance Mode is on, by displayMaintenanceMessage() in init.php. Uses the colour
         tokens and theme switch of the public pages (styles.public.css, the "theme" setting in localStorage), so it follows the

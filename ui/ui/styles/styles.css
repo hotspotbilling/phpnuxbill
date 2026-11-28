@@ -4892,9 +4892,13 @@ body.admin-login-body.dark-mode .login-footer {
     -webkit-backdrop-filter: blur(2px);
     transition: opacity 0.25s ease;
   }
+  /* the drawer's shadow only while it is open: closed, it sits just off the left edge and its shadow showed as a grey band */
   .main-sidebar {
-    box-shadow: 4px 0 24px rgba(0, 0, 0, 0.3) !important;
+    box-shadow: none !important;
     z-index: 825 !important;
+  }
+  body.sidebar-open .main-sidebar {
+    box-shadow: 4px 0 24px rgba(0, 0, 0, 0.3) !important;
   }
   .box-body {
     -webkit-overflow-scrolling: touch;

@@ -242,17 +242,18 @@ class PluginLoader
                     $label = $mi['label'] ?? '';
                     $color = $mi['color'] ?? 'success';
                     $auth = $mi['auth'] ?? [];
+                    $badge = is_string($mi['badge'] ?? null) ? $mi['badge'] : '';
                     if (!is_array($auth)) {
                         $auth = [];
                     }
                     if ($type === 'submenu') {
                         $parent = $mi['parent'] ?? '';
                         if ($parent !== '' && $function !== '') {
-                            register_submenu($parent, $name, $admin, $function, $position, $icon, $label, $color, $auth);
+                            register_submenu($parent, $name, $admin, $function, $position, $icon, $label, $color, $auth, $badge);
                         }
                     } else {
                         if ($function !== '') {
-                            register_menu($name, $admin, $function, $position, $icon, $label, $color, $auth);
+                            register_menu($name, $admin, $function, $position, $icon, $label, $color, $auth, $badge);
                         }
                     }
                 }

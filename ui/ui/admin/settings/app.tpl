@@ -19,6 +19,11 @@
                     </a>
                 </li>
                 <li role="presentation">
+                    <a href="#webapp" role="tab" data-toggle="tab">
+                        <i class="glyphicon glyphicon-phone"></i> {Lang::T('Web App')}
+                    </a>
+                </li>
+                <li role="presentation">
                     <a href="#dashboard" role="tab" data-toggle="tab">
                         <i class="glyphicon glyphicon-dashboard"></i> {Lang::T('Dashboard')}
                     </a>
@@ -145,6 +150,21 @@
                         </div>
                         <span class="help-block col-md-4">
                             <a href="./{$logo}" target="_blank"><img src="./{$logo}" height="48" alt="logo for PDF"></a>
+                        </span>
+                    </div>
+                    <div class="form-group">
+                        <label class="col-md-3 control-label">{Lang::T('Favicon')}</label>
+                        <div class="col-md-5">
+                            <input type="file" class="form-control" id="favicon" name="favicon" accept=".png,.jpg,.jpeg,.gif,.webp,.ico,image/png,image/jpeg,image/gif,image/webp,image/x-icon">
+                            <span class="help-block">{Lang::T('The icon in the browser tab on every admin and customer page | PNG, JPG, GIF, WebP or ICO, 1 MB at most | also the app icon while none is set in Web App')}</span>
+                            {if $site_favicon_custom}
+                                <div class="checkbox">
+                                    <label><input type="checkbox" name="favicon_remove" value="1"> {Lang::T('Remove it and use the default')}</label>
+                                </div>
+                            {/if}
+                        </div>
+                        <span class="help-block col-md-4">
+                            <a href="{$site_favicon}" target="_blank"><img src="{$site_favicon}" height="32" width="32" style="object-fit: contain" alt="{Lang::T('Favicon')}"></a>
                         </span>
                     </div>
                     <div class="form-group">
@@ -309,7 +329,7 @@
                                     use html tag')}</small></span>
                         </div>
                         <div class="form-group">
-                            <label class="col-md-3 control-label">{Lang::T('Favicon')}</label>
+                            <label class="col-md-3 control-label">{Lang::T('Login Page Favicon')}</label>
                             <div class="col-md-5">
                                 <input type="file" class="form-control" id="login_page_favicon"
                                     name="login_page_favicon" accept="image/*">
@@ -349,6 +369,84 @@
                         </div>
                     </div>
 
+                    <div class="st-savebar">
+                        <button class="btn btn-success" name="general" type="submit"><i class="fa fa-save" aria-hidden="true"></i> {Lang::T('Save Changes')}</button>
+                    </div>
+                </div>
+
+                <div role="tabpanel" class="tab-pane" id="webapp">
+                    <p class="help-block" style="margin: 0 0 16px">{Lang::T('How the admin side and the customer portal look when they are added to a phone home screen or installed as an app, and the icon in the browser tab. These settings do not change the theme or the colours of the pages.')}</p>
+                    {if !$webapp_https}
+                        <div class="alert alert-warning">{Lang::T('This site is not on HTTPS: browsers show the icon and the colour, but offer to install it as an app (and work offline) only on HTTPS.')}</div>
+                    {/if}
+                    <div class="form-group">
+                        <label class="col-md-3 control-label">{Lang::T('App Icon')}</label>
+                        <div class="col-md-5">
+                            <input type="file" class="form-control" id="app_icon" name="app_icon" accept=".png,.jpg,.jpeg,.gif,.webp,image/png,image/jpeg,image/gif,image/webp">
+                            <span class="help-block">{Lang::T('The icon of the installed app and of the phone home screen | PNG, JPG, GIF or WebP, 2 MB at most | a square image of at least 512 x 512 looks best | none uploaded: made from the favicon of General Settings')}</span>
+                            {if $app_icon_custom}
+                                <div class="checkbox">
+                                    <label><input type="checkbox" name="app_icon_remove" value="1"> {Lang::T('Remove it and use the favicon')}</label>
+                                </div>
+                            {/if}
+                        </div>
+                        <span class="help-block col-md-4">
+                            <a href="{$app_icon}" target="_blank"><img src="{$app_icon}" height="48" width="48" style="object-fit: contain; border-radius: 10px" alt="{Lang::T('App Icon')}"></a>
+                        </span>
+                    </div>
+                    <div class="form-group">
+                        <label class="col-md-3 control-label" for="theme_color">{Lang::T('App Bar Colour')}</label>
+                        <div class="col-md-5">
+                            <div class="input-group">
+                                <span class="input-group-addon" style="padding: 0 6px">
+                                    <input type="color" data-colour-for="theme_color" value="{if $_c['theme_color']}{$_c['theme_color']|escape}{else}#4f46e5{/if}"
+                                        aria-label="{Lang::T('Pick a colour')}" style="width: 28px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer">
+                                </span>
+                                <input type="text" class="form-control" id="theme_color" name="theme_color" maxlength="7"
+                                    pattern="#[0-9a-fA-F]{literal}{6}{/literal}" placeholder="#4f46e5" value="{$_c['theme_color']|escape}">
+                            </div>
+                            <span class="help-block">{Lang::T('Only the address bar of Chrome on Android, the title bar of an installed app on a computer, and the bar behind the clock in the app added to an iPhone home screen (a colour dark enough for the white clock): it does not change the colours of the admin or customer pages | leave empty to use the colour of the browser')}</span>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="col-md-3 control-label" for="theme_color_dark">{Lang::T('App Bar Colour (Dark Mode)')}</label>
+                        <div class="col-md-5">
+                            <div class="input-group">
+                                <span class="input-group-addon" style="padding: 0 6px">
+                                    <input type="color" data-colour-for="theme_color_dark" value="{if $_c['theme_color_dark']}{$_c['theme_color_dark']|escape}{else}#111827{/if}"
+                                        aria-label="{Lang::T('Pick a colour')}" style="width: 28px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer">
+                                </span>
+                                <input type="text" class="form-control" id="theme_color_dark" name="theme_color_dark" maxlength="7"
+                                    pattern="#[0-9a-fA-F]{literal}{6}{/literal}" placeholder="#111827" value="{$_c['theme_color_dark']|escape}">
+                            </div>
+                            <span class="help-block">{Lang::T('The same bar while the page is in dark mode (set on the device, or with the dark mode switch) | leave empty to use the colour above')}</span>
+                        </div>
+                    </div>
+                    <script>
+                        // each colour picker and its text box show the same colour
+                        document.querySelectorAll('[data-colour-for]').forEach(function (pick) {
+                            var text = document.getElementById(pick.getAttribute('data-colour-for'));
+                            if (!text) return;
+                            pick.addEventListener('input', function () { text.value = pick.value; });
+                            text.addEventListener('input', function () { if (/^#[0-9a-f]{literal}{6}{/literal}$/i.test(text.value)) pick.value = text.value.toLowerCase(); });
+                            // a colour that is not #rrggbb sits on the Web App tab: open it before the browser tries to focus the field
+                            text.addEventListener('invalid', function () {
+                                var tabLink = document.querySelector('a[href="#webapp"][data-toggle="tab"]');
+                                if (tabLink && window.jQuery) window.jQuery(tabLink).tab('show');
+                            });
+                        });
+                    </script>
+                    <div class="form-group">
+                        <label class="col-md-3 control-label">{Lang::T('App Manifests')}</label>
+                        <div class="col-md-5">
+                            <p class="form-control-static">
+                                <a href="{$app_url}/?_route=manifest" target="_blank" rel="noopener">{Lang::T('Customer portal')}</a>
+                                &middot;
+                                <a href="{$app_url}/?_route=manifest/admin" target="_blank" rel="noopener">{Lang::T('Admin')}</a>
+                            </p>
+                            <span class="help-block">{Lang::T('Made from the Company Name, the language and the icon above: nothing to fill in')}</span>
+                        </div>
+                    </div>
                     <div class="st-savebar">
                         <button class="btn btn-success" name="general" type="submit"><i class="fa fa-save" aria-hidden="true"></i> {Lang::T('Save Changes')}</button>
                     </div>

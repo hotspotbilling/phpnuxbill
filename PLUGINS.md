@@ -208,6 +208,7 @@ An array of menu entries. The core registers them in order, **after** your main 
 | `icon` | no | string | none | An icon class (`ion ion-cube`, `fa fa-cog`) or an inline `<svg>` |
 | `label` | no | string | none | A small badge, for example `New`. Text only |
 | `color` | no | string | `success` | Badge colour: `success`, `danger`, `warning`, `info`, `primary` |
+| `badge` | no | string | none | A function of the plugin that gives the badge each time the menu is drawn, in place of `label` and `color`: a label (`3`), `[label, colour]`, or a list of those for several badges (an array of exactly two plain values is one `[label, colour]`, so two badges without a colour are `[['3'], ['7']]`). Return `''` for none. It is called only when the menu is shown to the signed-in user, on every page, so keep it quick (cache a count) |
 | `auth` | no | array of roles | everyone | `SuperAdmin`, `Admin`, `Report`, `Agent`, `Sales`, `Asset`, `Support`. Empty means all |
 | `feature` | no | string | none | Show this entry only when the plugin's licence unlocks that feature (see *Licence tiers*) |
 
@@ -665,8 +666,8 @@ open-source or low-value extensions and use section 1 for anything you sell.
 ## Other parts of the contract
 
 * **Menus**: see the skeleton README for `position`, `auth`, icons and the admin / customer split. The argument order matters:
-  `register_menu($name, $admin, $function, $position, $icon, $label, $color, $auth)` and
-  `register_submenu($parentFunction, $name, $admin, $function, $position, $icon, $label, $color, $auth)`. Skipping `$label` and
+  `register_menu($name, $admin, $function, $position, $icon, $label, $color, $auth, $badge)` and
+  `register_submenu($parentFunction, $name, $admin, $function, $position, $icon, $label, $color, $auth, $badge)`. Skipping `$label` and
   `$color` and passing the `$auth` array as the sixth or seventh argument puts it in the wrong slot (it used to show as a badge
   reading "Array"), and the menu then has no role restriction. Pass `''` and `'success'` to skip them, or use `plugin.json`.
 * **Hooks**: `register_hook('cronjob_end', 'myplugin_cron');` Find names with `grep -rn "run_hook(" system/`.

@@ -19,8 +19,10 @@ $menu_registered = array();
  * @param string label for showing label or number of notification or update
  * @param string color Label color
  * @param string auth authorization ['SuperAdmin', 'Admin', 'Report', 'Agent', 'Sales'] will only show in this user, empty array for all users
+ * @param string badge name of a function that gives the badge when the menu is drawn (a count, say), in place of label/color:
+ * a label, [label, color], or a list of those; '' or [] for none. Called only for a menu shown to the signed-in user
  */
-function register_menu($name, $admin, $function, $position, $icon = '', $label = '', $color = 'success', $auth = [])
+function register_menu($name, $admin, $function, $position, $icon = '', $label = '', $color = 'success', $auth = [], $badge = '')
 {
     global $menu_registered;
     $menu_registered[] = [
@@ -31,7 +33,8 @@ function register_menu($name, $admin, $function, $position, $icon = '', $label =
         "function" => $function,
         "label" => $label,
         "color" => $color,
-        "auth" => $auth
+        "auth" => $auth,
+        "badge" => $badge,
     ];
 }
 
@@ -48,8 +51,9 @@ function register_menu($name, $admin, $function, $position, $icon = '', $label =
  * @param string $label          badge label
  * @param string $color          badge color
  * @param array  $auth           authorization list
+ * @param string $badge          function giving the badge when drawn (see register_menu)
  */
-function register_submenu($parentFunction, $name, $admin, $function, $position, $icon = '', $label = '', $color = 'success', $auth = [])
+function register_submenu($parentFunction, $name, $admin, $function, $position, $icon = '', $label = '', $color = 'success', $auth = [], $badge = '')
 {
     global $menu_registered;
     $menu_registered[] = [
@@ -62,6 +66,7 @@ function register_submenu($parentFunction, $name, $admin, $function, $position, 
         "color" => $color,
         "auth" => $auth,
         "parent" => $parentFunction,
+        "badge" => $badge,
     ];
 }
 
