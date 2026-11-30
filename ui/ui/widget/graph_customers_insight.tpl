@@ -1,7 +1,10 @@
 <div class="panel panel-info panel-hovered mb20 activities">
     <div class="panel-heading">{Lang::T('All Users Insights')}</div>
     <div class="panel-body">
-        <canvas id="userRechargesChart"></canvas>
+        <div class="nux-widget-chart" style="position: relative; height: 240px;">
+            <canvas id="userRechargesChart"></canvas>
+            <div class="nux-widget-empty">No data yet</div>
+        </div>
     </div>
 </div>
 
@@ -25,21 +28,28 @@
                 datasets: [{
                     label: 'User Recharges',
                     data: [parseInt(u_act), parseInt(expired), parseInt(inactive)],
-                    backgroundColor: ['rgba(4, 191, 13)', 'rgba(191, 35, 4)', 'rgba(0, 0, 255, 0.5'],
-                    borderColor: ['rgba(0, 255, 0, 1)', 'rgba(255, 99, 132, 1)', 'rgba(0, 0, 255, 0.7'],
-                    borderWidth: 1
+                    backgroundColor: ['#16a34a', '#dc2626', '#a1a1aa'],
+                    borderColor: '#ffffff',
+                    borderWidth: 2,
+                    hoverOffset: 4
                 }]
             };
 
             // Create chart options
             var options = {
                 responsive: true,
-                aspectRatio: 1,
+                maintainAspectRatio: false,
+                cutout: '62%',
                 plugins: {
                     legend: {
                         position: 'bottom',
                         labels: {
-                            boxWidth: 15
+                            boxWidth: 8,
+                            boxHeight: 8,
+                            usePointStyle: true,
+                            pointStyle: 'circle',
+                            color: '#71717a',
+                            padding: 16
                         }
                     }
                 }
@@ -47,6 +57,11 @@
 
             // Get the canvas element and create the chart
             var ctx = document.getElementById('userRechargesChart').getContext('2d');
+            var total = parseInt(u_act) + parseInt(expired) + parseInt(inactive);
+            if (!total) {
+                ctx.canvas.parentNode.classList.add('is-empty');
+                return;
+            }
             var chart = new Chart(ctx, {
                 type: 'pie',
                 data: data,

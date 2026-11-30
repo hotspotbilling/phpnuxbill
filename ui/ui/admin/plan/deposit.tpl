@@ -52,7 +52,7 @@
                             <button class="btn btn-success"
                                 onclick="return ask(this, '{Lang::T('Continue the Customer Balance top-up process')}?')"
                                 type="submit">{Lang::T('Recharge')}</button>
-                            Or <a href="{Text::url('')}customers/list">{Lang::T('Cancel')}</a>
+                            <a href="{Text::url('')}customers/list" class="btn btn-default">{Lang::T('Cancel')}</a>
                         </div>
                     </div>
                 </form>

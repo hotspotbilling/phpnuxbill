@@ -16,58 +16,66 @@
 <script src="{$app_url}/ui/ui/scripts/custom.js?2025.2.5"></script>
 
 <script>
-    document.getElementById('openSearch').addEventListener('click', function () {
-        document.getElementById('searchOverlay').style.display = 'flex';
+    const openSearch = document.getElementById('openSearch');
+    const closeSearch = document.getElementById('closeSearch');
+    const searchOverlay = document.getElementById('searchOverlay');
+    const searchTerm = document.getElementById('searchTerm');
+
+    function hideSearch() {
+        searchOverlay.style.display = 'none';
+        searchOverlay.setAttribute('aria-hidden', 'true');
+        openSearch.focus();
+    }
+
+    openSearch.addEventListener('click', () => {
+        searchOverlay.style.display = 'flex';
+        searchOverlay.setAttribute('aria-hidden', 'false');
+        searchTerm.focus();
     });
 
-    document.getElementById('closeSearch').addEventListener('click', function () {
-        document.getElementById('searchOverlay').style.display = 'none';
+    closeSearch.addEventListener('click', hideSearch);
+    searchOverlay.addEventListener('click', (event) => {
+        if (event.target === searchOverlay) hideSearch();
+    });
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && searchOverlay.getAttribute('aria-hidden') === 'false') {
+            hideSearch();
+        }
     });
 
-    document.getElementById('searchTerm').addEventListener('keyup', function () {
-        let query = this.value;
+    searchTerm.addEventListener('keyup', function () {
         $.ajax({
             url: '{Text::url('search_user')}',
             type: 'GET',
-            data: { query: query },
+            data: { query: this.value },
             success: function (data) {
                 if (data.trim() !== '') {
                     $('#searchResults').html(data).show();
                 } else {
-                    $('#searchResults').html('').hide();
+                    $('#searchResults').empty().hide();
                 }
             }
         });
     });
-</script>
 
-<script>
+    const toggleLink = document.querySelector('.toggle-container');
     const toggleIcon = document.getElementById('toggleIcon');
     const body = document.body;
-    const savedMode = localStorage.getItem('mode');
-    if (savedMode === 'dark') {
-        body.classList.add('dark-mode');
-        toggleIcon.textContent = '🌞';
-    }
 
     function setMode(mode) {
-        if (mode === 'dark') {
-            body.classList.add('dark-mode');
-            toggleIcon.textContent = '🌞';
-        } else {
-            body.classList.remove('dark-mode');
-            toggleIcon.textContent = '🌜';
-        }
+        const dark = mode === 'dark';
+        body.classList.toggle('dark-mode', dark);
+        toggleIcon.innerHTML = '<i data-lucide="' + (dark ? 'sun' : 'moon') + '"></i>';
+        lucide.createIcons();
     }
 
-    toggleIcon.addEventListener('click', () => {
-        if (body.classList.contains('dark-mode')) {
-            setMode('light');
-            localStorage.setItem('mode', 'light');
-        } else {
-            setMode('dark');
-            localStorage.setItem('mode', 'dark');
-        }
+    setMode(localStorage.getItem('mode') === 'dark' ? 'dark' : 'light');
+
+    toggleLink.addEventListener('click', (e) => {
+        e.preventDefault();
+        const next = body.classList.contains('dark-mode') ? 'light' : 'dark';
+        setMode(next);
+        localStorage.setItem('mode', next);
     });
 </script>
 

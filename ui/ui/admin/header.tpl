@@ -22,8 +22,12 @@
     <link rel="stylesheet" href="{$app_url}/ui/ui/summernote/summernote.min.css" />
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/phpnuxbill.css?2025.2.4" />
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/7.css" />
+    <link rel="stylesheet" href="{$app_url}/ui/ui/styles/custom.css?1" />
+
 
     <script src="{$app_url}/ui/ui/scripts/sweetalert2.all.min.js"></script>
+    <script src="{$app_url}/ui/ui/scripts/lucide.min.js"></script>   <!-- NEW: Lucide library -->
+<script>document.addEventListener('DOMContentLoaded', function () { lucide.createIcons(); });</script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@3.5.1/dist/chart.min.js"></script>
     <style>
 
@@ -42,29 +46,21 @@
                 <span class="logo-lg">{$_c['CompanyName']}</span>
             </a>
             <nav class="navbar navbar-static-top">
-                <a href="#" class="sidebar-toggle" data-toggle="push-menu" role="button" onclick="return setKolaps()">
-                    <span class="sr-only">Toggle navigation</span>
-                </a>
+                    <a href="#" class="sidebar-toggle" data-toggle="push-menu" role="button" onclick="return setKolaps()" aria-label="Toggle sidebar">
+                        <i data-lucide="panel-left"></i>
+                        <span class="sr-only">Toggle navigation</span>
+                    </a>
                 <div class="navbar-custom-menu">
                     <ul class="nav navbar-nav">
-                        <div class="wrap">
-                            <div class="">
-                                <button id="openSearch" class="search"><i class="fa fa-search x2"></i></button>
-                            </div>
-                        </div>
-                        <div id="searchOverlay" class="search-overlay">
-                            <div class="search-container">
-                                <input type="text" id="searchTerm" class="searchTerm"
-                                    placeholder="{Lang::T('Search Users')}" autocomplete="off">
-                                <div id="searchResults" class="search-results">
-                                    <!-- Search results will be displayed here -->
-                                </div>
-                                <button type="button" id="closeSearch" class="cancelButton">{Lang::T('Cancel')}</button>
-                            </div>
-                        </div>
                         <li>
-                            <a class="toggle-container" href="#">
-                                <i class="toggle-icon" id="toggleIcon">🌜</i>
+                            <button type="button" class="nux-header-search" id="openSearch"
+                                aria-label="{Lang::T('Search Users')}" title="{Lang::T('Search Users')}">
+                                <i data-lucide="search"></i>
+                            </button>
+                        </li>
+                        <li>
+                            <a class="toggle-container" href="#" aria-label="Toggle dark mode">
+                                <span class="toggle-icon" id="toggleIcon"></span>
                             </a>
                         </li>
                         <li class="dropdown user user-menu">
@@ -87,25 +83,37 @@
                                 <li class="user-body">
                                     <div class="row">
                                         <div class="col-xs-7 text-center text-sm">
-                                            <a href="{Text::url('settings/change-password')}"><i
-                                                    class="ion ion-settings"></i>
+                                            <a href="{Text::url('settings/change-password')}">
+                                                <i data-lucide="key-round"></i>
                                                 {Lang::T('Change Password')}</a>
                                         </div>
                                         <div class="col-xs-5 text-center text-sm">
                                             <a href="{Text::url('settings/users-view/', $_admin['id'])}">
-                                                <i class="ion ion-person"></i> {Lang::T('My Account')}</a>
+                                                <i data-lucide="user"></i> {Lang::T('My Account')}</a>
                                         </div>
                                     </div>
                                 </li>
                                 <li class="user-footer">
                                     <div class="pull-right">
-                                        <a href="{Text::url('logout')}" class="btn btn-default btn-flat"><i
-                                                class="ion ion-power"></i> {Lang::T('Logout')}</a>
+                                        <a href="{Text::url('logout')}" class="btn btn-default btn-flat">
+                                            <i data-lucide="log-out"></i> {Lang::T('Logout')}</a>
                                     </div>
                                 </li>
                             </ul>
                         </li>
                     </ul>
+                </div>
+                <div class="nux-search-overlay" id="searchOverlay" aria-hidden="true">
+                    <div class="nux-search-dialog" role="dialog" aria-modal="true"
+                        aria-label="{Lang::T('Search Users')}" tabindex="-1">
+                        <label class="nux-search-label" for="searchTerm">{Lang::T('Search Users')}</label>
+                        <input type="search" id="searchTerm" class="form-control"
+                            placeholder="{Lang::T('Search Users')}" autocomplete="off">
+                        <div id="searchResults" class="nux-search-results" aria-live="polite"></div>
+                        <button type="button" id="closeSearch" class="btn btn-default nux-search-close">
+                            {Lang::T('Cancel')}
+                        </button>
+                    </div>
                 </div>
             </nav>
         </header>
