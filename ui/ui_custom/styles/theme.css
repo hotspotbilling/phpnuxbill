@@ -1,0 +1,4897 @@
+/* ==========================================================================
+   PHPNuxBill — Modern SaaS theme layer
+   --------------------------------------------------------------------------
+   Loaded from ui_custom after bootstrap / AdminLTE / phpnuxbill.css, so it
+   only *overrides* presentation. No markup, routes, forms, or JS behaviour
+   are changed by this file.
+
+   Specificity note: body.modern-skin-dark is always present on admin and
+   customer pages, so it is used deliberately to out-rank the legacy
+   .dark-mode rules in phpnuxbill.css without resorting to !important.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Design tokens
+   -------------------------------------------------------------------------- */
+:root {
+    --bg: #ffffff;
+    --bg-2: #f7f7f8;
+    --bg-3: #f1f1f3;
+    --hover: #f4f4f5;
+    --surface: #ffffff;
+    --surface-2: #fafafa;
+    --sidebar-bg: #fafafa;
+
+    --text: #18181b;
+    --text-2: #71717a;
+    --text-3: #a1a1aa;
+
+    --border: #e4e4e7;
+    --border-strong: #d4d4d8;
+
+    --blue: #2563eb;
+    --blue-hover: #1d4ed8;
+    --blue-soft: #eff6ff;
+    --blue-ring: rgba(37, 99, 235, .18);
+
+    --success: #16a34a;
+    --success-soft: #f0fdf4;
+    --success-border: #bbf7d0;
+
+    --warning: #d97706;
+    --warning-soft: #fffbeb;
+    --warning-border: #fde68a;
+
+    --danger: #dc2626;
+    --danger-soft: #fef2f2;
+    --danger-border: #fecaca;
+
+    --info: #0891b2;
+    --info-soft: #ecfeff;
+    --info-border: #a5f3fc;
+
+    --purple: #7c3aed;
+    --purple-soft: #f5f3ff;
+
+    --radius-sm: 6px;
+    --radius: 8px;
+    --radius-lg: 10px;
+
+    --shadow-xs: 0 1px 2px rgba(24, 24, 27, .04);
+    --shadow-sm: 0 1px 3px rgba(24, 24, 27, .06), 0 1px 2px rgba(24, 24, 27, .04);
+    --shadow-md: 0 8px 24px rgba(24, 24, 27, .08);
+    --shadow-lg: 0 16px 40px rgba(24, 24, 27, .12);
+
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+        "Helvetica Neue", Arial, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+}
+
+body.dark-mode {
+    --bg: #18181b;
+    --bg-2: #18181b;
+    --bg-3: #1f1f23;
+    --hover: #2a2a2f;
+    --surface: #242428;
+    --surface-2: #2a2a2f;
+    --sidebar-bg: #1f1f23;
+
+    --text: #f4f4f5;
+    --text-2: #a1a1aa;
+    --text-3: #71717a;
+
+    --border: #35353a;
+    --border-strong: #3f3f46;
+
+    --blue: #3b82f6;
+    --blue-hover: #60a5fa;
+    --blue-soft: #1e293b;
+    --blue-ring: rgba(59, 130, 246, .28);
+
+    --success: #22c55e;
+    --success-soft: rgba(34, 197, 94, .12);
+    --success-border: rgba(34, 197, 94, .28);
+
+    --warning: #f59e0b;
+    --warning-soft: rgba(245, 158, 11, .12);
+    --warning-border: rgba(245, 158, 11, .28);
+
+    --danger: #ef4444;
+    --danger-soft: rgba(239, 68, 68, .12);
+    --danger-border: rgba(239, 68, 68, .28);
+
+    --info: #22d3ee;
+    --info-soft: rgba(34, 211, 238, .12);
+    --info-border: rgba(34, 211, 238, .28);
+
+    --purple: #a78bfa;
+    --purple-soft: rgba(167, 139, 250, .14);
+
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, .35);
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, .4);
+    --shadow-md: 0 10px 30px rgba(0, 0, 0, .45);
+    --shadow-lg: 0 20px 50px rgba(0, 0, 0, .55);
+}
+
+/* --------------------------------------------------------------------------
+   2. Base + typography
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark,
+body.body-full {
+    background: var(--bg-2);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+body.modern-skin-dark h1,
+body.modern-skin-dark h2,
+body.modern-skin-dark h3,
+body.modern-skin-dark h4,
+body.modern-skin-dark h5,
+body.modern-skin-dark h6 {
+    color: var(--text);
+    font-weight: 600;
+    letter-spacing: -.01em;
+}
+
+body.modern-skin-dark a {
+    color: var(--blue);
+}
+
+body.modern-skin-dark a:hover,
+body.modern-skin-dark a:focus {
+    color: var(--blue-hover);
+    text-decoration: none;
+}
+
+body.modern-skin-dark hr {
+    border-top-color: var(--border);
+}
+
+body.modern-skin-dark small,
+body.modern-skin-dark .small {
+    color: var(--text-2);
+}
+
+body.modern-skin-dark code {
+    background: var(--bg-3);
+    color: var(--text);
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+}
+
+body.modern-skin-dark pre {
+    background: var(--bg-3);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    font-family: var(--font-mono);
+    font-size: 12px;
+}
+
+body.modern-skin-dark .text-muted {
+    color: var(--text-2) !important;
+}
+
+body.modern-skin-dark .text-black {
+    color: var(--text) !important;
+}
+
+body.modern-skin-dark ::selection {
+    background: var(--blue-soft);
+    color: var(--blue);
+}
+
+/* Keyboard focus, consistently visible */
+body.modern-skin-dark a:focus-visible,
+body.modern-skin-dark button:focus-visible,
+body.modern-skin-dark .btn:focus-visible,
+body.modern-skin-dark input:focus-visible,
+body.modern-skin-dark select:focus-visible,
+body.modern-skin-dark textarea:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   3. Shell — header
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .main-header {
+    background: var(--surface);
+    box-shadow: none;
+    border-bottom: 1px solid var(--border);
+}
+
+body.modern-skin-dark .main-header .logo {
+    background: var(--surface);
+    color: var(--text);
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -.015em;
+}
+
+body.modern-skin-dark .main-header .logo:hover,
+body.modern-skin-dark .main-header .logo:focus {
+    background: var(--hover);
+    color: var(--text);
+}
+
+body.modern-skin-dark .main-header .logo .logo-mini {
+    font-weight: 700;
+    letter-spacing: -.02em;
+}
+
+body.modern-skin-dark .main-header .navbar {
+    background: var(--surface);
+}
+
+body.modern-skin-dark .main-header .navbar > a {
+    background: transparent;
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .main-header .navbar > a:hover,
+body.modern-skin-dark .main-header .navbar > a:focus {
+    background: var(--hover);
+    color: var(--text);
+}
+
+body.modern-skin-dark .main-header .navbar .navbar-custom-menu > .navbar-nav > li > a {
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .main-header .navbar .navbar-custom-menu > .navbar-nav > li > a:hover,
+body.modern-skin-dark .main-header .navbar .navbar-custom-menu > .navbar-nav > li > a:focus {
+    background: var(--hover);
+    color: var(--text);
+}
+
+body.modern-skin-dark .main-header .navbar-custom-menu > .navbar-nav > li > .dropdown-menu {
+    margin-top: 2px;
+}
+
+body.modern-skin-dark .main-header .user-menu > a .user-image {
+    border: 1px solid var(--border);
+}
+
+body.modern-skin-dark .main-header .user-menu .user-header {
+    background: var(--blue);
+}
+
+body.modern-skin-dark .main-header .user-menu .user-header p {
+    color: #fff;
+}
+
+body.modern-skin-dark .main-header .user-menu .user-header p small {
+    color: rgba(255, 255, 255, .75);
+}
+
+body.modern-skin-dark .main-header .user-menu .user-body {
+    border-bottom-color: var(--border);
+}
+
+body.modern-skin-dark .main-header .user-menu .user-body a {
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .main-header .user-menu .user-body a:hover {
+    color: var(--blue);
+}
+
+/* Header controls: compact, consistent hit areas with low-contrast chrome. */
+body.modern-skin-dark .main-header {
+    border-top: 0;
+    border-bottom: 1px solid var(--border);
+    box-shadow: var(--shadow-xs);
+}
+
+body.modern-skin-dark .main-header .logo {
+    height: 50px;
+    line-height: 50px;
+    border-bottom: 0;
+    text-align: center;
+}
+
+body.modern-skin-dark .main-header .navbar {
+    min-height: 50px;
+    box-shadow: none;
+}
+
+body.modern-skin-dark .main-header .sidebar-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    margin: 7px 0 7px 8px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    line-height: 1;
+}
+
+body.modern-skin-dark .main-header .sidebar-toggle [data-lucide] {
+    width: 17px;
+    height: 17px;
+    stroke-width: 1.8;
+}
+
+body.modern-skin-dark .main-header .nux-header-search {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    margin: 7px 0;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    color: var(--text-2);
+    background: transparent;
+    line-height: 1;
+    transition: background-color .12s ease, border-color .12s ease, color .12s ease;
+}
+
+body.modern-skin-dark .main-header .nux-header-search:hover,
+body.modern-skin-dark .main-header .nux-header-search:focus-visible {
+    border-color: var(--border);
+    color: var(--text);
+    background: var(--hover);
+}
+
+body.modern-skin-dark .main-header .nux-header-search [data-lucide] {
+    width: 16px;
+    height: 16px;
+    stroke-width: 1.8;
+}
+
+body.modern-skin-dark .nux-search-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1100;
+    display: none;
+    align-items: flex-start;
+    justify-content: center;
+    padding: min(16vh, 120px) 20px 20px;
+    background: rgba(24, 24, 27, .42);
+    backdrop-filter: blur(3px);
+}
+
+body.modern-skin-dark .nux-search-dialog {
+    width: min(100%, 560px);
+    padding: 20px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-lg);
+}
+
+body.modern-skin-dark .nux-search-label {
+    display: block;
+    margin-bottom: 10px;
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+body.modern-skin-dark .nux-search-dialog .form-control {
+    height: 42px;
+    margin-bottom: 10px;
+    border-color: var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--text);
+}
+
+body.modern-skin-dark .nux-search-results {
+    max-height: min(45vh, 320px);
+    overflow-y: auto;
+}
+
+body.modern-skin-dark .nux-search-results:empty {
+    display: none;
+}
+
+body.modern-skin-dark .nux-search-close {
+    display: block;
+    margin: 12px 0 0 auto;
+}
+
+body.modern-skin-dark .main-header .navbar-custom-menu > .navbar-nav {
+    display: flex;
+    align-items: center;
+    height: 50px;
+    padding-right: 8px;
+}
+
+body.modern-skin-dark .main-header .navbar-custom-menu > .navbar-nav > li {
+    display: flex;
+    align-items: center;
+    height: 50px;
+}
+
+body.modern-skin-dark .main-header .navbar .navbar-custom-menu > .navbar-nav > li > a {
+    min-height: 0;
+    padding: 0 7px;
+}
+
+body.modern-skin-dark .main-header .navbar .navbar-custom-menu > .navbar-nav > li > .toggle-container {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    transition: background-color .12s ease, border-color .12s ease, color .12s ease;
+}
+
+body.modern-skin-dark .main-header .navbar .navbar-custom-menu > .navbar-nav > li > .toggle-container:hover,
+body.modern-skin-dark .main-header .navbar .navbar-custom-menu > .navbar-nav > li > .toggle-container:focus {
+    border-color: var(--border-strong);
+    background: var(--hover);
+    color: var(--text);
+}
+
+body.modern-skin-dark .main-header .navbar .navbar-custom-menu > .navbar-nav > li.user-menu > a {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 50px;
+    padding: 0 4px 0 10px;
+    border-radius: var(--radius-sm);
+}
+
+body.modern-skin-dark .main-header .user-menu > a .user-image {
+    width: 30px;
+    height: 30px;
+    margin: 0;
+    object-fit: cover;
+}
+
+body.modern-skin-dark .main-header .user-menu > a > span {
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+body.modern-skin-dark .main-header .user-menu > a::after {
+    content: "";
+    width: 6px;
+    height: 6px;
+    margin-left: 1px;
+    border-right: 1.5px solid var(--text-3);
+    border-bottom: 1.5px solid var(--text-3);
+    transform: rotate(45deg) translateY(-2px);
+}
+
+body.modern-skin-dark .main-header .user-menu.open > a::after {
+    transform: rotate(225deg) translate(-1px, -1px);
+}
+
+body.modern-skin-dark .main-header .navbar-custom-menu > .navbar-nav > li > .dropdown-menu {
+    min-width: 240px;
+    margin-top: 2px;
+    padding: 6px;
+    overflow: hidden;
+    border: 1px solid var(--border) !important;
+    border-radius: var(--radius);
+    background: var(--surface) !important;
+    background-image: none !important;
+    box-shadow: var(--shadow-md);
+}
+
+body.modern-skin-dark .main-header .user-menu .user-header {
+    min-height: 100px;
+    padding: 14px;
+    border-radius: 6px 6px 0 0;
+    background: var(--surface-2) !important;
+    background-image: none !important;
+}
+
+body.modern-skin-dark .main-header .user-menu .user-header p {
+    margin-top: 8px;
+    color: var(--text) !important;
+}
+
+body.modern-skin-dark .main-header .user-menu .user-header p small {
+    color: var(--text-3) !important;
+}
+
+body.modern-skin-dark .main-header .user-menu .user-header .img-circle {
+    width: 56px;
+    height: 56px;
+    border: 2px solid var(--surface);
+}
+
+body.modern-skin-dark .main-header .user-menu .user-body {
+    padding: 10px 6px;
+}
+
+body.modern-skin-dark .main-header .user-menu .user-body a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 6px 4px;
+    border-radius: 5px;
+    font-size: 11.5px;
+}
+
+body.modern-skin-dark .main-header .user-menu .user-footer {
+    padding: 8px 6px 2px;
+    background: transparent;
+}
+
+body.modern-skin-dark .main-header .user-menu .user-footer .btn-default {
+    color: var(--text-2);
+    background: var(--surface);
+    border-color: var(--border);
+}
+
+body.modern-skin-dark .main-header .user-menu .user-footer .btn-default:hover,
+body.modern-skin-dark .main-header .user-menu .user-footer .btn-default:focus {
+    color: var(--text);
+    background: var(--hover);
+    border-color: var(--border-strong);
+}
+
+body.modern-skin-dark .main-header .user-menu .user-footer .btn {
+    min-height: 30px;
+}
+
+@media (max-width: 767px) {
+    body.modern-skin-dark .main-header {
+        display: flex;
+        align-items: center;
+        height: 50px;
+    }
+
+    body.modern-skin-dark .main-header .logo {
+        position: relative;
+        top: auto;
+        left: auto;
+        z-index: 1;
+        flex: 0 1 auto;
+        width: auto !important;
+        max-width: calc(100vw - 150px);
+        height: 50px;
+        padding: 0 8px 0 14px;
+        text-align: left;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    body.modern-skin-dark .main-header .logo .logo-lg {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    body.modern-skin-dark .main-header .navbar {
+        position: relative;
+        display: flex;
+        flex: 1 1 auto;
+        align-items: center;
+        width: auto;
+        min-width: 0;
+        height: 50px;
+        min-height: 50px;
+        margin-left: 0 !important;
+    }
+
+    body.modern-skin-dark .main-header .sidebar-toggle {
+        flex: 0 0 36px;
+        margin: 7px 0;
+    }
+
+    body.modern-skin-dark .main-header .navbar-custom-menu {
+        position: static;
+        float: none;
+        flex: 0 0 auto;
+        margin-left: auto;
+    }
+
+    body.modern-skin-dark .main-header .navbar-custom-menu > .navbar-nav {
+        float: none;
+        height: 50px;
+    }
+
+    body.modern-skin-dark .main-header .navbar-custom-menu > .navbar-nav {
+        padding-right: 6px;
+    }
+
+    body.modern-skin-dark .main-header .user-menu > a > span,
+    body.modern-skin-dark .main-header .user-menu > a::after {
+        display: none;
+    }
+
+    body.modern-skin-dark .main-header .navbar .navbar-custom-menu > .navbar-nav > li.user-menu > a {
+        padding: 0 4px 0 8px;
+    }
+}
+
+/* --------------------------------------------------------------------------
+   4. Shell — sidebar
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .main-sidebar {
+    background: var(--sidebar-bg);
+    box-shadow: none;
+    border-right: 1px solid var(--border);
+}
+
+body.modern-skin-dark .main-sidebar .sidebar {
+    background: transparent;
+}
+
+body.modern-skin-dark .sidebar-menu {
+    background: transparent;
+    padding: 6px 0 14px;
+}
+
+body.modern-skin-dark .sidebar-menu > li > a {
+    background: transparent;
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 34px;
+    height: 34px;
+    padding: 0 10px;
+    margin: 1px 8px;
+    border-radius: var(--radius-sm);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: background-color .12s ease, color .12s ease;
+}
+
+body.modern-skin-dark .sidebar-menu > li > a > i {
+    width: 20px;
+    font-size: 14px;
+    margin-right: 8px;
+    color: var(--text-3);
+    text-align: center;
+    transition: color .12s ease;
+}
+
+body.modern-skin-dark .sidebar-menu > li > a > span {
+    font-weight: 500;
+}
+
+body.modern-skin-dark .sidebar-menu > li:hover > a {
+    background: var(--hover);
+    color: var(--text);
+}
+
+body.modern-skin-dark .sidebar-menu > li:hover > a > i {
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .sidebar-menu > li.header {
+    background: transparent;
+    color: var(--text-3);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    padding: 16px 18px 6px;
+}
+
+/* active: full path so it beats the legacy #2e298e rule */
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li.active > a,
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li.menu-open > a {
+    background: var(--blue-soft);
+    color: var(--blue);
+    border-radius: var(--radius-sm);
+    margin: 1px 8px;
+    padding: 0 10px;
+    box-shadow: inset 2px 0 0 var(--blue);
+}
+
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li.active > a > i,
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li.menu-open > a > i {
+    color: var(--blue);
+}
+
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li.active > a:hover {
+    background: var(--blue-soft);
+    color: var(--blue);
+}
+
+/* treeview submenu */
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu li .treeview-menu {
+    background: transparent;
+    border-left: 0;
+    padding: 2px 0 6px;
+    margin: 0;
+}
+
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu li .treeview-menu > li > a {
+    background: transparent !important;
+    color: var(--text-2);
+    font-size: 12.5px;
+    font-weight: 450;
+    line-height: 30px;
+    height: 30px;
+    padding: 0 10px 0 38px;
+    margin: 1px 8px;
+    border-radius: var(--radius-sm);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu li .treeview-menu > li > a:hover {
+    background: var(--hover) !important;
+    color: var(--text);
+}
+
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu li .treeview-menu > li.active > a {
+    background: var(--blue-soft) !important;
+    color: var(--blue);
+    font-weight: 550;
+}
+
+body.modern-skin-dark .sidebar-menu .treeview-menu .pull-right-container > .fa-angle-left {
+    display: none;
+}
+
+body.modern-skin-dark .sidebar-menu > li > a > .pull-right-container > .fa-angle-left {
+    margin-top: 11px;
+    font-size: 11px;
+    color: var(--text-3);
+}
+
+/* keep the collapsed rail usable */
+@media (min-width: 768px) {
+    body.modern-skin-dark.sidebar-mini.sidebar-collapse .sidebar-menu > li > a {
+        margin: 1px 4px;
+        padding: 0;
+        text-align: center;
+    }
+
+    body.modern-skin-dark.sidebar-mini.sidebar-collapse .sidebar-menu > li > a > i {
+        margin-right: 0;
+        width: 100%;
+    }
+
+    body.modern-skin-dark.sidebar-mini.sidebar-collapse .sidebar-menu > li.header {
+        display: none;
+    }
+}
+
+/* --------------------------------------------------------------------------
+   5. Page header + content canvas
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .content-wrapper,
+body.modern-skin-dark .right-side {
+    background: var(--bg-2);
+}
+
+body.modern-skin-dark .content-header {
+    background: transparent;
+    padding: 20px 24px 2px;
+}
+
+body.modern-skin-dark .content-header > h1 {
+    margin: 0;
+    font-size: 22px;
+    line-height: 1.3;
+    font-weight: 650;
+    letter-spacing: -.02em;
+    color: var(--text);
+}
+
+body.modern-skin-dark .content-header > h1 > small {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-3);
+}
+
+body.modern-skin-dark .content {
+    background: transparent;
+    padding: 18px 24px 28px !important;
+}
+
+body.modern-skin-dark .main-footer {
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    color: var(--text-3);
+    font-size: 12px;
+    padding: 12px 24px;
+}
+
+body.modern-skin-dark .main-footer a {
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .breadcrumb {
+    background: transparent;
+    padding: 0 0 10px;
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .breadcrumb > li + li:before {
+    color: var(--text-3);
+    content: "/\00a0";
+}
+
+body.modern-skin-dark .breadcrumb > .active {
+    color: var(--text-3);
+}
+
+body.modern-skin-dark .notification-top-bar {
+    background: var(--warning-soft);
+    border-bottom: 1px solid var(--warning-border);
+    color: var(--warning);
+    font-size: 12.5px;
+}
+
+/* --------------------------------------------------------------------------
+   6. Cards — panels + boxes
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-xs);
+    margin-bottom: 16px;
+}
+
+body.modern-skin-dark .panel-heading {
+    background: transparent;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    padding: 12px 16px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+body.modern-skin-dark .panel-body {
+    padding: 16px;
+}
+
+body.modern-skin-dark .panel-footer {
+    background: var(--bg-2);
+    border-top: 1px solid var(--border);
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    padding: 10px 16px;
+}
+
+body.modern-skin-dark .panel > .panel-heading {
+    border-radius: 0;
+}
+
+body.modern-skin-dark .panel-primary,
+body.modern-skin-dark .panel-default,
+body.modern-skin-dark .panel-info,
+body.modern-skin-dark .panel-success,
+body.modern-skin-dark .panel-warning,
+body.modern-skin-dark .panel-danger {
+    border-color: var(--border);
+}
+
+body.modern-skin-dark .panel-success > .panel-heading,
+body.modern-skin-dark .panel-danger > .panel-heading,
+body.modern-skin-dark .panel-warning > .panel-heading,
+body.modern-skin-dark .panel-info > .panel-heading,
+body.modern-skin-dark .panel-primary > .panel-heading {
+    background: transparent;
+    border-color: transparent;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+}
+
+body.modern-skin-dark .panel-cron-success > .panel-heading,
+body.modern-skin-dark .panel-cron-warning > .panel-heading,
+body.modern-skin-dark .panel-cron-danger > .panel-heading {
+    border-radius: 0;
+}
+
+body.modern-skin-dark .box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-top: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-xs);
+    margin-bottom: 16px;
+}
+
+body.modern-skin-dark .box-header {
+    background: transparent;
+    border-bottom: 1px solid var(--border);
+    padding: 12px 16px;
+    color: var(--text);
+}
+
+body.modern-skin-dark .box-header .box-title,
+body.modern-skin-dark .box-header > .fa,
+body.modern-skin-dark .box-header > .glyphicon,
+body.modern-skin-dark .box-header > .ion {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+body.modern-skin-dark .box-body {
+    padding: 16px;
+}
+
+body.modern-skin-dark .box-footer {
+    background: var(--bg-2);
+    border-top: 1px solid var(--border);
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    padding: 10px 16px;
+}
+
+body.modern-skin-dark .box.box-solid.box-primary,
+body.modern-skin-dark .box.box-solid.box-info,
+body.modern-skin-dark .box.box-solid.box-danger,
+body.modern-skin-dark .box.box-solid.box-warning,
+body.modern-skin-dark .box.box-solid.box-default {
+    border-color: var(--border);
+}
+
+body.modern-skin-dark .box.box-solid.box-primary > .box-header,
+body.modern-skin-dark .box.box-solid.box-info > .box-header,
+body.modern-skin-dark .box.box-solid.box-danger > .box-header,
+body.modern-skin-dark .box.box-solid.box-warning > .box-header,
+body.modern-skin-dark .box.box-solid.box-default > .box-header {
+    background: transparent;
+    border-color: transparent;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+}
+
+/* the legacy purple outline on dashboard boxes */
+body.modern-skin-dark .content .row [class*=col-] .box {
+    border: 1px solid var(--border) !important;
+    border-radius: var(--radius-lg) !important;
+}
+
+body.modern-skin-dark .content .row [class*=col-] .panel {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+}
+
+/* empty-state helper used by a few widgets */
+body.modern-skin-dark .box-body > .text-center.text-muted,
+body.modern-skin-dark .panel-body > .text-center.text-muted {
+    padding: 24px 0;
+    font-size: 13px;
+}
+
+/* --------------------------------------------------------------------------
+   7. Metric cards — .small-box / .info-box
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .small-box {
+    background: var(--surface) !important;
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--border-strong);
+    border-radius: var(--radius-lg) !important;
+    -webkit-border-radius: var(--radius-lg) !important;
+    box-shadow: var(--shadow-xs);
+    color: var(--text) !important;
+    padding: 14px 16px 12px;
+    min-height: 0;
+    overflow: hidden;
+}
+
+body.modern-skin-dark .small-box.bg-aqua,
+body.modern-skin-dark .small-box.bg-blue {
+    border-left-color: var(--blue);
+}
+
+body.modern-skin-dark .small-box.bg-green {
+    border-left-color: var(--success);
+}
+
+body.modern-skin-dark .small-box.bg-yellow {
+    border-left-color: var(--warning);
+}
+
+body.modern-skin-dark .small-box.bg-red {
+    border-left-color: var(--danger);
+}
+
+body.modern-skin-dark .small-box.bg-purple {
+    border-left-color: var(--purple);
+}
+
+body.modern-skin-dark .small-box .inner {
+    padding: 0;
+}
+
+body.modern-skin-dark .small-box .inner h4 {
+    margin: 0;
+    font-size: 22px !important;
+    line-height: 1.2;
+    font-weight: 650;
+    letter-spacing: -.02em;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+}
+
+body.modern-skin-dark .small-box .inner h4 sup {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-3);
+    top: -.2em;
+    margin-right: 2px;
+}
+
+body.modern-skin-dark .small-box .inner p {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .small-box .icon {
+    top: 10px;
+    right: 10px;
+    font-size: 42px;
+    color: var(--text-3);
+    opacity: .16;
+    transition: opacity .15s ease;
+}
+
+body.modern-skin-dark .small-box:hover .icon {
+    opacity: .28;
+}
+
+body.modern-skin-dark .small-box .small-box-footer {
+    display: block;
+    margin: 10px -16px -12px;
+    padding: 8px 16px;
+    background: transparent;
+    border-top: 1px solid var(--border);
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 500;
+    text-align: left;
+}
+
+body.modern-skin-dark .small-box .small-box-footer:hover {
+    background: var(--hover);
+    color: var(--blue);
+}
+
+body.modern-skin-dark .info-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-xs);
+    min-height: 68px;
+    margin-bottom: 16px;
+}
+
+body.modern-skin-dark .info-box-icon {
+    border-radius: var(--radius) 0 0 var(--radius);
+    font-size: 22px;
+    line-height: 68px;
+    width: 60px;
+    background: var(--bg-3);
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .info-box-content {
+    padding: 12px 14px;
+    margin-left: 60px;
+}
+
+body.modern-skin-dark .info-box-text {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--text-3);
+}
+
+body.modern-skin-dark .info-box-number {
+    font-size: 20px;
+    font-weight: 650;
+    letter-spacing: -.02em;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+}
+
+/* --------------------------------------------------------------------------
+   8. Tables
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .table {
+    background: transparent;
+    color: var(--text);
+    font-size: 13px;
+    margin-bottom: 0;
+    border-color: var(--border);
+}
+
+body.modern-skin-dark .table > thead > tr > th {
+    background: var(--bg-2);
+    color: var(--text-3);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--border);
+    border-top: 0;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+body.modern-skin-dark .table > tbody > tr > td {
+    padding: 10px 12px;
+    border-top: 1px solid var(--border);
+    vertical-align: middle;
+    color: var(--text);
+    background: transparent;
+    font-variant-numeric: tabular-nums;
+}
+
+body.modern-skin-dark .table > tbody > tr > td > a {
+    color: var(--blue);
+    font-weight: 500;
+}
+
+body.modern-skin-dark .table > tbody > tr > td > a:hover {
+    color: var(--blue-hover);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+body.modern-skin-dark .table > tbody > tr:hover {
+    background: var(--hover);
+}
+
+body.modern-skin-dark .table-condensed > thead > tr > th {
+    padding: 7px 10px;
+}
+
+body.modern-skin-dark .table-condensed > tbody > tr > td {
+    padding: 7px 10px;
+}
+
+/* header cells often contain filters — keep them readable, not uppercase */
+body.modern-skin-dark .table > thead > tr > th select,
+body.modern-skin-dark .table > thead > tr > th input,
+body.modern-skin-dark .table > thead > tr > th .btn,
+body.modern-skin-dark .table > thead > tr > th a {
+    text-transform: none;
+    letter-spacing: normal;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+body.modern-skin-dark.dark-mode .table > thead > tr > th select {
+    background: transparent !important;
+    border-color: transparent !important;
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .table-bordered,
+body.modern-skin-dark .table-bordered > thead > tr > th,
+body.modern-skin-dark .table-bordered > tbody > tr > td,
+body.modern-skin-dark .table-bordered > tfoot > tr > th,
+body.modern-skin-dark .table-bordered > tfoot > tr > td {
+    border-color: var(--border);
+}
+
+body.modern-skin-dark .table-striped > tbody > tr:nth-of-type(odd) {
+    background: var(--surface-2);
+}
+
+body.modern-skin-dark .table-hover > tbody > tr:hover {
+    background: var(--hover);
+}
+
+body.modern-skin-dark .table-responsive {
+    border: 0;
+}
+
+body.modern-skin-dark .table > tfoot > tr > td,
+body.modern-skin-dark .table > tfoot > tr > th {
+    border-top: 1px solid var(--border);
+    color: var(--text-2);
+    font-weight: 600;
+}
+
+/* the legacy dark rule greys the first column — remove it */
+body.modern-skin-dark.dark-mode .table > thead > tr > th:first-child {
+    background: var(--bg-2);
+}
+
+body.modern-skin-dark.dark-mode .table > tbody > tr > td:first-child {
+    background: transparent;
+}
+
+/* phpnuxbill.css repaints first cells #4a4949 with several selectors,
+   including :last-child chains, so those need !important to be undone */
+body.modern-skin-dark.dark-mode tbody > tr > td:first-child,
+body.modern-skin-dark.dark-mode tbody > tr > th:first-child,
+body.modern-skin-dark.dark-mode tfoot > tr > td:first-child,
+body.modern-skin-dark.dark-mode tfoot > tr > th:first-child {
+    background-color: transparent !important;
+}
+
+body.modern-skin-dark.dark-mode thead > tr > th:first-child {
+    background-color: var(--bg-2) !important;
+}
+
+/* inline "sort by" selects that sit in table headers */
+body.modern-skin-dark .nux-th-select {
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background-color: transparent;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+}
+
+body.modern-skin-dark .nux-th-select:focus {
+    outline: 0;
+    box-shadow: none;
+}
+
+/* header cells that live in the body (summary rows) keep the neutral tone */
+body.modern-skin-dark .table > tbody > tr > th,
+body.modern-skin-dark .table > tfoot > tr > th {
+    background: transparent;
+    color: var(--text-2);
+}
+
+/* --------------------------------------------------------------------------
+   9. Forms
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .form-group {
+    margin-bottom: 14px;
+}
+
+body.modern-skin-dark .form-control {
+    height: 34px;
+    padding: 6px 10px;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    box-shadow: none;
+    transition: border-color .12s ease, box-shadow .12s ease;
+}
+
+body.modern-skin-dark .form-control::placeholder {
+    color: var(--text-3);
+    opacity: 1;
+}
+
+body.modern-skin-dark .form-control:hover {
+    border-color: var(--border-strong);
+}
+
+body.modern-skin-dark .form-control:focus {
+    border-color: var(--blue);
+    box-shadow: 0 0 0 3px var(--blue-ring);
+    outline: none;
+}
+
+body.modern-skin-dark .form-control[disabled],
+body.modern-skin-dark .form-control[readonly] {
+    background: var(--bg-2);
+    color: var(--text-3);
+}
+
+body.modern-skin-dark textarea.form-control {
+    height: auto;
+    min-height: 80px;
+    resize: vertical;
+}
+
+body.modern-skin-dark select.form-control {
+    height: 34px;
+    padding-right: 26px;
+}
+
+body.modern-skin-dark select.form-control[multiple],
+body.modern-skin-dark select[size] {
+    height: auto;
+}
+
+body.modern-skin-dark .input-group-addon {
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-2);
+    font-size: 12px;
+    padding: 6px 10px;
+}
+
+body.modern-skin-dark .input-group .form-control:first-child,
+body.modern-skin-dark .input-group-addon:first-child {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+body.modern-skin-dark .input-group .form-control:last-child,
+body.modern-skin-dark .input-group-addon:last-child {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+}
+
+body.modern-skin-dark .input-group-btn > .btn {
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+body.modern-skin-dark label,
+body.modern-skin-dark .control-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+    margin-bottom: 4px;
+}
+
+body.modern-skin-dark .form-horizontal .control-label {
+    padding-top: 9px;
+    text-align: right;
+}
+
+body.modern-skin-dark .help-block {
+    font-size: 11.5px;
+    color: var(--text-3);
+    margin-top: 4px;
+    margin-bottom: 0;
+}
+
+body.modern-skin-dark .has-error .form-control {
+    border-color: var(--danger);
+}
+
+body.modern-skin-dark .has-error .help-block,
+body.modern-skin-dark .has-error .control-label {
+    color: var(--danger);
+}
+
+body.modern-skin-dark .has-success .form-control {
+    border-color: var(--success);
+}
+
+body.modern-skin-dark .checkbox label,
+body.modern-skin-dark .radio label {
+    font-weight: 450;
+    font-size: 13px;
+    color: var(--text);
+}
+
+body.modern-skin-dark .checkbox input[type=checkbox],
+body.modern-skin-dark .radio input[type=radio] {
+    accent-color: var(--blue);
+    margin-top: 3px;
+}
+
+body.modern-skin-dark input[type=file] {
+    font-size: 12.5px;
+}
+
+/* --------------------------------------------------------------------------
+   10. Buttons
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 6px 12px;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.3;
+    border-radius: var(--radius-sm);
+    border: 1px solid transparent;
+    box-shadow: none;
+    transition: background-color .12s ease, border-color .12s ease, color .12s ease;
+    text-shadow: none;
+}
+
+body.modern-skin-dark .btn:active,
+body.modern-skin-dark .btn.active {
+    box-shadow: none;
+    background-image: none;
+}
+
+body.modern-skin-dark .btn:focus,
+body.modern-skin-dark .btn.focus {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--blue-ring);
+}
+
+body.modern-skin-dark .btn-xs {
+    min-height: 26px;
+    padding: 3px 8px;
+    font-size: 11.5px;
+    border-radius: 5px;
+    gap: 4px;
+}
+
+body.modern-skin-dark .btn-sm {
+    min-height: 30px;
+    padding: 4px 10px;
+    font-size: 12.5px;
+}
+
+body.modern-skin-dark .btn-lg {
+    min-height: 42px;
+    padding: 9px 16px;
+    font-size: 14px;
+}
+
+body.modern-skin-dark .btn-block {
+    display: flex;
+    width: 100%;
+}
+
+body.modern-skin-dark .btn-default {
+    background: var(--surface);
+    border-color: var(--border);
+    color: var(--text);
+}
+
+body.modern-skin-dark .btn-default:hover,
+body.modern-skin-dark .btn-default:focus,
+body.modern-skin-dark .btn-default:active,
+body.modern-skin-dark .btn-default.active {
+    background: var(--hover);
+    border-color: var(--border-strong);
+    color: var(--text);
+}
+
+/* AdminLTE ships these colours with !important, so match its weight. */
+body.modern-skin-dark .btn-primary {
+    background: var(--blue) !important;
+    border-color: var(--blue) !important;
+    color: #fff;
+}
+
+body.modern-skin-dark .btn-primary:hover,
+body.modern-skin-dark .btn-primary:focus,
+body.modern-skin-dark .btn-primary:active,
+body.modern-skin-dark .btn-primary.active {
+    background: var(--blue-hover) !important;
+    border-color: var(--blue-hover) !important;
+    color: #fff;
+}
+
+body.modern-skin-dark .btn-success {
+    background: var(--success) !important;
+    border-color: var(--success) !important;
+    color: #fff;
+}
+
+body.modern-skin-dark .btn-success:hover,
+body.modern-skin-dark .btn-success:focus,
+body.modern-skin-dark .btn-success:active {
+    background: var(--success) !important;
+    border-color: var(--success) !important;
+    filter: brightness(.94);
+    color: #fff;
+}
+
+body.modern-skin-dark .btn-info {
+    background: var(--info) !important;
+    border-color: var(--info) !important;
+    color: #fff;
+}
+
+body.modern-skin-dark .btn-info:hover,
+body.modern-skin-dark .btn-info:focus,
+body.modern-skin-dark .btn-info:active {
+    background: var(--info) !important;
+    border-color: var(--info) !important;
+    filter: brightness(.94);
+    color: #fff;
+}
+
+body.modern-skin-dark .btn-warning {
+    background: var(--warning) !important;
+    border-color: var(--warning) !important;
+    color: #fff;
+}
+
+body.modern-skin-dark .btn-warning:hover,
+body.modern-skin-dark .btn-warning:focus,
+body.modern-skin-dark .btn-warning:active {
+    background: var(--warning) !important;
+    border-color: var(--warning) !important;
+    filter: brightness(.94);
+    color: #fff;
+}
+
+body.modern-skin-dark .btn-danger {
+    background: var(--danger) !important;
+    border-color: var(--danger) !important;
+    color: #fff;
+}
+
+body.modern-skin-dark .btn-danger:hover,
+body.modern-skin-dark .btn-danger:focus,
+body.modern-skin-dark .btn-danger:active {
+    background: var(--danger) !important;
+    border-color: var(--danger) !important;
+    filter: brightness(.94);
+    color: #fff;
+}
+
+body.modern-skin-dark .btn-link {
+    background: transparent;
+    border-color: transparent;
+    color: var(--blue);
+    padding-left: 4px;
+    padding-right: 4px;
+}
+
+body.modern-skin-dark .btn-link:hover {
+    color: var(--blue-hover);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+body.modern-skin-dark .btn-flat {
+    border-radius: var(--radius-sm);
+}
+
+body.modern-skin-dark .btn-group > .btn {
+    border-radius: 0;
+}
+
+body.modern-skin-dark .btn-group > .btn:first-child {
+    border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+body.modern-skin-dark .btn-group > .btn:last-child {
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+body.modern-skin-dark .btn-group-justified > .btn-group .btn {
+    border-radius: var(--radius-sm);
+}
+
+/* the theme makes .btn inline-flex, which breaks Bootstrap's table-cell
+   justified groups — lay them out with flex instead */
+body.modern-skin-dark .btn-group-justified {
+    display: flex;
+    width: 100%;
+}
+
+body.modern-skin-dark .btn-group-justified > .btn,
+body.modern-skin-dark .btn-group-justified > .btn-group {
+    display: flex;
+    flex: 1 1 0;
+    float: none;
+    width: auto;
+    min-width: 0;
+}
+
+body.modern-skin-dark .btn-group-justified > .btn-group > .btn {
+    flex: 1 1 auto;
+}
+
+/* --------------------------------------------------------------------------
+   11. Badges + labels
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0;
+    border-radius: 999px;
+    text-shadow: none;
+}
+
+body.modern-skin-dark .label-default {
+    background: var(--bg-3);
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .label-primary {
+    background: var(--blue-soft);
+    color: var(--blue);
+}
+
+body.modern-skin-dark .label-success {
+    background: var(--success-soft);
+    color: var(--success);
+}
+
+body.modern-skin-dark .label-info {
+    background: var(--info-soft);
+    color: var(--info);
+}
+
+body.modern-skin-dark .label-warning {
+    background: var(--warning-soft);
+    color: var(--warning);
+}
+
+body.modern-skin-dark .label-danger {
+    background: var(--danger-soft);
+    color: var(--danger);
+}
+
+body.modern-skin-dark .label-light {
+    background: var(--bg-3);
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .badge {
+    background: var(--bg-3);
+    color: var(--text);
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 3px 7px;
+    border-radius: 999px;
+}
+
+/* solid utility backgrounds stay solid (used by menu counters) */
+body.modern-skin-dark .bg-green {
+    background-color: var(--success) !important;
+    color: #fff;
+}
+
+body.modern-skin-dark .bg-red {
+    background-color: var(--danger) !important;
+    color: #fff;
+}
+
+body.modern-skin-dark .bg-yellow {
+    background-color: var(--warning) !important;
+    color: #fff;
+}
+
+body.modern-skin-dark .bg-aqua {
+    background-color: var(--blue) !important;
+    color: #fff;
+}
+
+/* --------------------------------------------------------------------------
+   12. Dropdowns
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .dropdown-menu {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md);
+    padding: 5px;
+    min-width: 190px;
+    color: var(--text);
+}
+
+body.modern-skin-dark .dropdown-menu > li > a {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    color: var(--text);
+}
+
+body.modern-skin-dark .dropdown-menu > li > a:hover,
+body.modern-skin-dark .dropdown-menu > li > a:focus {
+    background: var(--hover);
+    color: var(--text);
+}
+
+body.modern-skin-dark .dropdown-menu > .active > a,
+body.modern-skin-dark .dropdown-menu > .active > a:hover {
+    background: var(--blue-soft);
+    color: var(--blue);
+}
+
+body.modern-skin-dark .dropdown-menu .divider {
+    background: var(--border);
+    margin: 4px 2px;
+}
+
+body.modern-skin-dark .dropdown-menu > li > a > .fa,
+body.modern-skin-dark .dropdown-menu > li > a > .glyphicon,
+body.modern-skin-dark .dropdown-menu > li > a > .ion,
+body.modern-skin-dark .dropdown-menu > li > a > .lucide {
+    color: var(--text-3);
+}
+
+/* --------------------------------------------------------------------------
+   13. Modals
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .modal-content {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+}
+
+body.modern-skin-dark .modal-header {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+}
+
+body.modern-skin-dark .modal-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+body.modern-skin-dark .modal-body {
+    padding: 18px;
+    color: var(--text);
+}
+
+body.modern-skin-dark .modal-footer {
+    padding: 12px 18px;
+    border-top: 1px solid var(--border);
+}
+
+body.modern-skin-dark .close {
+    color: var(--text-2);
+    opacity: .75;
+    text-shadow: none;
+}
+
+body.modern-skin-dark .close:hover,
+body.modern-skin-dark .close:focus {
+    color: var(--text);
+    opacity: 1;
+}
+
+/* --------------------------------------------------------------------------
+   14. Alerts + callouts
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .alert {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    font-size: 13px;
+    padding: 11px 14px;
+}
+
+body.modern-skin-dark .alert-success {
+    background: var(--success-soft);
+    border-color: var(--success-border);
+    color: var(--success);
+}
+
+body.modern-skin-dark .alert-info {
+    background: var(--info-soft);
+    border-color: var(--info-border);
+    color: var(--info);
+}
+
+body.modern-skin-dark .alert-warning {
+    background: var(--warning-soft);
+    border-color: var(--warning-border);
+    color: var(--warning);
+}
+
+body.modern-skin-dark .alert-danger {
+    background: var(--danger-soft);
+    border-color: var(--danger-border);
+    color: var(--danger);
+}
+
+body.modern-skin-dark .callout,
+body.modern-skin-dark .bs-callout {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left-width: 3px;
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    color: var(--text);
+}
+
+body.modern-skin-dark .callout h4,
+body.modern-skin-dark .bs-callout h4 {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    margin-top: 0;
+}
+
+body.modern-skin-dark .bs-callout-info {
+    border-left-color: var(--blue);
+}
+
+body.modern-skin-dark .bs-callout-warning {
+    border-left-color: var(--warning);
+}
+
+body.modern-skin-dark .bs-callout-danger {
+    border-left-color: var(--danger);
+}
+
+body.modern-skin-dark .bs-callout-success {
+    border-left-color: var(--success);
+}
+
+/* --------------------------------------------------------------------------
+   15. Tabs
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .nav-tabs {
+    border-bottom: 1px solid var(--border);
+}
+
+body.modern-skin-dark .nav-tabs > li > a {
+    margin: 0;
+    padding: 9px 12px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 500;
+}
+
+body.modern-skin-dark .nav-tabs > li > a:hover {
+    background: transparent;
+    border-color: transparent;
+    border-bottom-color: var(--border-strong);
+    color: var(--text);
+}
+
+body.modern-skin-dark .nav-tabs > li.active > a,
+body.modern-skin-dark .nav-tabs > li.active > a:hover,
+body.modern-skin-dark .nav-tabs > li.active > a:focus {
+    background: transparent;
+    border: 0;
+    border-bottom: 2px solid var(--blue);
+    color: var(--blue);
+}
+
+body.modern-skin-dark .nav-tabs-custom {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: none;
+}
+
+body.modern-skin-dark .nav-tabs-custom > .nav-tabs {
+    border-bottom: 1px solid var(--border);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
+body.modern-skin-dark .nav-tabs-custom > .nav-tabs > li.active {
+    border-top-color: var(--blue);
+}
+
+body.modern-skin-dark .nav-tabs-custom > .tab-content {
+    background: transparent;
+    padding: 16px;
+}
+
+/* --------------------------------------------------------------------------
+   16. Pagination
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .pagination {
+    margin: 14px 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+}
+
+body.modern-skin-dark .pagination > li > a,
+body.modern-skin-dark .pagination > li > span {
+    padding: 6px 10px;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--text-2);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+}
+
+body.modern-skin-dark .pagination > li > a:hover,
+body.modern-skin-dark .pagination > li > a:focus {
+    background: var(--hover);
+    border-color: var(--border-strong);
+    color: var(--text);
+}
+
+body.modern-skin-dark .pagination > .active > a,
+body.modern-skin-dark .pagination > .active > a:hover,
+body.modern-skin-dark .pagination > .active > a:focus,
+body.modern-skin-dark .pagination > .active > span,
+body.modern-skin-dark .pagination > .active > span:hover,
+body.modern-skin-dark .pagination > .active > span:focus {
+    background: var(--blue);
+    border-color: var(--blue);
+    color: #fff;
+}
+
+body.modern-skin-dark .pagination > .disabled > a,
+body.modern-skin-dark .pagination > .disabled > a:hover,
+body.modern-skin-dark .pagination > .disabled > a:focus,
+body.modern-skin-dark .pagination > .disabled > span,
+body.modern-skin-dark .pagination > .disabled > span:hover {
+    background: var(--surface);
+    border-color: var(--border);
+    color: var(--text-3);
+    cursor: not-allowed;
+}
+
+/* --------------------------------------------------------------------------
+   17. Select2
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .select2-container--bootstrap .select2-selection {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    box-shadow: none;
+    transition: border-color .12s ease, box-shadow .12s ease;
+}
+
+body.modern-skin-dark .select2-container--bootstrap .select2-selection--single {
+    height: 34px;
+}
+
+body.modern-skin-dark .select2-container--bootstrap .select2-selection--single .select2-selection__rendered {
+    line-height: 32px;
+    padding-left: 10px;
+    font-size: 13px;
+    color: var(--text);
+}
+
+body.modern-skin-dark .select2-container--bootstrap .select2-selection--single .select2-selection__arrow {
+    height: 32px;
+}
+
+body.modern-skin-dark .select2-container--bootstrap .select2-selection--multiple {
+    min-height: 34px;
+}
+
+body.modern-skin-dark .select2-container--bootstrap .select2-selection--multiple .select2-selection__choice {
+    background: var(--bg-3);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    color: var(--text);
+    font-size: 12px;
+    padding: 1px 6px;
+}
+
+body.modern-skin-dark .select2-container--bootstrap.select2-container--focus .select2-selection,
+body.modern-skin-dark .select2-container--bootstrap.select2-container--open .select2-selection {
+    border-color: var(--blue);
+    box-shadow: 0 0 0 3px var(--blue-ring);
+}
+
+body.modern-skin-dark .select2-dropdown {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-md);
+    color: var(--text);
+}
+
+body.modern-skin-dark .select2-container--bootstrap .select2-results__option {
+    font-size: 13px;
+    color: var(--text);
+    padding: 6px 10px;
+}
+
+body.modern-skin-dark .select2-container--bootstrap .select2-results__option--highlighted[aria-selected] {
+    background: var(--blue-soft);
+    color: var(--blue);
+}
+
+body.modern-skin-dark .select2-search--dropdown .select2-search__field {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font-size: 13px;
+}
+
+/* --------------------------------------------------------------------------
+   18. SweetAlert2
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .swal2-popup {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+    font-family: var(--font-sans);
+    font-size: 13px;
+}
+
+body.modern-skin-dark .swal2-title {
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+body.modern-skin-dark .swal2-html-container {
+    font-size: 13px;
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .swal2-confirm,
+body.modern-skin-dark .swal2-cancel {
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    font-weight: 500;
+    box-shadow: none !important;
+}
+
+body.modern-skin-dark .swal2-confirm {
+    background: var(--blue) !important;
+}
+
+body.modern-skin-dark .swal2-toast {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-md);
+}
+
+body.modern-skin-dark .swal2-toast .swal2-title {
+    font-size: 13px;
+    color: var(--text);
+}
+
+/* --------------------------------------------------------------------------
+   19. Misc components
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .progress {
+    background: var(--bg-3);
+    border-radius: 999px;
+    height: 6px;
+    box-shadow: none;
+}
+
+body.modern-skin-dark .progress-bar {
+    background-color: var(--blue);
+    box-shadow: none;
+}
+
+body.modern-skin-dark .list-group-item {
+    background: var(--surface);
+    border-color: var(--border);
+    color: var(--text);
+}
+
+body.modern-skin-dark .well {
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: none;
+}
+
+body.modern-skin-dark .page-header {
+    border-bottom-color: var(--border);
+    color: var(--text);
+}
+
+body.modern-skin-dark .tooltip-inner {
+    background: #18181b;
+    color: #f4f4f5;
+    border-radius: 5px;
+    font-size: 11px;
+    padding: 4px 8px;
+}
+
+body.modern-skin-dark .tooltip.top .tooltip-arrow {
+    border-top-color: #18181b;
+}
+
+body.modern-skin-dark .pace .pace-progress {
+    background: var(--blue);
+    height: 2px;
+}
+
+body.modern-skin-dark .pace .pace-activity {
+    border-top-color: var(--blue);
+    border-left-color: var(--blue);
+}
+
+body.modern-skin-dark .loading {
+    display: inline-block;
+    width: 13px;
+    height: 13px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: nux-spin .6s linear infinite;
+    vertical-align: -2px;
+}
+
+@keyframes nux-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+/* --------------------------------------------------------------------------
+   20. Public pages — login / register / password reset
+   -------------------------------------------------------------------------- */
+body.body-full {
+    background: var(--bg-2);
+}
+
+body.body-full .container {
+    max-width: 1080px;
+}
+
+body.body-full .form-head {
+    margin-bottom: 18px;
+}
+
+body.body-full .form-head h1,
+body.body-full .form-head .site-logo {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -.02em;
+    color: var(--text);
+    text-shadow: none !important;
+}
+
+body.body-full .form-head hr {
+    border-top-color: var(--border);
+    margin: 12px 0 0;
+}
+
+body.body-full .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+}
+
+body.body-full .panel-heading {
+    background: transparent;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    padding: 12px 16px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+body.body-full .panel-body {
+    padding: 16px;
+}
+
+body.body-full label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+}
+
+body.body-full .form-control {
+    height: 34px;
+    padding: 6px 10px;
+    font-size: 13px;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    box-shadow: none;
+}
+
+body.body-full .form-control:focus {
+    border-color: var(--blue);
+    box-shadow: 0 0 0 3px var(--blue-ring);
+}
+
+body.body-full .input-group-addon {
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    color: var(--text-2);
+}
+
+body.body-full .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 34px;
+    padding: 6px 12px;
+    font-size: 13px;
+    font-weight: 500;
+    border-radius: var(--radius-sm);
+    box-shadow: none;
+}
+
+body.body-full .btn-primary {
+    background: var(--blue) !important;
+    border-color: var(--blue) !important;
+}
+
+body.body-full .btn-primary:hover,
+body.body-full .btn-primary:focus {
+    background: var(--blue-hover) !important;
+    border-color: var(--blue-hover) !important;
+}
+
+body.body-full .btn-default {
+    background: var(--surface);
+    border-color: var(--border);
+    color: var(--text);
+}
+
+body.body-full a {
+    color: var(--blue);
+}
+
+body.body-full .btn-success {
+    background: var(--success) !important;
+    border-color: var(--success) !important;
+    color: #fff;
+}
+
+/* the login card pairs Register + Login: make Register secondary */
+body.body-full .btn-group-justified .btn-success {
+    background: var(--surface) !important;
+    border-color: var(--border) !important;
+    color: var(--text);
+}
+
+body.body-full .btn-group-justified .btn-success:hover,
+body.body-full .btn-group-justified .btn-success:focus {
+    background: var(--hover) !important;
+    border-color: var(--border-strong) !important;
+    color: var(--text);
+}
+
+/* the stock login template reserves 100px of empty space */
+body.body-full .hidden-xs[style*="height:100px"] {
+    height: 48px !important;
+}
+
+/* --------------------------------------------------------------------------
+   20b. Hardening — neutralise legacy AdminLTE rules that out-rank the theme
+   (AdminLTE paints .content .row [class*="col-"] .small-box.bg-* with
+   !important at a higher specificity, so those need the same treatment.)
+   -------------------------------------------------------------------------- */
+
+/* AdminLTE forces Nunito with !important on html/body/headings/controls */
+html body.modern-skin-dark,
+html body.body-full,
+body.modern-skin-dark h1, body.modern-skin-dark h2, body.modern-skin-dark h3,
+body.modern-skin-dark h4, body.modern-skin-dark h5, body.modern-skin-dark h6,
+body.modern-skin-dark input, body.modern-skin-dark textarea,
+body.modern-skin-dark select, body.modern-skin-dark button,
+body.modern-skin-dark optgroup, body.modern-skin-dark .select2-selection,
+body.modern-skin-dark section, body.modern-skin-dark aside,
+body.modern-skin-dark footer, body.modern-skin-dark header,
+body.body-full h1, body.body-full h2, body.body-full h3,
+body.body-full h4, body.body-full h5, body.body-full h6,
+body.body-full input, body.body-full textarea,
+body.body-full select, body.body-full button {
+    font-family: var(--font-sans) !important;
+}
+
+/* AdminLTE's control rule uses :not(#filterNavigateMenu), i.e. ID-level
+   specificity, so the override needs an ID-level :not() too */
+body.modern-skin-dark input:not(#nux-none),
+body.modern-skin-dark textarea:not(#nux-none),
+body.modern-skin-dark select:not(#nux-none),
+body.modern-skin-dark optgroup:not(#nux-none),
+body.modern-skin-dark .select2-selection:not(#nux-none),
+body.body-full input:not(#nux-none),
+body.body-full textarea:not(#nux-none),
+body.body-full select:not(#nux-none) {
+    font-family: var(--font-sans) !important;
+}
+
+/* legacy .dark-mode .input-group rules use a bright lilac border */
+body.modern-skin-dark .input-group .form-control,
+body.modern-skin-dark .input-group .input-group-addon {
+    border-color: var(--border);
+    color: var(--text);
+}
+
+body.modern-skin-dark .input-group .input-group-addon {
+    background: var(--bg-2);
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .input-group .form-control:focus {
+    border-color: var(--blue);
+}
+
+/* legacy "transition: all .5s" on controls makes dark pages flash grey */
+body.modern-skin-dark input:not(#nux-none),
+body.modern-skin-dark textarea:not(#nux-none),
+body.modern-skin-dark select:not(#nux-none),
+body.modern-skin-dark .select2-selection:not(#nux-none) {
+    transition: border-color .12s ease, box-shadow .12s ease !important;
+}
+
+/* the menu list itself keeps the rail colour, not the legacy navy */
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu,
+body.modern-skin-dark .main-sidebar .sidebar ul.sidebar-menu.tree,
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li {
+    background-color: transparent !important;
+}
+
+/* AdminLTE paints sidebar links #fff at a higher specificity than the theme */
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li > a,
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li > a > span,
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li > a > .pull-right-container > i {
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li:hover > a,
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li:hover > a > span,
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li:hover > a > .pull-right-container > i {
+    color: var(--text);
+}
+
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li.active > a,
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li.active > a > span,
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li.menu-open > a,
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li.menu-open > a > span {
+    color: var(--blue);
+}
+
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li.header {
+    color: var(--text-3);
+    background: transparent;
+}
+
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu .treeview-menu > li > a,
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu .treeview-menu > li > a > span {
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu .treeview-menu > li.active > a,
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu .treeview-menu > li.active > a > span {
+    color: var(--blue);
+}
+
+/* first column is not sticky anymore */
+body.modern-skin-dark th:first-child,
+body.modern-skin-dark td:first-child {
+    position: static;
+    background-color: transparent;
+}
+
+body.modern-skin-dark .table > thead > tr > th:first-child {
+    background: var(--bg-2);
+}
+
+/* metric cards stay neutral surfaces, colour only on the accent rail */
+body.modern-skin-dark .content .row [class*="col-"] .small-box,
+body.modern-skin-dark .content .row [class*="col-"] .small-box.bg-aqua,
+body.modern-skin-dark .content .row [class*="col-"] .small-box.bg-blue,
+body.modern-skin-dark .content .row [class*="col-"] .small-box.bg-green,
+body.modern-skin-dark .content .row [class*="col-"] .small-box.bg-yellow,
+body.modern-skin-dark .content .row [class*="col-"] .small-box.bg-red,
+body.modern-skin-dark .content .row [class*="col-"] .small-box.bg-purple,
+body.modern-skin-dark .content .row [class*="col-"] .small-box.bg-dark {
+    background: var(--surface) !important;
+    background-color: var(--surface) !important;
+    color: var(--text) !important;
+    border: 1px solid var(--border) !important;
+    border-left-width: 3px !important;
+    border-left-style: solid !important;
+    border-radius: var(--radius-lg) !important;
+    box-shadow: var(--shadow-xs);
+    padding: 14px 16px 12px;
+}
+
+body.modern-skin-dark .content .row [class*="col-"] .small-box.bg-aqua,
+body.modern-skin-dark .content .row [class*="col-"] .small-box.bg-blue {
+    border-left-color: var(--blue) !important;
+}
+
+body.modern-skin-dark .content .row [class*="col-"] .small-box.bg-green {
+    border-left-color: var(--success) !important;
+}
+
+body.modern-skin-dark .content .row [class*="col-"] .small-box.bg-yellow {
+    border-left-color: var(--warning) !important;
+}
+
+body.modern-skin-dark .content .row [class*="col-"] .small-box.bg-red {
+    border-left-color: var(--danger) !important;
+}
+
+body.modern-skin-dark .content .row [class*="col-"] .small-box.bg-purple {
+    border-left-color: var(--purple) !important;
+}
+
+body.modern-skin-dark .content .row [class*="col-"] .small-box.bg-dark {
+    border-left-color: var(--border-strong) !important;
+}
+
+body.modern-skin-dark .content .row [class*="col-"] .small-box .inner h4,
+body.modern-skin-dark .content .row [class*="col-"] .small-box h3 {
+    color: var(--text) !important;
+}
+
+body.modern-skin-dark .content .row [class*="col-"] .small-box .small-box-footer {
+    background: transparent !important;
+    color: var(--text-2) !important;
+    border-top: 1px solid var(--border);
+}
+
+body.modern-skin-dark .content .row [class*="col-"] .small-box .small-box-footer:hover {
+    background: var(--hover) !important;
+    color: var(--blue) !important;
+}
+
+body.modern-skin-dark .content .row [class*="col-"] .small-box:hover {
+    color: var(--text) !important;
+}
+
+/* the legacy striped-row highlight is too loud next to the new rails */
+body.modern-skin-dark .table-striped > tbody > tr:nth-of-type(odd) {
+    background-color: transparent;
+}
+
+/* keep alert-style table rows readable instead of flat pastel blocks */
+body.modern-skin-dark .table > tbody > tr.danger > td,
+body.modern-skin-dark .table > tbody > tr.warning > td,
+body.modern-skin-dark .table > tbody > tr.success > td {
+    background-color: transparent;
+}
+
+body.modern-skin-dark .table > tbody > tr.danger > td:first-child {
+    box-shadow: inset 2px 0 0 var(--danger);
+}
+
+body.modern-skin-dark .table > tbody > tr.warning > td:first-child {
+    box-shadow: inset 2px 0 0 var(--warning);
+}
+
+body.modern-skin-dark .table > tbody > tr.success > td:first-child {
+    box-shadow: inset 2px 0 0 var(--success);
+}
+
+/* plan lists (hotspot/pppoe) build their filters from a no-gutter grid;
+   turn it into a wrapping toolbar so the fields stop colliding */
+body.modern-skin-dark #site-search .panel-body {
+    padding: 12px;
+}
+
+body.modern-skin-dark #site-search .panel-body > .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+body.modern-skin-dark #site-search .panel-body > .row > [class*="col-"] {
+    float: none;
+    width: auto;
+    min-width: 0;
+    padding: 0 !important;
+    flex: 0 1 192px;
+}
+
+body.modern-skin-dark #site-search .panel-body > .row > [class*="col-"]:first-child {
+    flex: 1 1 230px;
+}
+
+body.modern-skin-dark #site-search .panel-body > .row > [class*="col-"]:nth-last-child(-n+2) {
+    flex: 0 0 34px;
+}
+
+body.modern-skin-dark #site-search .form-control {
+    height: 34px;
+}
+
+body.modern-skin-dark #site-search .btn-block {
+    height: 34px;
+    padding: 0;
+    line-height: 32px;
+}
+
+body.modern-skin-dark #site-search .input-group {
+    display: flex;
+    width: 100%;
+}
+
+body.modern-skin-dark #site-search .input-group .input-group-btn {
+    display: flex;
+    width: auto;
+}
+
+body.modern-skin-dark #site-search .input-group .input-group-btn > .btn {
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+body.modern-skin-dark #site-search .input-group .form-control {
+    border-radius: 0;
+}
+
+body.modern-skin-dark #site-search .input-group > .form-control:first-child {
+    border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+body.modern-skin-dark #site-search .input-group > .form-control:last-child {
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+body.modern-skin-dark #site-search .input-group > .input-group-btn:first-child > .btn {
+    border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+/* legacy red clear + green search buttons */
+body.modern-skin-dark #site-search .input-group-btn > .btn.btn-danger {
+    background: var(--bg-2) !important;
+    border-color: var(--border) !important;
+    color: var(--text-3) !important;
+}
+
+body.modern-skin-dark #site-search .input-group-btn > .btn.btn-danger:hover,
+body.modern-skin-dark #site-search .input-group-btn > .btn.btn-danger:focus {
+    background: var(--danger-soft) !important;
+    border-color: var(--danger-border) !important;
+    color: var(--danger) !important;
+}
+
+body.modern-skin-dark #site-search .btn.btn-success {
+    background: var(--blue) !important;
+    border-color: var(--blue) !important;
+    color: #fff !important;
+}
+
+body.modern-skin-dark #site-search .btn.btn-success:hover,
+body.modern-skin-dark #site-search .btn.btn-success:focus {
+    background: var(--blue-hover) !important;
+    border-color: var(--blue-hover) !important;
+}
+
+/* search attached to the field is a quiet secondary action */
+body.modern-skin-dark #site-search .input-group-btn > .btn.btn-success {
+    background: var(--surface) !important;
+    border-color: var(--border) !important;
+    color: var(--text) !important;
+}
+
+body.modern-skin-dark #site-search .input-group-btn > .btn.btn-success:hover,
+body.modern-skin-dark #site-search .input-group-btn > .btn.btn-success:focus {
+    background: var(--bg-2) !important;
+    border-color: var(--border-strong) !important;
+    color: var(--text) !important;
+}
+
+/* soft semantic labels — AdminLTE repaints these solid with !important */
+body.modern-skin-dark .label.label-default { background: var(--bg-3) !important; color: var(--text-2) !important; }
+body.modern-skin-dark .label.label-primary { background: var(--blue-soft) !important; color: var(--blue) !important; }
+body.modern-skin-dark .label.label-info { background: var(--blue-soft) !important; color: var(--blue) !important; }
+body.modern-skin-dark .label.label-success { background: var(--success-soft) !important; color: var(--success) !important; }
+body.modern-skin-dark .label.label-warning { background: var(--warning-soft) !important; color: var(--warning) !important; }
+body.modern-skin-dark .label.label-danger { background: var(--danger-soft) !important; color: var(--danger) !important; }
+
+/* sidebar counters stay small solid chips */
+body.modern-skin-dark .sidebar-menu .label {
+    padding: 3px 6px;
+    font-size: 10px;
+}
+
+/* info buttons are secondary actions: soft blue, not loud cyan */
+body.modern-skin-dark .btn.btn-info,
+body.modern-skin-dark .btn.btn-info:focus {
+    background: var(--blue-soft) !important;
+    border-color: var(--blue-soft) !important;
+    color: var(--blue) !important;
+    filter: none;
+}
+
+body.modern-skin-dark .btn.btn-info:hover,
+body.modern-skin-dark .btn.btn-info:active {
+    background: var(--blue-soft) !important;
+    border-color: var(--blue-ring) !important;
+    color: var(--blue-hover) !important;
+    filter: none;
+}
+
+/* AdminLTE colour utilities used on buttons (bg-teal, bg-navy, ...) */
+body.modern-skin-dark .btn.bg-teal,
+body.modern-skin-dark .btn.bg-navy,
+body.modern-skin-dark .btn.bg-olive,
+body.modern-skin-dark .btn.bg-maroon,
+body.modern-skin-dark .btn.bg-purple,
+body.modern-skin-dark .btn.bg-orange {
+    background: var(--surface) !important;
+    border: 1px solid var(--border) !important;
+    color: var(--text) !important;
+}
+
+/* toggle switch (phpnuxbill.css .switch/.slider) */
+body.modern-skin-dark .slider {
+    background-color: var(--border-strong);
+    transition: background-color .15s ease;
+}
+
+body.modern-skin-dark .slider:before {
+    transition: transform .15s ease;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .2);
+}
+
+body.modern-skin-dark input:checked + .slider {
+    background-color: var(--blue);
+}
+
+body.modern-skin-dark input:focus-visible + .slider {
+    box-shadow: 0 0 0 3px var(--blue-ring);
+}
+
+/* callouts with a legacy grey fill */
+body.modern-skin-dark .bs-callout.bg-gray,
+body.modern-skin-dark .callout.bg-gray {
+    background: var(--surface) !important;
+    color: var(--text-2) !important;
+}
+
+/* plan tables paint group headers with inline pastel colours */
+body.modern-skin-dark .table th[style*="background-color"] {
+    background-color: var(--bg-2) !important;
+}
+
+body.modern-skin-dark .table thead tr:first-child th[colspan] {
+    border-bottom: 1px solid var(--border);
+    color: var(--text-2);
+}
+
+/* leaflet map placeholders */
+body.modern-skin-dark .leaflet-container {
+    background: var(--bg-3);
+    border-radius: var(--radius-sm);
+}
+
+/* --------------------------------------------------------------------------
+   20c. Dashboard metric strip (widget/top_widget.tpl)
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .nux-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    margin-bottom: -16px;
+}
+
+body.modern-skin-dark .nux-metrics::before,
+body.modern-skin-dark .nux-metrics::after {
+    display: none;
+}
+
+body.modern-skin-dark .nux-metrics > [class*="col-"] {
+    float: none;
+    display: flex;
+    margin-bottom: 16px;
+    padding-left: 8px;
+    padding-right: 8px;
+}
+
+body.modern-skin-dark .nux-dash-item > .nux-metrics,
+body.modern-skin-dark .nux-metrics {
+    margin-left: -8px;
+    margin-right: -8px;
+}
+
+body.modern-skin-dark .nux-metrics > [class*="col-"] > .nux-metric {
+    flex: 1 1 auto;
+}
+
+body.modern-skin-dark .nux-metric {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    height: 100%;
+    padding: 14px 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-xs);
+    transition: border-color .12s ease, box-shadow .12s ease;
+}
+
+body.modern-skin-dark .nux-metric:hover {
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-sm);
+}
+
+body.modern-skin-dark .nux-metric-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+body.modern-skin-dark .nux-metric-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    color: var(--text-3);
+}
+
+body.modern-skin-dark .nux-metric-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-3);
+    color: var(--text-2);
+    font-size: 14px;
+    flex: 0 0 auto;
+}
+
+body.modern-skin-dark .nux-metric-icon.tone-blue {
+    background: var(--blue-soft);
+    color: var(--blue);
+}
+
+body.modern-skin-dark .nux-metric-icon.tone-green {
+    background: var(--success-soft);
+    color: var(--success);
+}
+
+body.modern-skin-dark .nux-metric-icon.tone-amber {
+    background: var(--warning-soft);
+    color: var(--warning);
+}
+
+body.modern-skin-dark .nux-metric-icon.tone-red {
+    background: var(--danger-soft);
+    color: var(--danger);
+}
+
+body.modern-skin-dark .nux-metric-value {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    font-size: 24px;
+    line-height: 1.1;
+    font-weight: 650;
+    letter-spacing: -.03em;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+}
+
+body.modern-skin-dark .nux-metric-value sup {
+    top: 0;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    color: var(--text-3);
+}
+
+body.modern-skin-dark .nux-metric-split {
+    font-size: 24px;
+    font-weight: 650;
+    letter-spacing: -.03em;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+}
+
+body.modern-skin-dark .nux-metric-split .sep {
+    color: var(--text-3);
+    font-weight: 400;
+    margin: 0 2px;
+}
+
+body.modern-skin-dark .nux-metric-split .muted {
+    color: var(--text-3);
+    font-weight: 550;
+}
+
+body.modern-skin-dark .nux-metric-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 9px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+    text-decoration: none;
+}
+
+body.modern-skin-dark .nux-metric-foot:hover,
+body.modern-skin-dark .nux-metric-foot:focus {
+    color: var(--blue);
+    text-decoration: none;
+}
+
+body.modern-skin-dark .nux-metric-foot .lucide,
+body.modern-skin-dark .nux-metric-foot i {
+    font-size: 11px;
+    opacity: .65;
+}
+
+body.modern-skin-dark .nux-metric-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    color: var(--text-3);
+}
+
+body.modern-skin-dark .nux-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--text-3);
+    display: inline-block;
+}
+
+body.modern-skin-dark .nux-dot.dot-green {
+    background: var(--success);
+}
+
+body.modern-skin-dark .nux-dot.dot-amber {
+    background: var(--warning);
+}
+
+/* --------------------------------------------------------------------------
+   20d. List toolbar (replaces the ad-hoc filter markup on list screens)
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .nux-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 10px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+}
+
+body.modern-skin-dark .nux-toolbar .nux-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+body.modern-skin-dark .nux-toolbar .nux-field > label {
+    margin: 0;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    color: var(--text-3);
+}
+
+body.modern-skin-dark .nux-toolbar .nux-field .form-control {
+    height: 32px;
+    font-size: 13px;
+}
+
+/* two selects that share one labelled field (order + direction) */
+body.modern-skin-dark .nux-pair {
+    display: flex;
+    gap: 6px;
+    min-width: 0;
+}
+
+body.modern-skin-dark .nux-pair .form-control {
+    min-width: 0 !important;
+}
+
+body.modern-skin-dark .nux-search {
+    position: relative;
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 180px;
+}
+
+body.modern-skin-dark .nux-search .form-control {
+    padding-left: 30px;
+}
+
+body.modern-skin-dark .nux-search > .search-icon {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-3);
+    font-size: 12px;
+    pointer-events: none;
+}
+
+body.modern-skin-dark .nux-toolbar-actions {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    margin-left: auto;
+}
+
+body.modern-skin-dark .nux-toolbar-actions .btn {
+    height: 32px;
+}
+
+body.modern-skin-dark .nux-table-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    font-size: 12px;
+    color: var(--text-2);
+    border-bottom: 1px solid var(--border);
+}
+
+body.modern-skin-dark .nux-table-meta select {
+    height: 28px;
+    padding: 2px 22px 2px 8px;
+    font-size: 12px;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+}
+
+body.modern-skin-dark .nux-bulkbar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+}
+
+body.modern-skin-dark .nux-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 44px 16px;
+    text-align: center;
+    color: var(--text-3);
+}
+
+body.modern-skin-dark .nux-empty .lucide,
+body.modern-skin-dark .nux-empty i {
+    font-size: 22px;
+    opacity: .55;
+}
+
+body.modern-skin-dark .nux-empty strong {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .nux-empty span {
+    font-size: 12px;
+}
+
+/* --------------------------------------------------------------------------
+   20i. Reports (ui_custom/admin/reports/list.tpl)
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .nux-report {
+    display: grid;
+    grid-template-columns: 280px minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+}
+
+body.modern-skin-dark .nux-report .box {
+    margin-bottom: 0;
+}
+
+body.modern-skin-dark .nux-report-main {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+}
+
+body.modern-skin-dark .nux-report-side .box-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+body.modern-skin-dark .nux-report-side .nux-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+body.modern-skin-dark .nux-report-side .nux-field > label {
+    margin: 0;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    color: var(--text-3);
+}
+
+body.modern-skin-dark .nux-report-side .form-control {
+    height: 32px;
+    font-size: 13px;
+}
+
+body.modern-skin-dark .nux-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-2);
+    cursor: pointer;
+}
+
+body.modern-skin-dark .nux-check input {
+    margin: 0;
+}
+
+body.modern-skin-dark .nux-chart-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+body.modern-skin-dark .nux-chart-grid .box {
+    margin: 0;
+}
+
+body.modern-skin-dark .nux-chart-grid .box-header {
+    padding: 10px 12px;
+}
+
+body.modern-skin-dark .nux-chart-grid .box-title {
+    font-size: 12px;
+    font-weight: 600;
+}
+
+body.modern-skin-dark .nux-chart-grid .box-body {
+    position: relative;
+    height: 168px;
+    padding: 8px;
+}
+
+body.modern-skin-dark .nux-chart-grid canvas {
+    max-height: 100%;
+}
+
+body.modern-skin-dark .nux-chart-line {
+    position: relative;
+    height: 280px;
+    padding: 12px;
+}
+
+body.modern-skin-dark .nux-chart-empty {
+    display: none;
+    position: absolute;
+    inset: 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-3);
+}
+
+body.modern-skin-dark .box-body.is-empty canvas {
+    display: none;
+}
+
+body.modern-skin-dark .box-body.is-empty .nux-chart-empty {
+    display: flex;
+}
+
+/* dashboard chart widgets (ui/ui/widget/graph_*.tpl) */
+body.modern-skin-dark .nux-widget-chart {
+    position: relative;
+}
+
+body.modern-skin-dark .nux-widget-chart .nux-widget-empty {
+    display: none;
+    position: absolute;
+    inset: 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--text-3);
+}
+
+body.modern-skin-dark .nux-widget-chart.is-empty {
+    min-height: 240px;
+}
+
+body.modern-skin-dark .nux-widget-chart.is-empty canvas {
+    display: none;
+}
+
+body.modern-skin-dark .nux-widget-chart.is-empty .nux-widget-empty {
+    display: flex;
+}
+
+@media (max-width: 1199px) {
+    body.modern-skin-dark .nux-chart-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 991px) {
+    body.modern-skin-dark .nux-report {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* 404 page (ui_custom admin/404.tpl, customer/404.tpl) */
+body.modern-skin-dark .nux-404,
+body.body-full .nux-404 {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 62vh;
+    padding: 24px 0;
+}
+
+body.modern-skin-dark .nux-404-card,
+body.body-full .nux-404-card {
+    width: 100%;
+    max-width: 420px;
+    padding: 32px 24px;
+    text-align: center;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+}
+
+body.modern-skin-dark .nux-404-code,
+body.body-full .nux-404-code {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .16em;
+    color: var(--text-3);
+}
+
+body.modern-skin-dark .nux-404-icon,
+body.body-full .nux-404-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    margin: 14px auto 12px;
+    border-radius: 999px;
+    background: var(--blue-soft);
+    color: var(--blue);
+    font-size: 20px;
+}
+
+body.modern-skin-dark .nux-404-card h2,
+body.body-full .nux-404-card h2 {
+    margin: 0 0 6px;
+    font-size: 18px;
+    font-weight: 650;
+    letter-spacing: -.015em;
+    color: var(--text);
+}
+
+body.modern-skin-dark .nux-404-card p,
+body.body-full .nux-404-card p {
+    margin: 0 0 20px;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--text-3);
+}
+
+/* the info row widget renders a breadcrumb of dates; keep it as quiet meta text */
+body.modern-skin-dark .content > .breadcrumb,
+body.modern-skin-dark .nux-dash-item > .breadcrumb {
+    margin: 0 0 2px;
+    padding: 0 2px;
+    background: transparent;
+    border: 0;
+    font-size: 12px;
+    color: var(--text-3);
+}
+
+body.modern-skin-dark .content > .breadcrumb > li,
+body.modern-skin-dark .nux-dash-item > .breadcrumb > li {
+    color: var(--text-3);
+}
+
+body.modern-skin-dark .content > .breadcrumb > li + li::before,
+body.modern-skin-dark .nux-dash-item > .breadcrumb > li + li::before {
+    content: "/";
+    color: var(--text-3);
+    opacity: .6;
+}
+
+body.modern-skin-dark .content > .breadcrumb > li b,
+body.modern-skin-dark .nux-dash-item > .breadcrumb > li b {
+    color: var(--text);
+    font-weight: 600;
+}
+
+/* injected empty state for data tables (ui_custom/styles/ui.js) */body.modern-skin-dark .nux-empty-row > td {
+    padding: 30px 16px !important;
+    text-align: center;
+    color: var(--text-3) !important;
+    background: var(--surface) !important;
+    border-color: var(--border) !important;
+    font-size: 12.5px;
+}
+
+body.modern-skin-dark .nux-empty-row:hover > td {
+    background: var(--surface) !important;
+}
+
+body.modern-skin-dark .nux-empty-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+body.modern-skin-dark .nux-empty-icon {
+    width: 16px;
+    height: 16px;
+    background: var(--text-3);
+    opacity: .8;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12h-6l-2 3h-4l-2-3H2'/%3E%3Cpath d='M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12h-6l-2 3h-4l-2-3H2'/%3E%3Cpath d='M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* status pills (used in tables) */
+body.modern-skin-dark .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    border: 1px solid var(--border);
+    background: var(--bg-2);
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .pill::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: .8;
+}
+
+body.modern-skin-dark .pill.pill-success {
+    background: var(--success-soft);
+    border-color: var(--success-border);
+    color: var(--success);
+}
+
+body.modern-skin-dark .pill.pill-warning {
+    background: var(--warning-soft);
+    border-color: var(--warning-border);
+    color: var(--warning);
+}
+
+body.modern-skin-dark .pill.pill-danger {
+    background: var(--danger-soft);
+    border-color: var(--danger-border);
+    color: var(--danger);
+}
+
+body.modern-skin-dark .pill.pill-info {
+    background: var(--blue-soft);
+    border-color: var(--blue-ring);
+    color: var(--blue);
+}
+
+/* row action buttons keep their compact size */
+body.modern-skin-dark .table .btn-xs {
+    height: 24px;
+    padding: 0 8px;
+    font-size: 11.5px;
+    line-height: 22px;
+    border-radius: var(--radius-sm);
+}
+
+/* table actions read as soft chips instead of solid blocks */
+body.modern-skin-dark .table .btn-success {
+    background: var(--success-soft) !important;
+    border-color: var(--success-border) !important;
+    color: var(--success) !important;
+}
+
+body.modern-skin-dark .table .btn-success:hover,
+body.modern-skin-dark .table .btn-success:focus {
+    background: var(--success) !important;
+    border-color: var(--success) !important;
+    color: #fff !important;
+}
+
+body.modern-skin-dark .table .btn-danger {
+    background: var(--danger-soft) !important;
+    border-color: var(--danger-border) !important;
+    color: var(--danger) !important;
+}
+
+body.modern-skin-dark .table .btn-danger:hover,
+body.modern-skin-dark .table .btn-danger:focus {
+    background: var(--danger) !important;
+    border-color: var(--danger) !important;
+    color: #fff !important;
+}
+
+body.modern-skin-dark .table .btn-warning {
+    background: var(--warning-soft) !important;
+    border-color: var(--warning-border) !important;
+    color: var(--warning) !important;
+}
+
+body.modern-skin-dark .table .btn-warning:hover,
+body.modern-skin-dark .table .btn-warning:focus {
+    background: var(--warning) !important;
+    border-color: var(--warning) !important;
+    color: #fff !important;
+}
+
+/* --------------------------------------------------------------------------
+   20e. Dashboard responsive grid
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .nux-dash-grid {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+}
+
+body.modern-skin-dark .nux-dash-item {
+    min-width: 0;
+}
+
+body.modern-skin-dark .nux-dash-item.nux-span-12 {
+    grid-column: span 12;
+}
+
+body.modern-skin-dark .nux-dash-item.nux-span-6 {
+    grid-column: span 6;
+}
+
+/* widgets bring their own row/col wrappers: flatten them inside the grid */
+body.modern-skin-dark .nux-dash-item > .row:not(.nux-metrics) {
+    margin-left: 0;
+    margin-right: 0;
+}
+
+body.modern-skin-dark .nux-dash-item > .row:not(.nux-metrics) > [class*="col-"] {
+    padding-left: 0;
+    padding-right: 0;
+}
+
+body.modern-skin-dark .nux-dash-item > .panel,
+body.modern-skin-dark .nux-dash-item > .box {
+    margin-bottom: 0;
+}
+
+body.modern-skin-dark .nux-dash-item .panel:last-child,
+body.modern-skin-dark .nux-dash-item .box:last-child {
+    margin-bottom: 0;
+}
+
+/* cron / router health panels read as status strips, not blank cards */
+body.modern-skin-dark .panel-cron-danger,
+body.modern-skin-dark .panel-cron-warning,
+body.modern-skin-dark .panel-cron-success {
+    border-left: 3px solid var(--border-strong);
+}
+
+body.modern-skin-dark .panel-cron-danger {
+    border-left-color: var(--danger);
+}
+
+body.modern-skin-dark .panel-cron-warning {
+    border-left-color: var(--warning);
+}
+
+body.modern-skin-dark .panel-cron-success {
+    border-left-color: var(--success);
+}
+
+body.modern-skin-dark .panel-cron-danger > .panel-heading,
+body.modern-skin-dark .panel-cron-warning > .panel-heading,
+body.modern-skin-dark .panel-cron-success > .panel-heading {
+    border-bottom: 0;
+    font-weight: 500;
+    font-size: 12.5px;
+}
+
+body.modern-skin-dark .panel-cron-danger > .panel-heading {
+    color: var(--danger);
+}
+
+body.modern-skin-dark .panel-cron-warning > .panel-heading {
+    color: var(--warning);
+}
+
+body.modern-skin-dark .panel-cron-success > .panel-heading {
+    color: var(--success);
+}
+
+/* --------------------------------------------------------------------------
+   20g. Profile / detail views (customer view, package cards)
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .box-profile .profile-user-img {
+    width: 72px;
+    height: 72px;
+    object-fit: cover;
+    padding: 2px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    cursor: pointer;
+}
+
+body.modern-skin-dark .box-profile .profile-username {
+    margin: 10px 0 14px;
+    font-size: 16px;
+    font-weight: 650;
+    letter-spacing: -.015em;
+    color: var(--text);
+}
+
+body.modern-skin-dark .box-profile > h4 {
+    font-size: 13.5px;
+    font-weight: 600;
+    margin: 0 0 12px;
+    color: var(--text);
+}
+
+body.modern-skin-dark .list-group-unbordered {
+    margin: 0 0 14px;
+}
+
+body.modern-skin-dark .list-group-unbordered > .list-group-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 36px;
+    padding: 8px 0;
+    background: transparent;
+    border: 0;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    font-size: 13px;
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .list-group-unbordered > .list-group-item:first-child {
+    border-top: 0;
+}
+
+body.modern-skin-dark .list-group-unbordered > .list-group-item > b {
+    font-weight: 500;
+    color: var(--text-2);
+    flex: 0 0 auto;
+}
+
+body.modern-skin-dark .list-group-unbordered > .list-group-item > .pull-right {
+    float: none !important;
+    margin-left: auto;
+    text-align: right;
+    color: var(--text);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+body.modern-skin-dark .list-group-unbordered > .list-group-item > input.pull-right {
+    background: transparent;
+    color: var(--text);
+    font-family: var(--font-mono) !important;
+    font-size: 12px;
+    max-width: 60%;
+}
+
+/* the map sits under the coordinates row */
+body.modern-skin-dark .list-group-unbordered > .list-group-item:has(#map) {
+    flex-wrap: wrap;
+}
+
+body.modern-skin-dark .list-group-unbordered #map {
+    flex: 0 0 100%;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+}
+
+body.modern-skin-dark .nux-profile-actions {
+    display: flex;
+    gap: 8px;
+}
+
+body.modern-skin-dark .nux-profile-actions > .btn:first-child {
+    flex: 1 1 auto;
+}
+
+body.modern-skin-dark .nux-page-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+}
+
+body.modern-skin-dark .nux-page-actions .nux-spacer {
+    flex: 1 1 auto;
+}
+
+body.modern-skin-dark .btn.nux-btn-danger {
+    color: var(--danger);
+}
+
+body.modern-skin-dark .btn.nux-btn-danger:hover,
+body.modern-skin-dark .btn.nux-btn-danger:focus {
+    background: var(--danger-soft);
+    border-color: var(--danger-border);
+    color: var(--danger);
+}
+
+/* tabs sitting directly on a box (customer history) */
+body.modern-skin-dark .box > .nav-tabs {
+    padding: 0 12px;
+    border-bottom: 1px solid var(--border);
+}
+
+/* the legacy stylesheet paints the dark-mode sun yellow */
+body.modern-skin-dark .toggle-container .toggle-icon,
+body.modern-skin-dark.dark-mode .toggle-container .toggle-icon {
+    color: var(--text-2);
+}
+
+/* customer portal: the footer script writes an emoji into #toggleIcon;
+   hide the glyph and draw a neutral icon that follows .dark-mode */
+body.modern-skin-dark i.toggle-icon#toggleIcon {
+    display: inline-block;
+    width: 18px;
+    height: 18px;
+    font-size: 0;
+    line-height: 0;
+    vertical-align: middle;
+    cursor: pointer;
+}
+
+body.modern-skin-dark i.toggle-icon#toggleIcon::before {
+    content: "";
+    display: block;
+    width: 18px;
+    height: 18px;
+    background: var(--text-2);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+body.modern-skin-dark.dark-mode i.toggle-icon#toggleIcon::before {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3Cpath d='M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3Cpath d='M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41'/%3E%3C/svg%3E");
+}
+
+/* --------------------------------------------------------------------------
+   20h. Customer public pages (login, register, forgot)
+   -------------------------------------------------------------------------- */
+body.body-full .nux-public-head {
+    display: flex;
+    justify-content: center;
+    padding: 28px 0 4px;
+}
+
+body.body-full .nux-public-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -.015em;
+    color: var(--text);
+}
+
+body.body-full .nux-public-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius);
+    background: var(--blue);
+    color: #fff;
+    font-size: 15px;
+}
+
+/* neutral panels instead of the coloured AdminLTE headings */
+body.body-full .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+}
+
+body.body-full .panel.panel-primary,
+body.body-full .panel.panel-info {
+    border-color: var(--border);
+}
+
+body.body-full .panel-primary > .panel-heading,
+body.body-full .panel-info > .panel-heading {
+    background: transparent !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--border) !important;
+    color: var(--text) !important;
+    padding: 12px 16px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+body.body-full .panel-body {
+    padding: 16px;
+}
+
+body.body-full .panel-footer {
+    background: var(--bg-2);
+    border-top: 1px solid var(--border);
+    padding: 12px 16px;
+    color: var(--text-2);
+}
+
+body.body-full .form-control {
+    height: 36px;
+    padding: 6px 10px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    box-shadow: none;
+    color: var(--text);
+    font-size: 13px;
+}
+
+/* AdminLTE paints inputs white through :not(#filterNavigateMenu) */
+body.body-full input.form-control:not(#nux-none),
+body.body-full textarea.form-control:not(#nux-none),
+body.body-full select.form-control:not(#nux-none) {
+    background-color: var(--surface) !important;
+    color: var(--text) !important;
+    transition: border-color .12s ease, box-shadow .12s ease !important;
+}
+
+body.body-full .form-control::placeholder {
+    color: var(--text-3);
+    opacity: 1;
+}
+
+body.body-full .form-control:focus {
+    border-color: var(--blue);
+    box-shadow: 0 0 0 3px var(--blue-ring);
+}
+
+body.body-full .input-group-addon {
+    background: var(--bg-2);
+    border-color: var(--border-strong);
+    color: var(--text-3);
+    border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+body.body-full label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+}
+
+body.body-full .btn {
+    height: 36px;
+    border-radius: var(--radius-sm);
+    font-weight: 500;
+}
+
+/* public pages keep semantic colour but in the soft, low-noise variant */
+body.body-full .btn.btn-warning,
+body.body-full .btn.btn-warning:hover,
+body.body-full .btn.btn-warning:focus {
+    background: var(--warning-soft) !important;
+    border-color: var(--warning-border) !important;
+    color: var(--warning) !important;
+}
+
+body.body-full .btn.btn-success,
+body.body-full .btn.btn-success:hover,
+body.body-full .btn.btn-success:focus {
+    background: var(--success-soft) !important;
+    border-color: var(--success-border) !important;
+    color: var(--success) !important;
+}
+
+body.body-full .btn.btn-danger,
+body.body-full .btn.btn-danger:hover,
+body.body-full .btn.btn-danger:focus {
+    background: var(--danger-soft) !important;
+    border-color: var(--danger-border) !important;
+    color: var(--danger) !important;
+}
+
+body.body-full .btn.btn-info,
+body.body-full .btn.btn-info:hover,
+body.body-full .btn.btn-info:focus {
+    background: var(--blue-soft) !important;
+    border-color: var(--blue-soft) !important;
+    color: var(--blue) !important;
+}
+
+/* two column auth layout (ui_custom/customer/login.tpl) */
+body.body-full .nux-portal-auth {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+    max-width: 900px;
+    margin: 10px auto 40px;
+}
+
+body.body-full .nux-portal-card {
+    padding: 22px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+}
+
+body.body-full .nux-portal-card h2 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 650;
+    letter-spacing: -.02em;
+    color: var(--text);
+}
+
+body.body-full .nux-portal-sub {
+    margin: 4px 0 18px;
+    font-size: 12.5px;
+    color: var(--text-3);
+}
+
+body.body-full .nux-portal-card .btn + .btn {
+    margin-top: 8px;
+}
+
+body.body-full .nux-portal-links {
+    margin-top: 14px;
+    text-align: center;
+    font-size: 12.5px;
+}
+
+body.body-full .nux-portal-legal {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 10px;
+    font-size: 12px;
+    color: var(--text-3);
+}
+
+@media (max-width: 767px) {
+    body.body-full .nux-portal-auth {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    body.body-full .nux-portal-intro {
+        order: 2;
+    }
+
+    body.body-full .nux-portal-card {
+        order: 1;
+    }
+}
+
+/* --------------------------------------------------------------------------
+   20f. Admin sign-in (ui_custom/admin/admin/login.tpl)
+   -------------------------------------------------------------------------- */
+body.nux-auth {
+    min-height: 100vh;
+    background: var(--bg-2);
+}
+
+body.nux-auth .nux-auth-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    min-height: 100vh;
+    padding: 32px 16px;
+}
+
+body.nux-auth .nux-auth-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -.015em;
+    color: var(--text);
+}
+
+body.nux-auth .nux-auth-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius);
+    background: var(--blue);
+    color: #fff;
+    font-size: 16px;
+}
+
+body.nux-auth .nux-auth-card {
+    width: 100%;
+    max-width: 360px;
+    padding: 24px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+}
+
+body.nux-auth .nux-auth-card h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 650;
+    letter-spacing: -.02em;
+    color: var(--text);
+}
+
+body.nux-auth .nux-auth-sub {
+    margin: 4px 0 18px;
+    font-size: 12.5px;
+    color: var(--text-3);
+}
+
+body.nux-auth .nux-auth-card .btn {
+    height: 36px;
+    margin-top: 4px;
+}
+
+body.nux-auth .nux-auth-card .alert {
+    font-size: 12.5px;
+    padding: 8px 12px;
+}
+
+body.nux-auth .nux-auth-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--text-2);
+}
+
+body.nux-auth .nux-auth-back:hover {
+    color: var(--blue);
+}
+
+/* error page (ui_custom/admin/error.tpl) */
+body.nux-auth .nux-error-card {
+    max-width: 720px;
+}
+
+body.nux-auth .nux-error-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+body.nux-auth .nux-error-msg {
+    max-height: 280px;
+    overflow: auto;
+    padding: 10px 12px;
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+
+body.nux-auth .nux-error-msg pre {
+    margin: 8px 0 0;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    white-space: pre-wrap;
+    font-size: 11.5px;
+    color: var(--text-2);
+}
+
+body.nux-auth .nux-error-sub {
+    margin: 18px 0 6px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+body.nux-auth .nux-error-list {
+    margin: 0 0 8px;
+    padding-left: 18px;
+    font-size: 13px;
+    color: var(--text-2);
+}
+
+body.nux-auth .nux-error-list li {
+    margin: 3px 0;
+}
+
+body.nux-auth .nux-error-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+}
+
+body.nux-auth .nux-error-actions .nux-spacer {
+    flex: 1 1 auto;
+}
+
+body.nux-auth .nux-error-help {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+    font-size: 12px;
+    color: var(--text-3);
+}
+
+/* --------------------------------------------------------------------------
+   21. Responsive
+   -------------------------------------------------------------------------- */
+@media (max-width: 1199px) {
+    body.modern-skin-dark .nux-dash-item.nux-span-6 {
+        grid-column: span 12;
+    }
+}
+
+@media (max-width: 991px) {
+    body.modern-skin-dark .content-header {
+        padding: 16px 16px 2px;
+    }
+
+    body.modern-skin-dark .content {
+        padding: 14px 16px 22px !important;
+    }
+
+    body.modern-skin-dark .main-footer {
+        padding: 10px 16px;
+    }
+}
+
+@media (max-width: 767px) {
+    body.modern-skin-dark .content-header > h1 {
+        font-size: 19px;
+    }
+
+    body.modern-skin-dark .panel-body,
+    body.modern-skin-dark .box-body {
+        padding: 12px;
+    }
+
+    body.modern-skin-dark .panel-heading,
+    body.modern-skin-dark .box-header {
+        padding: 10px 12px;
+    }
+
+    body.modern-skin-dark .small-box {
+        padding: 12px 14px 10px;
+    }
+
+    body.modern-skin-dark .small-box .inner h4 {
+        font-size: 19px !important;
+    }
+
+    body.modern-skin-dark .small-box .small-box-footer {
+        margin: 8px -14px -10px;
+        padding: 7px 14px;
+    }
+
+    /* keep wide data tables usable without breaking the layout */
+    body.modern-skin-dark .table-responsive {
+        -webkit-overflow-scrolling: touch;
+    }
+
+    body.modern-skin-dark .main-footer {
+        text-align: center;
+        font-size: 11px;
+    }
+
+    body.modern-skin-dark .main-footer .pull-right {
+        float: none !important;
+        display: block;
+        margin-bottom: 4px;
+    }
+
+    body.body-full .container {
+        padding-left: 16px;
+        padding-right: 16px;
+    }
+
+    body.body-full .hidden-xs[style*="height"] {
+        display: none !important;
+    }
+
+    /* list toolbar stacks; selects share a row, actions span full width */
+    body.modern-skin-dark .nux-toolbar {
+        padding: 12px;
+    }
+
+    body.modern-skin-dark .nux-toolbar > .nux-field {
+        flex: 1 1 calc(50% - 5px);
+        min-width: 0;
+    }
+
+    body.modern-skin-dark .nux-toolbar > .nux-field:first-child {
+        flex-basis: 100%;
+    }
+
+    /* the order field holds two selects, so it needs the full row */
+    body.modern-skin-dark .nux-toolbar > .nux-field.nux-field-pair {
+        flex-basis: 100%;
+    }
+
+    /* wide tables scroll sideways; keep empty states readable at scroll 0 */
+    body.modern-skin-dark .nux-empty-row > td {
+        text-align: left !important;
+    }
+
+    body.modern-skin-dark .nux-empty {
+        align-items: flex-start;
+        text-align: left;
+        padding-left: 16px;
+        padding-right: 16px;
+    }
+
+    body.modern-skin-dark .nux-toolbar .nux-field .form-control {
+        min-width: 0 !important;
+        width: 100%;
+    }
+
+    body.modern-skin-dark .nux-toolbar-actions {
+        flex: 1 1 100%;
+        margin-left: 0;
+    }
+
+    body.modern-skin-dark .nux-toolbar-actions .btn {
+        flex: 1 1 0;
+        height: 36px;
+    }
+
+    /* metric cards: two-up with tighter type */
+    body.modern-skin-dark .nux-metrics > [class*="col-"] {
+        padding-left: 6px;
+        padding-right: 6px;
+        margin-bottom: 12px;
+    }
+
+    body.modern-skin-dark .nux-metrics {
+        margin-left: -6px;
+        margin-right: -6px;
+        margin-bottom: -12px;
+    }
+
+    body.modern-skin-dark .nux-metric {
+        padding: 12px;
+        gap: 8px;
+    }
+
+    body.modern-skin-dark .nux-metric-value,
+    body.modern-skin-dark .nux-metric-split {
+        font-size: 20px;
+    }
+
+    body.modern-skin-dark .nux-metric-label {
+        font-size: 10px;
+    }
+
+    body.modern-skin-dark .nux-dash-grid {
+        gap: 12px;
+    }
+
+    /* page action bars wrap into full-width touch targets */
+    body.modern-skin-dark .nux-page-actions .nux-spacer {
+        display: none;
+    }
+
+    body.modern-skin-dark .nux-page-actions > .btn {
+        flex: 1 1 calc(50% - 4px);
+        min-height: 36px;
+    }
+
+    body.modern-skin-dark .nux-bulkbar .btn {
+        width: 100%;
+        min-height: 36px;
+    }
+
+    body.modern-skin-dark .table .btn-group-xs > .btn {
+        min-width: 30px;
+        height: 30px;
+        line-height: 28px;
+    }
+}
+
+/* --------------------------------------------------------------------------
+   20j. Settings accordion (admin/settings/app.tpl)
+   Legacy markup nests one .panel per section and repeats id="accordion",
+   so the styling targets the form instead of the ids.
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .content form[action*="settings/app-post"] > .panel,
+body.modern-skin-dark .content form[action*="settings/app-post"] .panel {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    margin: 0;
+    padding: 0;
+}
+
+body.modern-skin-dark .content form[action*="settings/app-post"] .panel-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 0;
+    margin: 0 0 10px;
+    transition: border-color .15s ease;
+}
+
+body.modern-skin-dark .content form[action*="settings/app-post"] .panel-heading:hover {
+    border-color: var(--border-strong);
+}
+
+body.modern-skin-dark .content form[action*="settings/app-post"] .panel-title {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    padding-right: 14px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1;
+}
+
+body.modern-skin-dark .content form[action*="settings/app-post"] .panel-heading .btn-group {
+    float: none;
+    display: flex;
+    flex: none;
+    gap: 4px;
+    margin: 0;
+}
+
+body.modern-skin-dark .content form[action*="settings/app-post"] .panel-heading .btn-xs {
+    height: 24px;
+    padding: 0 9px;
+    background: var(--bg-2) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: var(--radius-sm);
+    color: var(--text-2) !important;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 22px;
+}
+
+body.modern-skin-dark .content form[action*="settings/app-post"] .panel-heading .btn-xs:hover,
+body.modern-skin-dark .content form[action*="settings/app-post"] .panel-heading .btn-xs:focus {
+    background: var(--surface) !important;
+    border-color: var(--border-strong) !important;
+    color: var(--text) !important;
+    filter: none;
+}
+
+body.modern-skin-dark .content form[action*="settings/app-post"] .panel-title > a {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 16px;
+    color: var(--text);
+    text-decoration: none;
+}
+
+body.modern-skin-dark .content form[action*="settings/app-post"] .panel-title::after {
+    content: '';
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin-top: -4px;
+    border-right: 1.5px solid var(--text-3);
+    border-bottom: 1.5px solid var(--text-3);
+    transform: rotate(45deg);
+    transition: transform .18s ease, margin .18s ease;
+}
+
+body.modern-skin-dark .content form[action*="settings/app-post"] .panel-heading:has(+ .panel-collapse.in) .panel-title::after {
+    margin-top: 3px;
+    transform: rotate(-135deg);
+}
+
+body.modern-skin-dark .content form[action*="settings/app-post"] .panel-heading:has(+ .panel-collapse.in) {
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    margin-bottom: 0;
+}
+
+body.modern-skin-dark .content form[action*="settings/app-post"] .panel-collapse > .panel-body {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-top: 0;
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    margin: 0 0 10px;
+    padding: 18px 16px 6px;
+}
+
+body.modern-skin-dark .content form[action*="settings/app-post"] .form-group {
+    margin-bottom: 12px;
+}
+
+body.modern-skin-dark .content form[action*="settings/app-post"] .form-horizontal .control-label {
+    padding-top: 8px;
+}
+
+body.modern-skin-dark .content form[action*="settings/app-post"] .panel-body > .btn-block {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    min-width: 150px;
+    margin: 2px 0 12px;
+}
+
+@media (max-width: 767px) {
+    body.modern-skin-dark .content form[action*="settings/app-post"] .panel-title > a {
+        padding: 12px 14px;
+    }
+
+    body.modern-skin-dark .content form[action*="settings/app-post"] .panel-collapse > .panel-body {
+        padding: 14px 12px 4px;
+    }
+
+    body.modern-skin-dark .content form[action*="settings/app-post"] .panel-body > .btn-block {
+        width: 100%;
+    }
+}
+
+/* --------------------------------------------------------------------------
+   20k. Widget manager (ui_custom/admin/settings/widgets.tpl)
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .nux-widgets-tabs {
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 16px;
+}
+
+body.modern-skin-dark .nux-widgets-tabs > li {
+    float: none;
+    display: inline-block;
+    width: auto;
+}
+
+body.modern-skin-dark .nux-widgets-tabs > li > a {
+    margin: 0;
+    padding: 10px 18px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 500;
+}
+
+body.modern-skin-dark .nux-widgets-tabs > li > a:hover {
+    border-bottom-color: var(--border-strong);
+    background: transparent;
+    color: var(--text);
+}
+
+body.modern-skin-dark .nux-widgets-tabs > li.active > a,
+body.modern-skin-dark .nux-widgets-tabs > li.active > a:hover,
+body.modern-skin-dark .nux-widgets-tabs > li.active > a:focus {
+    border: 0;
+    border-bottom: 2px solid var(--blue);
+    background: transparent;
+    color: var(--blue);
+}
+
+body.modern-skin-dark .nux-widget-area {
+    margin-bottom: 14px;
+}
+
+body.modern-skin-dark .nux-widget-area > .panel-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+}
+
+body.modern-skin-dark .nux-widget-card {
+    margin: 0;
+    box-shadow: none;
+}
+
+body.modern-skin-dark .nux-widget-card > .panel-heading {
+    padding: 10px 12px;
+    font-size: 12.5px;
+}
+
+body.modern-skin-dark .nux-widget-name {
+    padding: 9px 12px;
+    font-size: 12px;
+    color: var(--text-3);
+}
+
+body.modern-skin-dark .nux-widget-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px 12px;
+}
+
+body.modern-skin-dark .nux-widget-row .input-group {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+body.modern-skin-dark .nux-widget-row .input-group-addon {
+    padding: 0 9px;
+    background: var(--bg-2);
+    border-color: var(--border);
+    color: var(--text-3);
+    font-size: 11.5px;
+}
+
+body.modern-skin-dark .nux-widget-row .form-control {
+    height: 30px;
+    font-size: 12.5px;
+}
+
+body.modern-skin-dark .nux-widget-row .btn-group {
+    flex: none;
+}
+
+body.modern-skin-dark .nux-widget-row .btn {
+    min-height: 30px;
+    height: 30px;
+    padding: 0 9px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text-2);
+    font-size: 12px;
+}
+
+body.modern-skin-dark .nux-widget-row .btn:hover {
+    background: var(--bg-2);
+    border-color: var(--border-strong);
+    color: var(--text);
+}
+
+body.modern-skin-dark .nux-widget-row .nux-icon-danger:hover {
+    background: var(--danger-soft);
+    border-color: var(--danger-border);
+    color: var(--danger);
+}
+
+body.modern-skin-dark .nux-structure .btn {
+    height: 30px;
+    padding: 0;
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    color: var(--text-2);
+    font-size: 12px;
+    line-height: 28px;
+}
+
+body.modern-skin-dark .nux-structure .btn:hover {
+    background: var(--surface);
+    border-color: var(--border-strong);
+    color: var(--text);
+}
+
+body.modern-skin-dark .nux-widgets .panel-footer {
+    padding: 10px;
+}
+
+body.modern-skin-dark .nux-widgets .panel-footer .btn-group-justified > .btn-group {
+    flex: 1 1 auto;
+}
+
+body.modern-skin-dark .nux-widgets .panel-footer .btn-group-justified > .btn {
+    flex: 0 0 auto;
+    min-width: 0;
+    padding: 0 12px;
+}
+
+body.modern-skin-dark .nux-widgets .panel-footer .btn-info {
+    background: var(--surface) !important;
+    border: 1px solid var(--border) !important;
+    color: var(--text) !important;
+}
+
+body.modern-skin-dark .nux-widgets .panel-footer .btn-info:hover {
+    background: var(--bg-2) !important;
+    border-color: var(--border-strong) !important;
+}
+
+body.modern-skin-dark .nux-widgets .panel-footer .btn-group-justified > .btn-group > .btn {
+    width: 100%;
+}
+
+body.modern-skin-dark .nux-widgets .panel-footer .btn {
+    height: 30px;
+    min-height: 30px;
+    font-size: 12px;
+}
+
+/* --------------------------------------------------------------------------
+   20l. Installed devices (ui_custom/admin/settings/devices.tpl)
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .nux-devices {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+    margin: 0;
+}
+
+body.modern-skin-dark .nux-devices::before,
+body.modern-skin-dark .nux-devices::after {
+    content: none;
+    display: none;
+}
+
+body.modern-skin-dark .nux-devices > [class*="col-"] {
+    width: auto;
+    float: none;
+    padding: 0;
+}
+
+body.modern-skin-dark .nux-device-card {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    margin: 0;
+}
+
+body.modern-skin-dark .nux-device-card > .panel-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px;
+}
+
+body.modern-skin-dark .nux-device-card > .panel-heading small {
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--text-3);
+}
+
+body.modern-skin-dark .nux-device-card > .panel-body {
+    flex: 1 1 auto;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .nux-device-card > .panel-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+body.modern-skin-dark .nux-device-card > .panel-footer .label {
+    margin: 0;
+}
+
+@media (max-width: 1199px) {
+    body.modern-skin-dark .nux-devices {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 767px) {
+    body.modern-skin-dark .nux-devices {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* --------------------------------------------------------------------------
+   20m. Coupons (ui_custom/admin/coupons/list.tpl)
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .nux-code {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text);
+    letter-spacing: .02em;
+}
+
+body.modern-skin-dark .table td .btn-group {
+    display: inline-flex;
+    gap: 4px;
+}
+
+body.modern-skin-dark .table td .btn-group > .btn {
+    border-radius: var(--radius-sm) !important;
+}
+
+/* --------------------------------------------------------------------------
+   20n. Plugin manager + payment gateway list
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .nux-pm-hint {
+    margin: 0 0 12px;
+    font-size: 12.5px;
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .nux-pm-installer .panel-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+body.modern-skin-dark .nux-pm-installer-actions {
+    display: inline-flex;
+    gap: 6px;
+}
+
+body.modern-skin-dark .nux-pm-installer-actions .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+body.modern-skin-dark .nux-pm-installer-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+}
+
+body.modern-skin-dark .nux-pm-upload {
+    flex: 1 1 240px;
+    min-width: 200px;
+}
+
+body.modern-skin-dark .nux-pm-upload input[type="file"] {
+    display: block;
+    width: 100%;
+    padding: 5px 8px;
+    font-size: 12.5px;
+    color: var(--text-2);
+    background: var(--surface);
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+}
+
+body.modern-skin-dark .nux-pm-upload input[type="file"]:hover {
+    border-color: var(--blue);
+}
+
+body.modern-skin-dark .nux-pm-upload input[type="file"]::file-selector-button {
+    margin-right: 10px;
+    padding: 4px 10px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text);
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+body.modern-skin-dark .nux-pm-installer-submit .btn {
+    min-width: 96px;
+}
+
+body.modern-skin-dark .nux-pm {
+    margin-top: 4px;
+}
+
+body.modern-skin-dark .nux-pm > .nav-tabs {
+    margin-bottom: 0;
+    border-bottom: 1px solid var(--border);
+}
+
+body.modern-skin-dark .nux-pm-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 14px;
+    padding: 16px 0 4px;
+}
+
+body.modern-skin-dark .nux-pm-card {
+    display: flex;
+    flex-direction: column;
+    padding: 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-xs);
+}
+
+body.modern-skin-dark .nux-pm-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+body.modern-skin-dark .nux-pm-name {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--text);
+}
+
+body.modern-skin-dark .nux-pm-del {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
+    border-radius: var(--radius-sm);
+    color: var(--text-3);
+    text-decoration: none;
+}
+
+body.modern-skin-dark .nux-pm-del:hover {
+    background: var(--danger-soft);
+    color: var(--danger);
+}
+
+body.modern-skin-dark .nux-pm-desc {
+    margin: 8px 0 10px;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--text-2);
+    display: -webkit-box;
+    -webkit-line-clamp: 5;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+body.modern-skin-dark .nux-pm-meta {
+    margin-top: auto;
+    margin-bottom: 10px;
+    font-size: 11.5px;
+    color: var(--text-3);
+}
+
+body.modern-skin-dark .nux-pm-actions {
+    display: flex;
+    gap: 6px;
+}
+
+body.modern-skin-dark .nux-pm-actions .btn {
+    flex: 1 1 0;
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 8px;
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+body.modern-skin-dark .nux-pm-actions .btn-primary {
+    background: var(--blue-soft) !important;
+    border-color: var(--blue-ring) !important;
+    color: var(--blue) !important;
+    box-shadow: none;
+}
+
+body.modern-skin-dark .nux-pm-actions .btn-primary:hover,
+body.modern-skin-dark .nux-pm-actions .btn-primary:focus {
+    background: var(--blue) !important;
+    border-color: var(--blue) !important;
+    color: #fff !important;
+}
+
+body.modern-skin-dark .nux-pm-grid > .nux-empty {
+    grid-column: 1 / -1;
+    min-height: 160px;
+}
+
+body.modern-skin-dark .nux-pg-link {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+}
+
+body.modern-skin-dark .nux-pg-link:hover {
+    color: var(--blue);
+    text-decoration: none;
+}
+
+/* --------------------------------------------------------------------------
+   20o. Legacy list filter bar (.md-whiteframe-z1 + search + add button)
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .md-whiteframe-z1 {
+    display: flow-root;
+    padding: 12px 14px !important;
+    margin: 0 0 14px !important;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    text-align: left;
+    line-height: 0;
+}
+
+body.modern-skin-dark .md-whiteframe-z1 > .col-md-8,
+body.modern-skin-dark .md-whiteframe-z1 > .col-md-4 {
+    padding-left: 0;
+    padding-right: 0;
+}
+
+body.modern-skin-dark .md-whiteframe-z1 .btn-block {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: auto;
+    min-width: 140px;
+    height: 34px;
+    padding: 0 14px;
+    float: right;
+}
+
+@media (max-width: 991px) {
+    body.modern-skin-dark .md-whiteframe-z1 > .col-md-8 {
+        margin-bottom: 10px;
+    }
+
+    body.modern-skin-dark .md-whiteframe-z1 .btn-block {
+        width: 100%;
+        float: none;
+    }
+}
+
+/* --------------------------------------------------------------------------
+   20p. Page editor + log cleanup controls
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .form-inline > .btn-danger {
+    background: var(--danger-soft) !important;
+    border-color: var(--danger-border) !important;
+    color: var(--danger) !important;
+}
+
+body.modern-skin-dark .form-inline > .btn-danger:hover,
+body.modern-skin-dark .form-inline > .btn-danger:focus {
+    background: var(--danger) !important;
+    border-color: var(--danger) !important;
+    color: #fff !important;
+}
+
+body.modern-skin-dark #formpages .panel-heading .btn-danger {
+    background: var(--surface) !important;
+    border-color: var(--border) !important;
+    color: var(--text-2) !important;
+}
+
+body.modern-skin-dark #formpages .panel-heading .btn-danger:hover {
+    background: var(--danger-soft) !important;
+    border-color: var(--danger-border) !important;
+    color: var(--danger) !important;
+}
+
+body.modern-skin-dark #formpages .panel-footer > .btn-block {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 130px;
+    height: 34px;
+    padding: 0 18px;
+    margin-left: auto;
+}
+
+/* --------------------------------------------------------------------------
+   20q. Sidebar hover states — keep hover quiet, active state distinct
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li:not(.active):not(.menu-open) > a:hover,
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li:not(.active):not(.menu-open) > a:focus {
+    background: var(--hover) !important;
+    color: var(--text) !important;
+    box-shadow: none;
+}
+
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li:not(.active):not(.menu-open) > a:hover > i,
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li:not(.active):not(.menu-open) > a:focus > i {
+    color: var(--blue) !important;
+}
+
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li:not(.active):not(.menu-open) > a:hover > span,
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li:not(.active):not(.menu-open) > a:focus > span,
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li:not(.active):not(.menu-open) > a:hover .pull-right-container > i,
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li:not(.active):not(.menu-open) > a:focus .pull-right-container > i {
+    color: var(--text) !important;
+}
+
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li.active > a:hover,
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li.menu-open > a:hover {
+    background: var(--blue-soft) !important;
+    color: var(--blue) !important;
+}
+
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu .treeview-menu > li:not(.active) > a:hover,
+body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu .treeview-menu > li:not(.active) > a:focus {
+    background: var(--hover) !important;
+    color: var(--blue) !important;
+}
+
+/* respect reduced motion */
+@media (prefers-reduced-motion: reduce) {
+    body.modern-skin-dark *,
+    body.body-full * {
+        transition-duration: .01ms !important;
+        animation-duration: .01ms !important;
+    }
+}

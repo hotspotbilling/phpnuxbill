@@ -1,0 +1,91 @@
+/* ============================================================
+   PHPNuxBill custom stylesheet (ui_custom layer)
+   Loaded last by ui/ui_custom/admin/header.tpl, so these rules
+   win over bootstrap / AdminLTE / phpnuxbill.css.
+   Safe from updates: ui_custom/ is never overwritten.
+   Bump the ?v= in header.tpl when you change this file.
+   ============================================================ */
+
+/* ponytail: header polish only; colors left alone so the dark/light toggle keeps working */
+.lucide { width: 20px; height: 20px; stroke-width: 2.2; vertical-align: middle; }
+
+.main-header .sidebar-toggle:before { content: none; }
+
+.main-header .sidebar-toggle,
+.main-header .navbar-custom-menu > .navbar-nav > li > a {
+  display: flex; align-items: center; gap: 8px;
+  height: 50px; padding: 0 14px; line-height: 1;
+}
+.main-header .sidebar-toggle { float: left; }
+
+.main-header a:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; }
+
+.main-header .user-menu > a .user-image {
+  float: none; margin: 0; width: 30px; height: 30px; border-radius: 50%;
+}
+.dropdown-menu .lucide { width: 16px; height: 16px; margin-right: 4px; }
+
+
+
+body .main-header .navbar .navbar-custom-menu .navbar-nav > li:hover,
+body .main-header .navbar .navbar-custom-menu .navbar-nav > li > a.toggle-container,
+body .main-header .navbar .navbar-custom-menu .navbar-nav > li > a.toggle-container:hover,
+body .main-header .navbar .navbar-custom-menu .navbar-nav > li > a.toggle-container:focus,
+body .main-header .navbar .navbar-custom-menu .navbar-nav > li > a.toggle-container:active {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+.main-header .sidebar-toggle:hover .lucide,
+.main-header .navbar-custom-menu > .navbar-nav > li > a:hover .lucide { opacity: .7; }
+
+/* dark mode toggle: subtle button look */
+.main-header .navbar-custom-menu > .navbar-nav > li > a.toggle-container {
+  width: 36px; height: 36px;
+  margin: 7px 6px; padding: 0;
+  justify-content: center;
+  border-radius: 8px;
+  border: 2px solid rgba(148, 163, 184, .35);
+  background: rgba(148, 163, 184, .12) !important;
+  box-shadow: none;
+}
+
+/* hover: only the border gets a little stronger, the background stays the same */
+.main-header .navbar-custom-menu > .navbar-nav > li > a.toggle-container:hover,
+.main-header .navbar-custom-menu > .navbar-nav > li > a.toggle-container:focus {
+  border-color: rgba(148, 163, 184, .6);
+  background: rgba(148, 163, 184, .12) !important;
+}
+
+/* dark mode */
+body.dark-mode .main-header .navbar-custom-menu > .navbar-nav > li > a.toggle-container {
+  border-color: rgba(255, 255, 255, .18);
+  background: rgba(255, 255, 255, .06) !important;
+}
+body.dark-mode .main-header .navbar-custom-menu > .navbar-nav > li > a.toggle-container:hover {
+  border-color: rgba(255, 255, 255, .32);
+}
+
+/* center the toggle button and its icon */
+.main-header .navbar-custom-menu > .navbar-nav > li > a.toggle-container {
+  display: flex; align-items: center; justify-content: center;
+  margin: 7px 6px; padding: 0; line-height: 0;
+}
+.main-header .toggle-icon {
+  display: flex; align-items: center; justify-content: center;
+  margin: 0; padding: 0; line-height: 0; width: auto; height: auto;
+}
+.main-header .toggle-icon .lucide { display: block; margin: 0; }
+
+/* sidebar button: no background on hover, focus, or click */
+body .main-header .navbar .sidebar-toggle,
+body .main-header .navbar .sidebar-toggle:hover,
+body .main-header .navbar .sidebar-toggle:focus,
+body .main-header .navbar .sidebar-toggle:active {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}

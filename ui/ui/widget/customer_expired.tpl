@@ -5,8 +5,7 @@
             <thead>
                 <tr>
                     <th>
-                        <select style="border: 0px; width: 100%; background-color: #f9f9f9;"
-                            onchange="changeExpiredDefault(this)">
+                        <select class="nux-th-select" onchange="changeExpiredDefault(this)">
                             <option value="username" {if $cookie['expdef'] == 'username'}selected{/if}>
                                 {Lang::T('Username')}
                             </option>

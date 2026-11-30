@@ -5,14 +5,15 @@
         <h3 class="box-title">{Lang::T('Total Monthly Sales')}</h3>
 
         <div class="box-tools pull-right">
-            <button type="button" class="btn bg-teal btn-sm" data-widget="collapse"><i class="fa fa-minus"></i>
+            <button type="button" class="btn btn-default btn-xs" data-widget="collapse"><i class="fa fa-minus"></i>
             </button>
-            <a href="{Text::url('dashboard&refresh')}" class="btn bg-teal btn-sm"><i class="fa fa-refresh"></i>
+            <a href="{Text::url('dashboard&refresh')}" class="btn btn-default btn-xs"><i class="fa fa-refresh"></i>
             </a>
         </div>
     </div>
-    <div class="box-body border-radius-none">
+    <div class="box-body border-radius-none nux-widget-chart">
         <canvas class="chart" id="salesChart" style="height: 250px;"></canvas>
+        <div class="nux-widget-empty">No data yet</div>
     </div>
 </div>
 
@@ -37,6 +38,11 @@
                 }
 
                 var ctx = document.getElementById('salesChart').getContext('2d');
+                var total = data.reduce(function(a, b) { return a + Number(b || 0); }, 0);
+                if (!total) {
+                    ctx.canvas.parentNode.classList.add('is-empty');
+                    return;
+                }
                 var chart = new Chart(ctx, {
                     type: 'bar',
                     data: {
@@ -44,23 +50,36 @@
                         datasets: [{
                             label: 'Monthly Sales',
                             data: data,
-                            backgroundColor: 'rgba(2, 10, 242)', // Customize the background color
-                            borderColor: 'rgba(255, 99, 132, 1)', // Customize the border color
-                            borderWidth: 1
+                            backgroundColor: '#2563eb',
+                            borderColor: '#2563eb',
+                            borderRadius: 4,
+                            maxBarThickness: 26
                         }]
                     },
                     options: {
                         responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                display: false
+                            }
+                        },
                         scales: {
                             x: {
                                 grid: {
                                     display: false
+                                },
+                                ticks: {
+                                    color: '#a1a1aa'
                                 }
                             },
                             y: {
                                 beginAtZero: true,
                                 grid: {
-                                    color: 'rgba(0, 0, 0, 0.1)'
+                                    color: 'rgba(161, 161, 170, 0.18)'
+                                },
+                                ticks: {
+                                    color: '#a1a1aa'
                                 }
                             }
                         }
