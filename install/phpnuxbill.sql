@@ -362,10 +362,10 @@ CREATE TABLE `tbl_referral_rewards` (
 
 ALTER TABLE `rad_acct`
   ADD PRIMARY KEY (`id`),
-  ADD KEY `username` (`username`),
   ADD KEY `framedipaddress` (`framedipaddress`),
   ADD KEY `acctsessionid` (`acctsessionid`),
-  ADD KEY `nasipaddress` (`nasipaddress`),
+  ADD KEY `idx_rad_acct_user_status` (`username`, `acctstatustype`),
+  ADD KEY `idx_rad_acct_nas_status` (`nasipaddress`, `acctstatustype`),
   ADD KEY `idx_rad_acct_status_updated` (`acctstatustype`, `dateUpdated`),
   ADD KEY `idx_rad_acct_user_added` (`username`, `dateAdded`),
   ADD UNIQUE KEY `unique_session_nas` (`username`, `acctsessionid`, `nasipaddress`);

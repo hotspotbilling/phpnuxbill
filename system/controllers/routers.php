@@ -1907,6 +1907,11 @@ switch ($action) {
             $msg .= '<b>Radius</b> name is reserved<br>';
         }
 
+        // Routely (an optional plugin): an address on its VPN is saved holding the lock its port changes take, and only while the
+        // forward still has it (a form opened before its port changed carries the old one)
+        if ($msg == '' && function_exists('routely_vpn_router_address_hold') && ($why = routely_vpn_router_address_hold($ip_address)) !== '') {
+            $msg .= $why . '<br>';
+        }
         if ($msg == '') {
             run_hook('add_router'); #HOOK
             if (_post("testIt")) {
@@ -2012,6 +2017,13 @@ switch ($action) {
             $msg .= '<b>Radius</b> name is reserved<br>';
         }
 
+        // Routely (an optional plugin): an address on its VPN that is written anew is saved holding the lock its port changes take,
+        // and only while the forward still has it. Compared as text, not as an endpoint: the same endpoint spelled another way is
+        // still a write, and its port may have been moved since the form was opened
+        if ($msg == '' && trim((string) $d['ip_address']) !== $ip_address && function_exists('routely_vpn_router_address_hold')
+            && ($why = routely_vpn_router_address_hold($ip_address)) !== '') {
+            $msg .= $why . '<br>';
+        }
         if ($msg == '') {
             run_hook('router_edit'); #HOOK
             if (_post("testIt")) {

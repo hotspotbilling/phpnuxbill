@@ -36,8 +36,7 @@ $routelyVpn = function () {
     // Routely (an optional plugin): the card that offers its VPN for a router with no public IP, and which addresses lead through it
     return function_exists('routely_vpn_core_info') ? routely_vpn_core_info() : ['installed' => function_exists('routely'), 'devices' => 0, 'addresses' => []];
 };
-/** A NAS's CoA address (host:port) when it is not its IP address: a router with no public IP, reached through a forwarded port. */
-$saveCoa = function ($nasId, $coa) {
+$saveCoaNow = function ($nasId, $coa) {
     global $config;
     $key = 'radius_coa_' . (int) $nasId;
     $row = ORM::for_table('tbl_appconfig')->where('setting', $key)->find_one();
@@ -46,7 +45,7 @@ $saveCoa = function ($nasId, $coa) {
             $row->delete();
         }
         unset($config[$key]);
-        return;
+        return true;
     }
     if (!$row) {
         $row = ORM::for_table('tbl_appconfig')->create();
@@ -55,6 +54,28 @@ $saveCoa = function ($nasId, $coa) {
     $row->value = $coa;
     $row->save();
     $config[$key] = $coa;
+    return true;
+};
+/**
+ * A NAS's CoA address (host:port) when it is not its IP address: a router with no public IP, reached through a forwarded port.
+ * With Routely, an address is saved under the lock its automatic port moves take, so a move never runs past it, and only while
+ * the forward still has it (a form opened before its port moved carries the old one). False: not saved (busy); 'left': not saved,
+ * the address is no longer in use.
+ */
+$saveCoa = function ($nasId, $coa) use ($saveCoaNow) {
+    if ($coa !== '' && function_exists('routely_vpn_locked')) {
+        try {
+            return routely_vpn_locked('routely_vpn_reach', function () use ($saveCoaNow, $nasId, $coa) {
+                if (function_exists('routely_vpn_address_left') && routely_vpn_address_left($coa)) {
+                    return 'left';
+                }
+                return $saveCoaNow($nasId, $coa);
+            }, 15);
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+    return $saveCoaNow($nasId, $coa);
 };
 $coaOk = function ($coa) {
     // host:port, the port 1 to 65535
@@ -112,7 +133,13 @@ switch ($action) {
             require_once $DEVICE_PATH . DIRECTORY_SEPARATOR . "Radius.php";
             $newId = (new Radius())->nasAdd($shortname, $nasname, $ports, $secret, $routers, $description, $type, $server, $community);
             if ($newId > 0) {
-                $saveCoa($newId, $coa);
+                $saved = $saveCoa($newId, $coa);
+                if ($saved === 'left') {
+                    r2(getUrl('radius/nas-edit/' . $newId), 'w', Lang::T('NAS added, but its CoA address was not saved: Routely moved that forward to a new port. Open Routely, VPN for its address now.'));
+                }
+                if (!$saved) {
+                    r2(getUrl('radius/nas-edit/' . $newId), 'w', Lang::T('NAS added, but its CoA address was not saved (busy). Save it again.'));
+                }
                 r2(getUrl('radius/nas-list/'), 's', "NAS Added");
             } else {
                 r2(getUrl('radius/nas-add/'), 'e', "NAS Added Failed");
@@ -178,7 +205,13 @@ switch ($action) {
         if ($msg == '') {
             require_once $DEVICE_PATH . DIRECTORY_SEPARATOR . "Radius.php";
             if ((new Radius())->nasUpdate($id, $shortname, $nasname, $ports, $secret, $routers, $description, $type, $server, $community)) {
-                $saveCoa($id, $coa);
+                $saved = $saveCoa($id, $coa);
+                if ($saved === 'left') {
+                    r2(getUrl('radius/nas-edit/' . $id), 'w', Lang::T('NAS saved, but its CoA address was not saved: Routely moved that forward to a new port. Open Routely, VPN for its address now.'));
+                }
+                if (!$saved) {
+                    r2(getUrl('radius/nas-edit/' . $id), 'w', Lang::T('NAS saved, but its CoA address was not saved (busy). Save it again.'));
+                }
                 r2(getUrl('radius/list/'), 's', "NAS Saved");
             } else {
                 r2(getUrl('radius/nas-add'), 'e', 'NAS NOT Exists');
