@@ -33,6 +33,10 @@ class MikrotikPppoe
     // the add's answer), null when none. services.php keeps it in its rename note, so a retry updates that very profile and no other
     public $planWrite = null;
 
+    // update_plan(): called with the profile's .id just before a rename is sent (services.php records its recovery note there, so a
+    // request that dies after the router took the rename still leaves the note naming that profile). A throw stops the rename
+    public $beforePlanWrite = null;
+
     // show Description
     function description()
     {
@@ -50,9 +54,20 @@ class MikrotikPppoe
 
     function add_customer($customer, $plan)
     {
-        global $isChangePlan;
         $mikrotik = $this->info($plan['routers']);
         $client = $this->getClient($mikrotik['ip_address'], $mikrotik['username'], $mikrotik['password']);
+        // the account is given a plan again: a login kept for an unfinished expiry clean-up is not this period's to end
+        $this->loginsMarkClear($plan, $customer);
+        $this->addCustomerOn($customer, $plan, $client, $mikrotik);
+    }
+
+    /**
+     * add_customer() on a connection already open to the plan's router ($mikrotik its row, read once): remove_customer() uses it, so
+     * the expired profile is written on the router it looked up, never on one a second lookup of the name could give
+     */
+    private function addCustomerOn($customer, $plan, $client, $mikrotik)
+    {
+        global $isChangePlan;
         $cid = self::getIdByCustomer($customer, $client, true, $foundName); // a refused lookup is thrown, never taken for a missing secret
         $isExp = ORM::for_table('tbl_plans')->select("id")->where('plan_expired', $plan['id'])->find_one();
         // the logins whose sessions are this customer's: the dial name the secret is saved under, and the name it was found under
@@ -191,7 +206,7 @@ class MikrotikPppoe
                 $pending = null;
                 $this->sessionNames = [];
                 try {
-                    $this->add_customer($customer, $p);
+                    $this->addCustomerOn($customer, $p, $client, $mikrotik); // this connection, this router row
                 } catch (Exception $e) {
                     if ($e->getCode() !== self::PARTIAL) {
                         throw $e;
@@ -204,13 +219,30 @@ class MikrotikPppoe
                     } catch (Throwable $ignored) { // diagnostic only: the session drop and the pending result below must still happen
                     }
                 }
-                // the logins add_customer() verified (the dial name the secret now has, and the one it was found under)
-                $e = $this->dropSessions($client, $this->sessionNames, $mikrotik);
+                // the logins add_customer() verified (the dial name the secret now has, and the one it was found under), and a
+                // login an earlier run of this expiry verified before the secret was renamed (kept until its session is ended),
+                // unless another customer has taken it since
+                $names = $this->sessionNames;
+                $mark = $this->loginsMark($customer, $plan);
+                if ($mark !== null) {
+                    foreach ($this->loginsMarkRead($mark) as $kept) {
+                        if (!in_array($kept, $names, true) && !$this->otherClaimant($kept, $customer)) {
+                            $names[] = $kept;
+                        }
+                    }
+                    $dialName = !empty($customer['pppoe_username']) ? (string) $customer['pppoe_username'] : (string) $customer['username'];
+                    if (array_diff($names, [$dialName])) {
+                        $this->loginsMarkSave($mark, $names); // before the disconnect: a failure below leaves it for the retry
+                    }
+                }
+                $e = $this->dropSessions($client, $names, $mikrotik);
                 if ($e !== null) {
                     if ($pending === null) {
                         throw $e;
                     }
                     $pending .= '; ' . Lang::T('the active session could not be disconnected') . ': ' . $e->getMessage();
+                } elseif ($mark !== null) {
+                    $this->loginsMarkClear($plan, $customer); // every session is ended: no login left to keep
                 }
                 return $pending; // null when everything was done, else the partial result
             }
@@ -364,10 +396,13 @@ class MikrotikPppoe
         return $first;
     }
 
-    function add_plan($plan, $checked = false)
+    /** $client: an open connection to the plan's router (ensureProfile()), so the profile is made where the secret is changed */
+    function add_plan($plan, $checked = false, $client = null)
     {
-        $mikrotik = $this->info($plan['routers']);
-        $client = $this->getClient($mikrotik['ip_address'], $mikrotik['username'], $mikrotik['password']);
+        if ($client === null) {
+            $mikrotik = $this->info($plan['routers']);
+            $client = $this->getClient($mikrotik['ip_address'], $mikrotik['username'], $mikrotik['password']);
+        }
 
         //Add Pool
 
@@ -427,7 +462,70 @@ class MikrotikPppoe
             throw new Exception(Lang::T('The router refused the command') . ': ' . $err);
         }
         if (empty($res->getProperty('.id'))) {
-            $this->add_plan($plan, true);
+            $this->add_plan($plan, true, $client); // on this connection: no second lookup of the router
+        }
+    }
+
+    /**
+     * The marker (tbl_appconfig) of the logins an expiry clean-up still has sessions to end under: [setting, recharge stamp], keyed by
+     * the router and the username, the stamp naming the active recharge (its id and when it was bought). Null when it cannot be read
+     */
+    private function loginsMark($customer, $plan)
+    {
+        try {
+            $t = ORM::for_table('tbl_user_recharges')->select('id')->select('recharged_on')->select('recharged_time')
+                ->where('username', $customer['username'])->where('plan_id', $plan['id'])->where('routers', $plan['routers'])
+                ->where('status', 'on')->order_by_desc('id')->find_one();
+        } catch (Throwable $e) {
+            return null;
+        }
+        if (!$t) {
+            return null;
+        }
+        return [self::loginsMarkKey($plan['routers'], $customer['username']), (int) $t['id'] . ' ' . $t['recharged_on'] . ' ' . $t['recharged_time']];
+    }
+
+    private static function loginsMarkKey($router, $username)
+    {
+        return 'pppoe_exp_logins_' . md5((string) $router . "\0" . (string) $username);
+    }
+
+    /** The logins kept for this very recharge's clean-up (none for another recharge, or when unreadable) */
+    private function loginsMarkRead($mark)
+    {
+        try {
+            $row = ORM::for_table('tbl_appconfig')->where('setting', $mark[0])->find_one();
+        } catch (Throwable $e) {
+            return [];
+        }
+        $v = $row ? json_decode((string) $row['value'], true) : null;
+        if (!is_array($v) || ($v['r'] ?? null) !== $mark[1] || !is_array($v['names'] ?? null)) {
+            return [];
+        }
+        return array_values(array_filter(array_map('strval', $v['names']), 'strlen'));
+    }
+
+    private function loginsMarkSave($mark, array $names)
+    {
+        try {
+            $row = ORM::for_table('tbl_appconfig')->where('setting', $mark[0])->find_one() ?: ORM::for_table('tbl_appconfig')->create();
+            $row->setting = $mark[0];
+            $row->value = json_encode(['r' => $mark[1], 'names' => array_values(array_unique($names))]);
+            $row->save();
+        } catch (Throwable $e) {
+            try {
+                _log('PPPoE: the logins of an unfinished expiry could not be recorded: ' . $e->getMessage(), 'Router');
+            } catch (Throwable $ignored) {
+            }
+        }
+    }
+
+    private function loginsMarkClear($plan, $customer)
+    {
+        try {
+            ORM::for_table('tbl_appconfig')->where('setting', self::loginsMarkKey($plan['routers'], $customer['username']))->delete_many();
+        } catch (Throwable $e) {
+            // a stale marker names another recharge (ignored), or its logins are rechecked (otherClaimant) before use
         }
     }
 
@@ -681,6 +779,9 @@ class MikrotikPppoe
                 throw $taken409();
             }
             // recorded before it is sent: an answer lost after the router took the rename still names the profile renamed
+            if ($renaming && is_callable($this->beforePlanWrite)) {
+                call_user_func($this->beforePlanWrite, (string) $profileID);
+            }
             $this->planWrite = (string) $profileID;
             $setRequest = new RouterOS\Request('/ppp/profile/set');
             $setRes = $client->sendSync(
@@ -915,7 +1016,8 @@ class MikrotikPppoe
         }
         $onlineRequest = new RouterOS\Request('/ppp/active/print');
         $onlineRequest->setArgument('.proplist', '.id');
-        $onlineRequest->setQuery(RouterOS\Query::where('name', $username));
+        // PPPoE sessions only: a PPTP/L2TP/SSTP session of the same login is not this driver's
+        $onlineRequest->setQuery(RouterOS\Query::where('name', $username)->andWhere('service', 'pppoe'));
         $res = $client->sendSync($onlineRequest);
         // a refused lookup or removal is thrown (the callers that carry on after a partial result catch it); no session is a no-op
         if (($err = RouterApi::error($res)) !== null) {

@@ -74,7 +74,8 @@ class Message
             }
             // one conversion to milliseconds, here (a caller's seconds, or the milliseconds of the RADIUS budget above)
             $ms = ['ms' => $timeout]; // already milliseconds
-            return Http::getData('https://api.telegram.org/bot' . $config['telegram_bot'] . '/sendMessage?' . $topik . 'chat_id=' . $chat_id . '&text=' . urlencode($txt), [], $ms, $ms);
+            // no Telegram alert about a failed Telegram message (the caller's deadline would wait for it too)
+            return Http::getData('https://api.telegram.org/bot' . $config['telegram_bot'] . '/sendMessage?' . $topik . 'chat_id=' . $chat_id . '&text=' . urlencode($txt), [], $ms, $ms, $tgError, $tgStatus, false);
         }
     }
 
@@ -111,20 +112,21 @@ class Message
                 if (self::MikrotikSendSMS($config['sms_url'], $phone, $txt, $timeout) !== true) {
                     return false; // Demo mode: nothing was sent, nothing is logged as sent
                 }
-                self::logMessage('MikroTikSMS', $phone, $txt, 'Success');
-                return true;
             } catch (Throwable $e) {
                 // 408: the router did not answer in time; the message may have been sent, so it is never retried here
                 $unknown = $e->getCode() === 408 ? ' (' . Lang::T('delivery unknown, not resent') . ')' : '';
                 self::logMessage('MikroTikSMS', $phone, $txt, 'Error', $e->getMessage() . $unknown);
                 return false;
             }
+            // confirmed by the router: delivered, even if the success line cannot be logged
+            self::logSuccess('MikroTikSMS', $phone, $txt);
+            return true;
         }
         $smsurl = str_replace('[number]', urlencode($phone), $config['sms_url']);
         $smsurl = str_replace('[text]', urlencode($txt), $smsurl);
         try {
             $ms = ['ms' => Http::timeoutMs($timeout)]; // converted once; passed on as milliseconds
-            $response = Http::getData($smsurl, [], $ms, $ms, $httpError, $httpStatus);
+            $response = Http::getData($smsurl, [], $ms, $ms, $httpError, $httpStatus, false); // failures are logged below
             if ($httpError === '' && ($httpStatus < 200 || $httpStatus > 299)) {
                 $httpError = 'HTTP ' . $httpStatus; // the gateway did not accept the message: any status but 2xx (an empty 204 is fine)
             }
@@ -133,11 +135,22 @@ class Message
                 self::logMessage('SMS HTTP Request', $phone, $txt, 'Error', $httpError);
                 return false;
             }
-            self::logMessage('SMS HTTP Response', $phone, $txt, 'Success', $response);
-            return ($response !== '' && $response !== false && $response !== null) ? $response : true;
         } catch (Throwable $e) {
             self::logMessage('SMS HTTP Request', $phone, $txt, 'Error', $e->getMessage());
             return false;
+        }
+        // accepted by the gateway: delivered, even if the success line cannot be logged
+        self::logSuccess('SMS HTTP Response', $phone, $txt, $response);
+        return ($response !== '' && $response !== false && $response !== null) ? $response : true;
+    }
+
+    /** The audit line of a message the gateway accepted: a logging failure never turns that delivery into a failure */
+    private static function logSuccess($type, $recipient, $txt, $response = null)
+    {
+        try {
+            self::logMessage($type, $recipient, $txt, 'Success', $response);
+        } catch (Throwable $e) {
+            @error_log('[Message] ' . $type . ' to ' . $recipient . ' was delivered, but could not be logged: ' . $e->getMessage());
         }
     }
 
@@ -206,7 +219,7 @@ class Message
 
         try {
             $ms = ['ms' => Http::timeoutMs($timeout)]; // converted once; passed on as milliseconds
-            $response = Http::getData($waurl, [], $ms, $ms, $httpError, $httpStatus);
+            $response = Http::getData($waurl, [], $ms, $ms, $httpError, $httpStatus, false); // failures are logged below
             if ($httpError === '' && ($httpStatus < 200 || $httpStatus > 299)) {
                 $httpError = 'HTTP ' . $httpStatus; // the gateway did not accept the message: any status but 2xx (an empty 204 is fine)
             }
@@ -215,12 +228,13 @@ class Message
                 self::logMessage('WhatsApp HTTP Request', $phone, $txt, 'Error', $httpError);
                 return false;
             }
-            self::logMessage('WhatsApp HTTP Response', $phone, $txt, 'Success', $response);
-            return ($response !== '' && $response !== false && $response !== null) ? $response : true;
         } catch (Throwable $e) {
             self::logMessage('WhatsApp HTTP Request', $phone, $txt, 'Error', $e->getMessage());
             return false;
         }
+        // accepted by the gateway: delivered, even if the success line cannot be logged
+        self::logSuccess('WhatsApp HTTP Response', $phone, $txt, $response);
+        return ($response !== '' && $response !== false && $response !== null) ? $response : true;
     }
 
     public static function sendEmail($to, $subject, $body, $attachmentPath = null)

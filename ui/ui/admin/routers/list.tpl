@@ -247,7 +247,7 @@
     };
 </script>
 <script src="{$app_url}/ui/ui/scripts/routers-chart.js?2026.11.25.2"></script>
-<script src="{$app_url}/ui/ui/scripts/routers-tools.js?2026.12.01.1"></script>
+<script src="{$app_url}/ui/ui/scripts/routers-tools.js?2026.12.02.1"></script>
 <script>
     // routers-tools.js did not load: its tabs cannot work. They are switched off and each details row says so; the Live tab is
     // left to routers-health.js, which works without it

@@ -599,8 +599,25 @@ class Stream
                 if ($offsetIsNotNull) {
                     fseek($contents, $offset, SEEK_SET);
                 }
+                // PHPNuxBill: how much is to be sent when that is known (a length given, or what is left of a seekable source): once
+                // it has all gone out the send is complete, before feof() has noticed the end, so the deadline check below can never
+                // close the connection after the last byte was written
+                $toSend = null;
+                if ($lengthIsNotNull) {
+                    $toSend = $length;
+                } elseif ($seekable && null !== $this->deadline) {
+                    // (under a deadline the source is in memory, so its size is final; without one a file is read to its end as before)
+                    $here = ftell($contents);
+                    $size = fstat($contents)['size'] ?? null;
+                    if (false !== $here && null !== $size) {
+                        $toSend = max(0, $size - $here);
+                    }
+                }
                 $sentChunk = false;
                 while (!feof($contents)) {
+                    if (null !== $toSend && $bytes >= $toSend) {
+                        break;
+                    }
                     if ($lengthIsNotNull
                         && 0 === $chunkSize = min($chunkSize, $length - $bytes)
                     ) {

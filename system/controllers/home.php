@@ -164,6 +164,15 @@ if (isset($_GET['sync']) && !empty($_GET['sync'])) {
                                 }
                                 require_once $dvc;
                                 $c = ORM::for_table('tbl_customers')->findOne($tur['customer_id']) ?: $c; // as it is now
+                                // a username change still waiting for this device is sent first (as the admin's Sync does): the account
+                                // there has the old name, and would otherwise be left beside a new one. A refused rename skips this plan
+                                try {
+                                    Package::replayPendingRenames($p, (int) $c['id']);
+                                } catch (Throwable $renameErr) {
+                                    _log('[' . $c['username'] . '] sync: pending rename not sent: ' . $renameErr->getMessage(), 'Router');
+                                    $log .= "FAILED (pending rename) : $tur[namebp], $tur[type], $tur[routers]<br>";
+                                    continue;
+                                }
                                 if (method_exists($p['device'], 'sync_customer')) {
                                     $syncRes = (new $p['device'])->sync_customer($c, $p);
                                 } else {

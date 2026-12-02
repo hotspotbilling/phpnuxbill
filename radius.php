@@ -74,13 +74,14 @@ try {
                 process_radiust_rest($tur);
             } else if ($who['voucher']) {
                 $v = $who['voucher_row'];
-                // claim the voucher atomically so two simultaneous logins cannot both activate it
-                ORM::raw_execute("UPDATE tbl_voucher SET status = '1', used_date = ? WHERE id = ? AND status = '0'", [date('Y-m-d H:i:s'), $v['id']]);
-                if (ORM::get_last_statement()->rowCount() !== 1) {
+                // the same redemption as the voucher login (login.php): the voucher is claimed atomically (one of two simultaneous
+                // logins wins), given back only by its own claim and only when the recharge wrote nothing, and kept used once it did
+                if ((int) $v['status'] !== 0) {
                     show_radius_result(['Reply-Message' => 'Voucher Expired...'], 401);
                 }
-                if (!Package::rechargeUser(0, $v['routers'], $v['id_plan'], "Voucher", $username)) {
-                    ORM::raw_execute("UPDATE tbl_voucher SET status = '0', used_date = NULL WHERE id = ?", [$v['id']]);
+                // (REDEEM_PARTIAL, logged for an admin, goes on: this reply is the access, served below from the recharge when it was
+                // saved, and refused when it was not)
+                if (!Package::redeemVoucher($v, 0, null, $username)) {
                     show_radius_result(['Reply-Message' => 'Voucher activation failed.'], 401);
                 }
                 $tur = radius_find_recharge($username);
@@ -165,7 +166,9 @@ try {
             $acctSessionTime = intval(_req('acctSessionTime', _req('acctsessiontime', 0)));
             $framedIPAddress = _req('framedIPAddress', _req('framedipaddress'));
             $nasIpAddress = RadiusSessions::normalizeNas(_req('nasIpAddress', _req('nasipaddress')));
+            $nasGiven = (string) $nasIpAddress; // the address the packet carried (its NAS's reset mark), whatever row key it ends up with
             $nasUnresolved = false;
+            $nasDeferred = false; // left open on purpose (packets of this session may still be queued), not because a lookup failed
             if ((string) $nasIpAddress === '') {
                 // A NAS that sends no NAS-IP-Address is keyed by its own NAS-Identifier (stable, one per NAS; the column holds it,
                 // see the 2026.11.28 update). Never the address the request came from: that is FreeRADIUS's, the same for every NAS
@@ -176,11 +179,25 @@ try {
                     // a session whose Start was stored before the upgrade has a blank address and this nasid: its Stop closes that
                     // row instead of adding a second one (a row already under the nasid wins)
                     try {
-                        $nasIpAddress = RadiusSessions::legacyNasAddress((string) $username, (string) $acctSessionId, (string) _req('nasid'));
+                        $nasIpAddress = RadiusSessions::legacyNasAddress((string) $username, (string) $acctSessionId, (string) _req('nasid'), $nasMiss);
+                        // no row of this session found while packets wait in the queue: its Start (sent with the NAS's address) may be
+                        // one of them. The identity is left open and the packet queued behind them, so the replay looks it up again
+                        // once they are written, instead of fixing it now to the identifier's key and opening a second row
+                        if ($nasMiss && RadiusSessions::hasQueued()) {
+                            $nasUnresolved = $nasDeferred = true;
+                        }
                     } catch (Throwable $e) {
                         // not looked up now: the packet says so, and a queued one is looked up again when it is replayed
                         $nasUnresolved = true;
                     }
+                }
+            } elseif ((string) _req('nasid') !== '') {
+                // with its address: a session this NAS started with only its NAS-Identifier is closed or updated in that row, when
+                // the identifier confirms it is the same NAS (RadiusSessions::addressedNasKey); another NAS's row is never taken
+                try {
+                    $nasIpAddress = RadiusSessions::addressedNasKey((string) $username, (string) $acctSessionId, (string) _req('nasid'), (string) $nasIpAddress);
+                } catch (Throwable $e) {
+                    $nasUnresolved = true; // the address is kept, and looked up again when the queued packet is replayed
                 }
             }
             $nasPortId = _req('nasPortId', _req('nasportid'));
@@ -212,6 +229,9 @@ try {
             if ($nasUnresolved) {
                 $packet['_nasid_unresolved'] = true;
             }
+            if ($nasGiven !== '') {
+                $packet['_nas_addr'] = $nasGiven;
+            }
             // held (shared) while it writes, and the update mark checked once it is held (schemaReady()): a database update (Migrator::pause())
             // waits for this write, or this write sees its mark and queues. Taken inside the try (a lock that throws is queued like any
             // other failure), and the answer is only decided in here: show_radius_result() ends the request, so it is sent after the
@@ -220,12 +240,17 @@ try {
             $reply = null;
             try {
                 $wl = RadiusSessions::writeLock();
-                if ($nasUnresolved) {
+                if ($nasDeferred) {
+                    // queued behind the packets waiting before it (see above): an expected case, so no alert
+                    if (!RadiusSessions::queueAccounting($packet)) {
+                        throw new RuntimeException('The packet waits for queued packets of its NAS, and could not be queued');
+                    }
+                    $reply = [['Reply-Message' => 'Accepted'], 200];
+                } elseif ($nasUnresolved) {
                     // the legacy-NAS lookup failed (the database is most likely unreachable): the packet is queued as it is and
                     // resolved when it is replayed, never written now under an address that may be wrong
                     throw new RuntimeException('NAS address not resolved');
-                }
-                if (!$wl || !RadiusSessions::schemaReady()) {
+                } elseif (!$wl || !RadiusSessions::schemaReady()) {
                     // a database update is running or did not finish (rad_acct is not in its new shape yet): queued, and written by
                     // the cron once it is. No alert for each packet: the update page says what is left to do
                     if (!RadiusSessions::queueAccounting($packet)) {

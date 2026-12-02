@@ -1363,6 +1363,11 @@ switch ($action) {
                     }
                     if ($pppoeIpDiff && in_array($ptur['type'], ['PPPOE', 'VPN'], true)) {
                         $provisionSkipped = true; // not provisioned: its secret may still use the old address
+                        // a recharge being removed (rm_pending_) keeps its secret until that removal finishes: the admin is told the
+                        // new address is saved here only
+                        if ($why !== 'busy' && ORM::for_table('tbl_appconfig')->where('setting', 'rm_pending_' . (int) $ptur['id'])->find_one()) {
+                            $partialPlans[] = $p['name_plan'] . ' (' . Lang::T('The address was saved but not sent to the device: this plan is being removed') . ')';
+                        }
                     }
                     continue;
                 }
@@ -1392,10 +1397,10 @@ switch ($action) {
                 }
                 try {
                     (new $p['device'])->add_customer($c, $p);
-                } catch (Exception $e) {
+                } catch (Throwable $e) {
                     // code 207: saved on the router, one later step refused (a fixed IP not cleared, a port forward not
                     // made): the change stands, so it is saved here too, logged for the admins and named in a warning;
-                    // any other error stops as before
+                    // any other error (an Error such as a TypeError too) holds the old address 30 days and stops as before
                     if ($e->getCode() !== 207) {
                         // the old address may still be on the router's secret: kept out of reach of other customers before the error goes on
                         if ((string) $oldPppoeIp !== '' && (string) $oldPppoeIp !== $pppoe_ip && class_exists('MikrotikVpn')) {

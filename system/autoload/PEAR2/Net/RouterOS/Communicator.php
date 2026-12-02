@@ -226,8 +226,10 @@ class Communicator
      *     subset from the original stream, from its current position to its
      *     end, seeked at its start.
      */
-    public static function iconvStream($inCharset, $outCharset, $stream, $bounded = false)
+    public static function iconvStream($inCharset, $outCharset, $stream, $bounded = false, $deadline = null)
     {
+        // PHPNuxBill: $deadline (T\Stream::now() time, or null) is checked between the chunks of a bounded copy: a large source
+        // cannot hold a deadline-bound send past it while it is converted
         $bytes = 0;
         // PHPNuxBill: for a send under a deadline ($bounded) the copy is held in memory (not php://temp, which can move to disk),
         // so it is a source a deadline-bound send may read (Stream::isBoundedSource()); without a deadline php://temp is kept, so a
@@ -246,21 +248,30 @@ class Communicator
             // PHPNuxBill: a php://memory source cannot be selected on (stream_select() fails on it, so isDataAwaiting() said
             // there was nothing and the copy came out empty) nor locked: it is read in chunks to its end, then put back where it was
             $start = ftell($stream);
-            while (!feof($stream)) {
-                $chunk = fread($stream, $chunkSize);
-                if (false === $chunk || '' === $chunk) {
-                    break;
-                }
-                // written straight to the memory copy (its iconv filter applies to fwrite): Stream::send() waits for the
-                // destination with stream_select() between chunks, which a php://memory stream cannot do
-                for ($off = 0, $len = strlen($chunk); $off < $len; $off += $n) {
-                    $n = fwrite($result, substr($chunk, $off));
-                    if (false === $n || 0 === $n) {
-                        throw new SocketException('The stream could not be converted.', SocketException::CODE_REQUEST_SEND_FAIL);
+            try {
+                while (!feof($stream)) {
+                    if (null !== $deadline && T\Stream::now() >= $deadline) {
+                        throw new SocketException('Ran out of time converting the stream to send.', SocketException::CODE_REQUEST_SEND_FAIL);
+                    }
+                    $chunk = fread($stream, $chunkSize);
+                    if (false === $chunk || '' === $chunk) {
+                        break;
+                    }
+                    // written straight to the memory copy (its iconv filter applies to fwrite): Stream::send() waits for the
+                    // destination with stream_select() between chunks, which a php://memory stream cannot do
+                    for ($off = 0, $len = strlen($chunk); $off < $len; $off += $n) {
+                        $n = fwrite($result, substr($chunk, $off));
+                        if (false === $n || 0 === $n) {
+                            throw new SocketException('The stream could not be converted.', SocketException::CODE_REQUEST_SEND_FAIL);
+                        }
                     }
                 }
+            } finally {
+                // put back where it was however the copy ends (also when a write fails or the time runs out)
+                if (false !== $start) {
+                    fseek($stream, $start, SEEK_SET);
+                }
             }
-            fseek($stream, $start, SEEK_SET);
         } else {
             flock($stream, LOCK_SH);
             while ($reader->isAvailable() && $reader->isDataAwaiting()) {
@@ -495,12 +506,15 @@ class Communicator
                 $remoteCharset . '//IGNORE//TRANSLIT',
                 $prefix
             );
-            // PHPNuxBill: told whether a deadline applies, so the copy is kept in memory only when it must be
+            // PHPNuxBill: told whether a deadline applies, so the copy is kept in memory only when it must be, and the deadline
+            // itself (absolute), so the conversion stops when it passes
+            $left = $this->trans->timeLeft();
             $stream = self::iconvStream(
                 $localCharset,
                 $remoteCharset . '//IGNORE//TRANSLIT',
                 $stream,
-                null !== $this->trans->timeLeft()
+                null !== $left,
+                null !== $left ? T\Stream::now() + $left : null
             );
         }
 

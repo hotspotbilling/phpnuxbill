@@ -162,6 +162,78 @@ class RouterMonitor
         return ($at - (int) $uptime) - ($prevAt - (int) $prevUptime) > self::BOOT_SLACK + abs($at - $prevAt) * self::BOOT_DRIFT;
     }
 
+    /**
+     * The restart test against an earlier reading, on the monotonic clock when that reading's moment on it is known (noteClock(),
+     * the same boot of this server): a change of the server's clock between the two readings is then no restart. Without a boot
+     * to compare (not Linux), the two clocks are compared instead: when they disagree by more than BOOT_SLACK the server's clock was
+     * changed (or the server restarted), and the test is left undecided (no restart said; an uptime that went down is still one).
+     * With no note for that reading (taken before this was kept, or by another server), the wall clock as before.
+     */
+    private static function restartedSince($id, $lastUp, $now, $nowMono, $uptime)
+    {
+        $prevAt = self::ts('s', $lastUp);
+        $note = $nowMono !== null ? (self::clockNotes()[(string) (int) $id] ?? null) : null;
+        if (!is_array($note) || (int) ($note['s'] ?? 0) !== (int) $lastUp['id'] || !isset($note['m'])) {
+            return self::restarted($prevAt, $lastUp['uptime'], $now, $uptime);
+        }
+        $boot = self::bootId();
+        if ($boot !== '' && (string) ($note['b'] ?? '') === $boot) {
+            return self::restarted((float) $note['m'], $lastUp['uptime'], $nowMono, $uptime);
+        }
+        if ($boot === '' && (string) ($note['b'] ?? '') === '') {
+            $monoEl = $nowMono - (float) $note['m'];
+            if ($monoEl < 0 || abs(($now - $prevAt) - $monoEl) > self::BOOT_SLACK) {
+                return false; // the clocks disagree: undecided
+            }
+        }
+        return self::restarted($prevAt, $lastUp['uptime'], $now, $uptime);
+    }
+
+    /** This server's boot (Linux), '' when it cannot be read: the monotonic clock is only comparable within one boot */
+    private static function bootId()
+    {
+        static $id = null;
+        if ($id === null) {
+            $b = @file_get_contents('/proc/sys/kernel/random/boot_id');
+            $id = is_string($b) ? trim($b) : '';
+        }
+        return $id;
+    }
+
+    private static function clockFile()
+    {
+        global $CACHE_PATH;
+        return $CACHE_PATH . DIRECTORY_SEPARATOR . 'router_monitor.clock.json';
+    }
+
+    /** Per router: the last online reading's id, wall time, monotonic time and boot (see restartedSince()) */
+    private static function clockNotes()
+    {
+        $n = json_decode((string) @file_get_contents(self::clockFile()), true);
+        return is_array($n) ? $n : [];
+    }
+
+    /** Best effort (written by the one run that holds the history lock): without it the wall clock is used, as before */
+    private static function noteClock($id, $sampleId, $at, $mono)
+    {
+        try {
+            $notes = self::clockNotes();
+            $notes[(string) (int) $id] = ['s' => (int) $sampleId, 'w' => (int) $at, 'm' => (float) $mono, 'b' => self::bootId()];
+            @file_put_contents(self::clockFile(), json_encode($notes), LOCK_EX);
+        } catch (Throwable $e) {
+        }
+    }
+
+    /** The router's reset mark (system/cache/router_health/<id>.reset, written by routers.php when its enabled state or address changes), '' for none */
+    private static function resetMark($id)
+    {
+        global $CACHE_PATH;
+        $f = $CACHE_PATH . DIRECTORY_SEPARATOR . 'router_health' . DIRECTORY_SEPARATOR . (int) $id . '.reset';
+        clearstatcache(true, $f);
+        $v = @file_get_contents($f);
+        return is_string($v) ? trim($v) : '';
+    }
+
     /** The history tables are installed. $strict: a failed probe throws (and is looked at again) instead of reading as "not installed" */
     public static function ready($strict = false)
     {
@@ -330,6 +402,9 @@ class RouterMonitor
             return Lang::T('skipped in Demo mode');
         }
         $id = (int) $r['id'];
+        // the router's reset mark (routers.php writes it whenever its enabled state or address changes) as it is before the probe:
+        // a router disabled and enabled again while it was read is not the router this reading began on
+        $resetBefore = self::resetMark($id);
         // only readings at the router's present address follow on (see moved())
         $since = self::movedAt($id);
         $q = function () use ($id, $since) {
@@ -341,6 +416,7 @@ class RouterMonitor
         $s = ['online' => 0, 'cpu' => null, 'mem' => null, 'disk' => null, 'users' => null, 'uptime' => null, 'iface' => null, 'rx' => null, 'tx' => null, 'ifat' => null];
         $why = '';
         $readAt = null; // when the router answered /system/resource: the reading's time (see keep())
+        $readMono = null; // the same moment on the monotonic clock (RouterApi::now()): for the restart test (see events())
         [$c, $err] = RouterApi::connect($r['ip_address'], $r['username'], $r['password'], 5);
         if ($c) {
             // done with the router either way: the connection is dropped (no goodbye, which can wait for ever) before the reading is kept
@@ -349,6 +425,7 @@ class RouterMonitor
                 try {
                     $res = RouterApi::rows($c, '/system/resource/print', ['cpu-load', 'free-memory', 'total-memory', 'free-hdd-space', 'total-hdd-space', 'uptime'], $until);
                     $readAt = time();
+                    $readMono = RouterApi::now();
                     $x = $res[0] ?? [];
                     $pct = function ($free, $total) {
                         if (!is_numeric($free) || !is_numeric($total) || (float) $total <= 0) {
@@ -420,8 +497,10 @@ class RouterMonitor
                             try {
                                 $again = RouterApi::rows($c, '/system/resource/print', ['uptime'], $until);
                                 $up2 = self::seconds($again[0]['uptime'] ?? '');
-                                $sameBoot = $s['uptime'] !== null && $readAt !== null && $up2 !== null && $up2 >= (int) $s['uptime']
-                                    && !self::restarted($readAt, $s['uptime'], time(), $up2);
+                                // (the time between the two readings on the monotonic clock: a change of the server's clock meanwhile
+                                // cannot pass for a restart)
+                                $sameBoot = $s['uptime'] !== null && $readMono !== null && $up2 !== null && $up2 >= (int) $s['uptime']
+                                    && !self::restarted($readMono, $s['uptime'], RouterApi::now(), $up2);
                             } catch (Throwable $e) {
                                 $sameBoot = false;
                             }
@@ -467,13 +546,15 @@ class RouterMonitor
             if ((string) $now['username'] !== (string) $r['username'] || (string) $now['password'] !== (string) $r['password']) {
                 return Lang::T('login changed during the reading, not kept');
             }
-            // disabled while it was being read: no longer watched, so neither the reading nor an alert for it
-            if ((int) $now['enabled'] !== 1) {
+            // disabled while it was being read: no longer watched, so neither the reading nor an alert for it. Also when it was
+            // disabled and enabled again meanwhile (its reset mark changed): the reading began before that. A probe that began after
+            // the latest change has that mark already, and is kept
+            if ((int) $now['enabled'] !== 1 || self::resetMark($id) !== $resetBefore) {
                 return Lang::T('router disabled during the reading, not kept');
             }
             // the name as it is now (it may have been renamed while the router was read): the alert says it
             $r['name'] = (string) $now['name'];
-            return self::keep($r, $s, $prev, $why, $since, $readAt ?? $probeEnd);
+            return self::keep($r, $s, $prev, $why, $since, $readAt ?? $probeEnd, $readMono);
         } finally {
             try {
                 $db->query("SELECT RELEASE_LOCK('phpnuxbill_router_endpoint')");
@@ -496,7 +577,7 @@ class RouterMonitor
     private static $queue = [];
 
     /** Save a reading and turn it into events (called with the router edit lock held) */
-    private static function keep($r, array $s, $prev, $why, $since, $readAt = null)
+    private static function keep($r, array $s, $prev, $why, $since, $readAt = null, $readMono = null)
     {
         $id = (int) $r['id'];
         // one time for the reading: kept with the row and used for the restart test against it. The time the router answered when
@@ -527,9 +608,12 @@ class RouterMonitor
             if ($row->save() === false) {
                 throw new Exception('reading not saved');
             }
-            self::events($r, $s, $prev, $why, (int) $row->id(), $at, $since);
+            self::events($r, $s, $prev, $why, (int) $row->id(), $at, $since, $readMono);
             if ($own) {
                 $db->commit();
+            }
+            if ($s['online'] && $s['uptime'] !== null && $readMono !== null) {
+                self::noteClock($id, (int) $row->id(), $at, $readMono);
             }
         } catch (Throwable $e) {
             self::$pending = [];
@@ -567,7 +651,7 @@ class RouterMonitor
         }
     }
 
-    private static function events($r, array $s, $prev, $why, $sampleId, $now, $since = null)
+    private static function events($r, array $s, $prev, $why, $sampleId, $now, $since = null, $nowMono = null)
     {
         $id = (int) $r['id'];
         // a "moved" event newer than a state ends it: the device at the new address starts with none
@@ -595,7 +679,7 @@ class RouterMonitor
         // moved less than BOOT_SLACK (30 seconds up, then 2): a reading with no uptime is no sign of one
         $wentDown = $lastUp && $lastUp['uptime'] !== null && $s['uptime'] !== null && self::ts('s', $lastUp) <= $now
             && (int) $s['uptime'] < (int) $lastUp['uptime'];
-        if ($lastUp && ($wentDown || self::restarted(self::ts('s', $lastUp), $lastUp['uptime'], $now, $s['uptime']))) {
+        if ($lastUp && ($wentDown || self::restartedSince($id, $lastUp, $now, $nowMono, $s['uptime']))) {
             self::event($r, 'reboot', '', Lang::T('router restarted') . ' (' . Lang::T('up for') . ' ' . self::duration((int) round($s['uptime'] / 60)) . ')', $now);
         }
         // high load: two readings in a row over the line to alert, and well under it to say it is fine again

@@ -42,7 +42,15 @@ class Lang
             }
             $_L[$key] = $val;
             // readable text (not ا-style codes), so a change to a tracked language file shows as one line in git
-            file_put_contents($lan_file, json_encode($_L, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            $json = json_encode($_L, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            if ($json !== false) {
+                // written whole to a file beside it, then renamed over it: a reader never sees half a file, and a failed
+                // encode never empties it
+                $tmp = $lan_file . '.' . bin2hex(random_bytes(4)) . '.tmp';
+                if (@file_put_contents($tmp, $json) !== strlen($json) || !@rename($tmp, $lan_file)) {
+                    @unlink($tmp);
+                }
+            }
             return $val;
         }
     }

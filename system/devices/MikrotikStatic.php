@@ -70,6 +70,12 @@ class MikrotikStatic
                     $np = ORM::for_table('tbl_plans')->find_one($now['plan_id']);
                     if ($np && (string) $np['device'] === 'MikrotikStatic' && (string) $np['routers'] === (string) $plan['routers']) {
                         $this->add_customer($customer, $np);
+                    } elseif ($np && (string) $np['device'] !== 'MikrotikStatic') {
+                        // moved to another driver's plan on this router (plan.php took the Static access off before adding the new
+                        // one): the queue written above is stale, and is taken off as that plan change did (no expired plan applied)
+                        $old = clone $plan;
+                        $old['plan_expired'] = 0;
+                        $this->remove_customer($customer, $old);
                     }
                 }
             } catch (Exception $e) {
@@ -464,6 +470,9 @@ class MikrotikStatic
         $res = $client->sendSync($printRequest);
         if (($err = RouterApi::error($res)) !== null) {
             return $err;
+        }
+        if ($res instanceof RouterOS\ResponseCollection) {
+            $res->rewind(); // error() iterated the replies: the first one is read below (as queueId() does)
         }
         $id = $res->getProperty('.id');
         if (empty($id)) {

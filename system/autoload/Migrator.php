@@ -273,8 +273,24 @@ class Migrator
                     // accounting writer queues its packets meanwhile (RadiusSessions::schemaReady())
                     $this->setSetting('update_set_maintenance', '2');
                 } else {
-                    $this->setSetting('maintenance_mode', '1');
-                    $this->setSetting('update_set_maintenance', '1');
+                    // both or neither: maintenance switched on without the mark would never be lifted by resume() (it would look
+                    // like the admin's own), and the mark without maintenance would lift a mode nobody set
+                    $own = !$this->db->inTransaction();
+                    if ($own) {
+                        $this->db->beginTransaction();
+                    }
+                    try {
+                        $this->setSetting('maintenance_mode', '1');
+                        $this->setSetting('update_set_maintenance', '1');
+                        if ($own) {
+                            $this->db->commit();
+                        }
+                    } catch (Throwable $e) {
+                        if ($own && $this->db->inTransaction()) {
+                            $this->db->rollBack();
+                        }
+                        throw $e;
+                    }
                 }
             }
         } finally {

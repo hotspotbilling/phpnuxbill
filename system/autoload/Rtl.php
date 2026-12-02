@@ -354,7 +354,7 @@ class Rtl
             // to one of them makes this copy again, with the new address of the import's own copy
             $head = self::readStamp($out);
             $stamp = $head ? self::stamp($mtime, self::depUrls($head['deps'])) : null;
-            if (!$head || !is_file($out) || filemtime($out) < (int) $mtime || $head['stamp'] !== $stamp) {
+            if (!$head || !is_file($out) || $head['stamp'] !== $stamp) {
                 if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
                     return self::fail($rel, 'the folder ' . $cache . ' could not be created (it must be writable)');
                 }
@@ -428,11 +428,12 @@ class Rtl
                 // (or was slow) cannot write over what a newer one published. Under the lock the source is read again: changed since,
                 // this copy is out of date and not written (the page keeps the original this time, the next request makes the new one).
                 $lock = @fopen($out . '.lock', 'c');
-                if (!$lock || !flock($lock, LOCK_EX)) {
-                    if ($lock) {
-                        fclose($lock);
-                    }
-                    return null;
+                if (!$lock) {
+                    return self::fail($rel, 'the lock file could not be created in ' . $cache . ' (it must be writable)');
+                }
+                if (!flock($lock, LOCK_EX)) {
+                    fclose($lock);
+                    return self::fail($rel, 'the lock on its copy could not be taken');
                 }
                 try {
                     if ($fingerprint() !== $mtime) {
@@ -620,7 +621,7 @@ class Rtl
             return null; // another site
         } else {
             $sitePath = rtrim((string) parse_url($base, PHP_URL_PATH), '/');
-            if ($path[0] === '/') {
+            if (($path[0] ?? '') === '/') {
                 if ($sitePath === '' || strpos($path, $sitePath . '/') !== 0) {
                     return $sitePath === '' ? self::inside($root_path . rawurldecode(ltrim($path, '/'))) : null;
                 }

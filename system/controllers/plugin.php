@@ -49,10 +49,32 @@ if ($pluginRunnable) {
         $menuCustomer = false;
         $adminOk = false;
         $customerOk = false;
+        // the entries that decide are those for the page asked for: of the entries of this function, the ones whose whole path
+        // ("fn/merchant/admin") is the longest that the requested path starts with. A role allowed on one submenu of a function is
+        // not let into another submenu of it that is limited to other roles. A page no entry names (a form posted to "fn/save") is
+        // decided by all the entries of the function, as before
+        $requested = implode('/', array_merge([$menuFn], array_filter(array_map('strtolower', array_slice((array) $routes, 2)), 'strlen')));
+        $menuAll = [];
+        $menuMatches = [];
+        $bestLen = -1;
         foreach ((array) $menu_registered as $menuEntry) {
-            if (strtolower((string) strtok((string) ($menuEntry['function'] ?? ''), '/')) !== $menuFn) {
+            $entryPath = strtolower(trim((string) ($menuEntry['function'] ?? ''), '/'));
+            if ((string) strtok($entryPath, '/') !== $menuFn) {
                 continue;
             }
+            $menuAll[] = $menuEntry;
+            if ($requested !== $entryPath && strpos($requested . '/', $entryPath . '/') !== 0) {
+                continue; // another page of this function
+            }
+            if (strlen($entryPath) > $bestLen) {
+                $bestLen = strlen($entryPath);
+                $menuMatches = [];
+            }
+            if (strlen($entryPath) === $bestLen) {
+                $menuMatches[] = $menuEntry;
+            }
+        }
+        foreach ($menuMatches ?: $menuAll as $menuEntry) {
             if (!empty($menuEntry['admin'])) {
                 $menuAdmin = true;
                 if (_admin(false) && (empty($menuEntry['auth']) || in_array($admin['user_type'] ?? '', (array) $menuEntry['auth'], true))) {

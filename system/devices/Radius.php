@@ -102,7 +102,7 @@ class Radius
             $time = $datetime[1];
         }
 
-        if ($p && !$this->customerAddPlan($customer, $plan, $date_exp . ' ' . $time)) {
+        if ($p && !$this->customerAddPlan($customer, $plan, Package::dispatchExpiry($plan['id']) ?? $date_exp . ' ' . $time)) {
             throw new Exception(Lang::T('The RADIUS account was not fully provisioned: some of its attributes may have been written, others not') . ': ' . $customer['username']);
         }
     }
@@ -208,10 +208,10 @@ class Radius
             $moved = ORM::raw_execute('UPDATE radcheck SET username = ? WHERE username = ?', [$to, $from], 'radius')
                 && ORM::get_last_statement()->rowCount() > 0;
             if (!$moved) {
-                // no row moved: a replay of a rename already done (nothing under the old name, rows under the new one) goes on;
-                // anything else is a rename that did not happen
-                $moved = $this->getTableCustomer()->where_equal('username', $from)->count() === 0
-                    && $this->getTableCustomer()->where_equal('username', $to)->count() > 0;
+                // no row moved: with no credential row left under the old name (a replay of a rename already done, or an account
+                // with no radcheck rows) it goes on and the group membership still moves; rows still under the old name are a rename
+                // that did not happen
+                $moved = $this->getTableCustomer()->where_equal('username', $from)->count() === 0;
                 if ($moved && $madeToMarker && $toMarker !== null) {
                     // already done before: the new name's own marker is the valid one, put back as it was
                     $this->deactivatedMarker($to, true, $toMarker);
@@ -619,7 +619,10 @@ class Radius
     private function sharesLiveDialPlan($customer, $plan)
     {
         $turs = ORM::for_table('tbl_user_recharges')->where('username', $customer['username'])->where('status', 'on')
-            ->where_in('type', ['PPPOE', 'VPN'])->where_not_equal('plan_id', $plan['id'])->find_many();
+            ->where_in('type', ['PPPOE', 'VPN'])->where_not_equal('plan_id', $plan['id'])
+            // a recharge whose delete is in progress (rm_pending_) no longer shares the credential
+            ->where_raw("NOT EXISTS (SELECT 1 FROM tbl_appconfig a WHERE a.setting = CONCAT('rm_pending_', tbl_user_recharges.id))")
+            ->find_many();
         foreach ($turs as $tur) {
             if (strtotime($tur['expiration'] . ' ' . $tur['time']) <= time()) {
                 continue;
@@ -737,7 +740,9 @@ class Radius
                 ? ($cur && (string) $cur['value'] === $markVal)
                 : ($cur && preg_match('/^[0-9a-f]{32}$/', (string) $cur['value']) && (string) $cur['value'] !== (string) $configured);
             if ($isPlaceholder) {
-                return true; // the row still holds the placeholder: the activation itself did not finish, Sync restores it
+                // the row still holds the placeholder: nothing was changed. With the plan's group in place the account is not a
+                // pending activation but an incomplete one, and the change is reported as not done (Sync restores it)
+                return !$this->placeholderNeedsSync($customer, $plan);
             }
             if (!$this->upsertCustomer($customer['username'], 'Cleartext-Password', $configured)) {
                 return false;
@@ -752,7 +757,28 @@ class Radius
             && (string) $customer['pppoe_password'] !== (string) $customer['password'] && $this->sharesLiveDialPlan($customer, $plan)) {
             $pass = $customer['pppoe_password'];
         }
+        // a placeholder written before markers existed (32 lowercase hex characters that are not the configured credential, as
+        // customerUpsert() tells them apart) is not overwritten: restoring it is left to full provisioning (Sync)
+        $cur = $this->getTableCustomer()->where_equal('username', $customer['username'])->whereEqual('attribute', 'Cleartext-Password')->find_one();
+        if ($cur && preg_match('/^[0-9a-f]{32}$/', (string) $cur['value']) && (string) $cur['value'] !== (string) $pass) {
+            return !$this->placeholderNeedsSync($customer, $plan);
+        }
         return $this->upsertCustomer($customer['username'], 'Cleartext-Password', $pass);
+    }
+
+    /**
+     * Whether a placeholder left in the Cleartext-Password row is an incomplete update rather than a pending activation: this
+     * plan's recharge is live and the account already has its group (plan_<id>), so only a Sync puts the credential back
+     */
+    private function placeholderNeedsSync($customer, $plan)
+    {
+        $live = ORM::for_table('tbl_user_recharges')->where('username', $customer['username'])->where('plan_id', $plan['id'])
+            ->where('status', 'on')->where_raw('TIMESTAMP(expiration, time) > ?', [date('Y-m-d H:i:s')])->find_one();
+        if (!$live) {
+            return false;
+        }
+        return $this->getTableUserPackage()->where_equal('username', $customer['username'])
+            ->where_equal('groupname', 'plan_' . $plan['id'])->count() > 0;
     }
 
     private function delAtribute($table, $attribute, $key, $value)

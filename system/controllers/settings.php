@@ -250,17 +250,6 @@ switch ($action) {
             }
         }
         run_hook('save_settings'); #HOOK
-        if (!empty($_FILES['logo']['name'])) {
-            if (function_exists('imagecreatetruecolor')) {
-                if (file_exists($UPLOAD_PATH . DIRECTORY_SEPARATOR . 'logo.png'))
-                    unlink($UPLOAD_PATH . DIRECTORY_SEPARATOR . 'logo.png');
-                File::resizeCropImage($_FILES['logo']['tmp_name'], $UPLOAD_PATH . DIRECTORY_SEPARATOR . 'logo.png', 1078, 200, 100);
-                if (file_exists($_FILES['logo']['tmp_name']))
-                    unlink($_FILES['logo']['tmp_name']);
-            } else {
-                r2(getUrl('settings/app'), 'e', 'PHP GD is not installed');
-            }
-        }
         // the site's favicon (every page) and the app icon (Settings > Web App; none: made from the favicon): a new one replaces
         // it, or "remove" goes back to the default. Neither is a setting. Both are checked and staged here, and put in place
         // together only once the rest of the form has passed (see commitIcons below), so a refused form changes neither
@@ -284,6 +273,21 @@ switch ($action) {
                 $iconPlans[] = call_user_func($removal);
             }
             unset($_POST[$field . '_remove']);
+        }
+        // the logo is staged with the icons (a .part file next to it) and put in place by the same commit, so a form refused by any
+        // check, an icon's included, keeps the logo it had
+        if (!empty($_FILES['logo']['name'])) {
+            if (!function_exists('imagecreatetruecolor')) {
+                r2(getUrl('settings/app'), 'e', 'PHP GD is not installed');
+            }
+            $logoPart = $UPLOAD_PATH . DIRECTORY_SEPARATOR . 'logo.png.' . bin2hex(random_bytes(4)) . '.part';
+            $iconPlans[] = ['put' => ['logo.png' => $logoPart], 'remove' => []]; // listed first: discarded at shutdown if refused
+            if (!is_uploaded_file($_FILES['logo']['tmp_name'])
+                || !File::resizeCropImage($_FILES['logo']['tmp_name'], $logoPart, 1078, 200, 100)) {
+                r2(getUrl('settings/app'), 'e', Lang::T('Logo must be a JPG, JPEG, or PNG image.'));
+            }
+            if (file_exists($_FILES['logo']['tmp_name']))
+                unlink($_FILES['logo']['tmp_name']);
         }
         if ($_POST['general'] && $company == '') {
             r2(getUrl('settings/app'), 'e', Lang::T('All field is required'));
@@ -449,7 +453,7 @@ switch ($action) {
                 }
             }
             if ($iconPlans && !File::commitIcons($iconPlans)) {
-                r2(getUrl('settings/app'), 'e', Lang::T('The icons could not be saved: check that system/uploads is writable.'));
+                r2(getUrl('settings/app'), 'e', Lang::T('The logo and icons could not be saved: check that system/uploads is writable.'));
             }
             $iconPlans = [];
             foreach ($_POST as $key => $value) {

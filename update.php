@@ -183,9 +183,10 @@ a{color:var(--sig)}
 function u_fail($step, $message)
 {
     if ((int) $step >= 4) {
-        // the new files are in: the run is kept (its starting version too), so "Try this step again" carries on from it. Only the
-        // lock and the rollback permission go; step 4 takes no lock of its own (the database changes have theirs)
-        @unlink(u_lock_file());
+        // the new files are in: the run is kept (its starting version too), so "Try this step again" carries on from it, taking the
+        // lock again first. Only this run's lock (never one another run has taken since) and the rollback permission go
+        global $run;
+        u_lock_release($run ?? ($_SESSION['update_run'] ?? null));
         unset($_SESSION['update_older']);
     } else {
         u_unlock();
@@ -278,9 +279,67 @@ function u_lock_foreign($run)
     return $owner !== '' && $owner !== (string) ($run['id'] ?? '');
 }
 
+/**
+ * Runs $fn while no other request reads or changes the lock: a separate file that is never deleted (flock on the lock itself would
+ * be lost when it is unlinked). Without flock support it runs unguarded, as before.
+ */
+function u_lock_guard(callable $fn)
+{
+    $m = @fopen(u_path('system/cache/update.lock.mutex'), 'c');
+    if ($m) {
+        @flock($m, LOCK_EX);
+    }
+    try {
+        return $fn();
+    } finally {
+        if ($m) {
+            @flock($m, LOCK_UN);
+            fclose($m);
+        }
+    }
+}
+
+/**
+ * Take (or keep, refreshing its time) the lock for the run $run, written as "time $newId". Refused when a fresh lock belongs to another
+ * run, or is an unnamed one (an older copy of this page) while this session has no run. Checked and written in one guarded step, so two
+ * requests can never both hold it. Steps 1 to 4 call it, so a run that is installing files or changing the database keeps it.
+ */
+function u_lock_claim($run, $newId)
+{
+    return u_lock_guard(function () use ($run, $newId) {
+        $f = u_lock_file();
+        clearstatcache(true, $f);
+        if (is_file($f) && time() - (int) filemtime($f) < 1800) {
+            $parts = explode(' ', trim((string) @file_get_contents($f)), 2);
+            $owner = $parts[1] ?? '';
+            if ($owner !== '' ? $owner !== (string) ($run['id'] ?? '') : empty($run)) {
+                return false;
+            }
+        }
+        return @file_put_contents($f, time() . ' ' . $newId) !== false;
+    });
+}
+
+/** Let the lock go, only when it is this run's: a lock another run has taken meanwhile stays. */
+function u_lock_release($run)
+{
+    $id = (string) ($run['id'] ?? '');
+    if ($id === '') {
+        return;
+    }
+    u_lock_guard(function () use ($id) {
+        $f = u_lock_file();
+        $parts = explode(' ', trim((string) @file_get_contents($f)), 2);
+        if (($parts[1] ?? '') === $id) {
+            @unlink($f);
+        }
+    });
+}
+
 function u_unlock()
 {
-    @unlink(u_lock_file());
+    global $run;
+    u_lock_release($run ?? ($_SESSION['update_run'] ?? null));
     // the run's state, and the rollback permission with it: it belongs to this run only
     unset($_SESSION['update_run'], $_SESSION['update_older']);
 }
@@ -437,11 +496,10 @@ if ($step === 1) {
     if (!extension_loaded('zip')) {
         u_fail(1, 'The PHP ZIP extension is not available.');
     }
-    if (is_file(u_lock_file()) && time() - (int) filemtime(u_lock_file()) < 1800 && empty($run)) {
+    $runId = bin2hex(random_bytes(8));
+    if (!u_lock_claim($run, $runId)) {
         u_fail(1, 'Another update is running. Try again later.');
     }
-    $runId = bin2hex(random_bytes(8));
-    file_put_contents(u_lock_file(), time() . ' ' . $runId);
     $_SESSION['update_url'] = $url;
     $_SESSION['update_older'] = !empty($_POST['allow_older']);
     $run = $_SESSION['update_run'] = ['id' => $runId, 'url' => $url, 'from' => $self_version, 'started' => time()];
@@ -481,6 +539,11 @@ if ($step === 1) {
 
 if (empty($run)) {
     u_fail($step, 'The update has not been started in this session.');
+}
+
+if (in_array($step, [2, 3], true) && (empty($run['id']) || !u_lock_claim($run, (string) $run['id']))) {
+    // the lock step 1 took is kept (and refreshed) through checking and installing: another run that has taken it since wins
+    u_fail($step, 'Another update has started since this one, so this step was not run.');
 }
 
 if ($step === 2) {
@@ -667,6 +730,16 @@ if (in_array($step, [4, 5], true)) {
     // running now), or finished and installed other files. Its retry then refuses, never working from its own starting version
     // against what is installed now; the session's run is dropped (the lock, another run's, is left alone)
     $superseded = u_lock_foreign($run) || (!empty($run['to']) && $self_version !== (string) $run['to']);
+    if (!$superseded && $step === 4) {
+        // The database step holds the same lock as steps 1 to 3 until it finishes or fails (u_fail() lets it go, the next page of a long
+        // run takes it again), so no other run can download or install files meanwhile. A retry, or a run carried over from an older
+        // copy of this page, is given an id of its own first; taking it can still lose to a run that started a moment ago.
+        if (empty($run['id'])) {
+            $run['id'] = bin2hex(random_bytes(8));
+            $_SESSION['update_run'] = $run;
+        }
+        $superseded = !u_lock_claim($run, (string) $run['id']);
+    }
     if ($superseded) {
         unset($_SESSION['update_run'], $_SESSION['update_older']);
         u_page('Update', '<div class="alert alert-danger">Another update has started or finished since this one stopped, so this step was not run.</div>'
@@ -737,6 +810,7 @@ if ($step === 4) {
             <form method="post" action="update.php"><input type="hidden" name="token" value="' . u_h(u_token()) . '"><input type="hidden" name="step" value="4">
             <button type="submit" class="btn btn-primary">Try this step again</button> <a href="./?_route=dashboard" class="btn">Leave it for now</a></form>
             <p class="help-block">From the command line: <code>php system/cron/migrate.php</code></p>';
+        u_lock_release($run); // stopped, as in u_fail(): the retry takes it again
         u_page('Database update stopped', $body, null, '', ['bad' => 4, 'done' => 3]);
     }
     if ($result['remaining'] > 0) {

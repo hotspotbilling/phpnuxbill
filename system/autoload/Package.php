@@ -168,7 +168,11 @@ class Package
         // given (the voucher's) while the device is sent to the router the plan is on: a plan moved to another router since the
         // voucher was made would split the two. Refused then, before the voucher is claimed, so it stays unused. (A RADIUS plan has
         // no router of its own.)
-        $vp = ORM::for_table('tbl_plans')->select('routers')->select('is_radius')->find_one((int) $v['id_plan']);
+        // with the id of the router the plan is on, read in the same statement: handed to the recharge, which refuses (before it
+        // writes, so the voucher is given back) a plan moved to another router since this check; a rename keeps the id and passes
+        $vp = ORM::for_table('tbl_plans')->select('tbl_plans.routers', 'routers')->select('tbl_plans.is_radius', 'is_radius')
+            ->select('tbl_routers.id', '_router_id')->left_outer_join('tbl_routers', ['tbl_routers.name', '=', 'tbl_plans.routers'])
+            ->where('tbl_plans.id', (int) $v['id_plan'])->find_one();
         // a RADIUS plan's codes go to 'radius', whatever router name its legacy routers column still holds: only 'radius' (or that
         // legacy name, for codes made before) is its destination. A router plan's codes must name the router the plan is on now
         $radiusOk = $vp && (int) $vp['is_radius'] === 1
@@ -221,7 +225,13 @@ class Package
         self::$claims[] = $mark;
         try {
             // a RADIUS plan's recharge is under 'radius' whatever router name a legacy code carries: an unexpired one is extended, never doubled
-            $ok = self::rechargeUser($customerId, ($vp && (int) $vp['is_radius'] === 1) ? 'radius' : $v['routers'], $v['id_plan'], 'Voucher', $code);
+            // the router checked above, by id (none for a RADIUS plan, nor when the name is shared: the recharge refuses that itself)
+            $checkedRouter = null;
+            if ($vp && (int) $vp['is_radius'] !== 1 && (int) $vp['_router_id'] > 0
+                && ORM::for_table('tbl_routers')->where('name', (string) $vp['routers'])->count() === 1) {
+                $checkedRouter = (int) $vp['_router_id'];
+            }
+            $ok = self::rechargeUser($customerId, ($vp && (int) $vp['is_radius'] === 1) ? 'radius' : $v['routers'], $v['id_plan'], 'Voucher', $code, '', $checkedRouter);
         } catch (Throwable $e) {
             // refused before anything was written: given back, so a retry is not turned away by a claim that is kept
             if (!$release() && !$mark->wrote) {
@@ -465,7 +475,8 @@ class Package
                 $query->where('tbl_user_recharges.routers', $routers);
             }
             if ($isVoucher) {
-                $query->where('username', $c['username']);
+                // the voucher's own recharge only (customer 0): a customer whose username is the same code is not renewed by it
+                $query->where('username', $c['username'])->where('customer_id', 0);
             } else {
                 $query->where('customer_id', $id_customer);
             }
@@ -615,7 +626,9 @@ class Package
                         // the name it has at that moment, so a rename made before then is followed; a rename in the few
                         // milliseconds between that and the device's own lookup makes the lookup miss, and the failure is sent
                         // as the alert below to sync by hand. The rows saved below follow a rename through followRename().
-                        self::dispatchCustomer($dvc, $p, $c, $plan_router_id, $id_customer);
+                        // the expiry saved below (an extension counts from the current recharge's, a legacy RADIUS one included):
+                        // a RADIUS device is given it rather than a period counted from now
+                        self::dispatchCustomer($dvc, $p, $c, $plan_router_id, $id_customer, $date_exp . ' ' . $time);
                         $sent = true;
                     } else {
                         self::$sendFailed = true; // no driver file: nothing was sent
@@ -665,12 +678,11 @@ class Package
                     $b->admin_id = '0';
                 }
                 $b->save();
-                // renewed in place and the device took the access again above: an unfinished delete's marker no longer applies, or
-                // every Sync would go on skipping the renewed recharge as "being deleted". Kept when nothing reached the device (a
-                // disabled router, the lock busy, an error, no driver, the demo stage): the pending removal still stands there
-                if ($sent) {
-                    ORM::for_table('tbl_appconfig')->where('setting', 'rm_pending_' . (int) $b->id())->delete_many();
-                }
+                // renewed in place (saved under the customer lock a delete holds through its removal, so none is running now): an
+                // unfinished delete's marker no longer applies, or every Sync would go on skipping the renewed recharge as "being
+                // deleted". Cleared whether or not the device took the access now: one that did not (a disabled router, an error) is
+                // then sent by Sync customers, as the renewal paid for, instead of being held back by the marker for good
+                ORM::for_table('tbl_appconfig')->where('setting', 'rm_pending_' . (int) $b->id())->delete_many();
                 self::followRename('tbl_user_recharges', $b->id(), $router_name, $plan_id, $router_id);
             }
 
@@ -747,7 +759,7 @@ class Package
                         // the name it has at that moment, so a rename made before then is followed; a rename in the few
                         // milliseconds between that and the device's own lookup makes the lookup miss, and the failure is sent
                         // as the alert below to sync by hand. The rows saved below follow a rename through followRename().
-                        self::dispatchCustomer($dvc, $p, $c, $plan_router_id, $id_customer);
+                        self::dispatchCustomer($dvc, $p, $c, $plan_router_id, $id_customer, $date_exp . ' ' . $time);
                         $sent = true;
                     } else {
                         self::$sendFailed = true; // no driver file: nothing was sent
@@ -970,15 +982,18 @@ class Package
         }
         $t->save();
 
-        $balance_before = $customer['balance'];
         // a credit that was not saved stops here (thrown), and the invoice saved for it is taken back (a gateway payment runs this
-        // with no transaction around it): the payment stays unpaid, and its next status check credits it once, with an invoice of its own
-        if (Balance::plus($customer['id'], $plan['price']) === false) {
+        // with no transaction around it): the payment stays unpaid, and its next status check credits it once, with an invoice of its own.
+        // The balance before is the one the credit itself was added to (Balance::plus), not the one read with the customer earlier
+        if (Balance::plus($customer['id'], $plan['price'], $balance_before) === false) {
             try {
                 $t->delete();
             } catch (Throwable $ignored) {
             }
             throw new Exception(Lang::T('The balance could not be credited.'));
+        }
+        if ($balance_before === null) {
+            $balance_before = $customer['balance']; // not read back (see Balance::plus): the balance read with the customer
         }
         if ($notify) {
             self::sendBalanceReceipt($customer, $plan, $inv, $gateway, $channel, $balance_before);
@@ -1021,7 +1036,7 @@ class Package
 
     public static function rechargeCustomBalance($customer, $plan, $gateway, $channel, $note = '')
     {
-        global $admin, $config;
+        global $admin;
         $plan = ORM::for_table('tbl_payment_gateway')
             ->where('username', $customer['username'])
             ->where('routers', 'Custom Balance')
@@ -1052,44 +1067,21 @@ class Package
         }
         $t->save();
 
-        $balance_before = $customer['balance'];
         // a credit that was not saved stops here (thrown), and the invoice saved for it is taken back (no caller wraps this in a
-        // transaction): the payment stays unpaid, and its next status check credits it once, with an invoice of its own
-        if (Balance::plus($customer['id'], $plan['price']) === false) {
+        // transaction): the payment stays unpaid, and its next status check credits it once, with an invoice of its own.
+        // The balance before is the one the credit itself was added to (Balance::plus)
+        if (Balance::plus($customer['id'], $plan['price'], $balance_before) === false) {
             try {
                 $t->delete();
             } catch (Throwable $ignored) {
             }
             throw new Exception(Lang::T('The balance could not be credited.'));
         }
-        $balance = $customer['balance'] + $plan['price'];
-
-        $textInvoice = Lang::getNotifText('invoice_balance');
-        $textInvoice = str_replace('[[company_name]]', $config['CompanyName'], $textInvoice);
-        $textInvoice = str_replace('[[address]]', $config['address'], $textInvoice);
-        $textInvoice = str_replace('[[phone]]', $config['phone'], $textInvoice);
-        $textInvoice = str_replace('[[invoice]]', $inv, $textInvoice);
-        $textInvoice = str_replace('[[date]]', Lang::dateTimeFormat(date("Y-m-d H:i:s")), $textInvoice);
-        $textInvoice = str_replace('[[trx_date]]', Lang::dateTimeFormat(date("Y-m-d H:i:s")), $textInvoice);
-        $textInvoice = str_replace('[[payment_gateway]]', $gateway, $textInvoice);
-        $textInvoice = str_replace('[[payment_channel]]', $channel, $textInvoice);
-        $textInvoice = str_replace('[[type]]', 'Balance', $textInvoice);
-        $textInvoice = str_replace('[[plan_name]]', $plan['name_plan'], $textInvoice);
-        $textInvoice = str_replace('[[plan_price]]', Lang::moneyFormat($plan['price']), $textInvoice);
-        $textInvoice = str_replace('[[name]]', $customer['fullname'], $textInvoice);
-        $textInvoice = str_replace('[[user_name]]', $customer['username'], $textInvoice);
-        $textInvoice = str_replace('[[user_password]]', $customer['password'], $textInvoice);
-        $textInvoice = str_replace('[[footer]]', $config['note'], $textInvoice);
-        $textInvoice = str_replace('[[balance_before]]', Lang::moneyFormat($balance_before), $textInvoice);
-        $textInvoice = str_replace('[[balance]]', Lang::moneyFormat($balance), $textInvoice);
-
-        if ($config['user_notification_payment'] == 'sms') {
-            Message::sendSMS($customer['phonenumber'], $textInvoice);
-        } else if ($config['user_notification_payment'] == 'wa') {
-            Message::sendWhatsapp($customer['phonenumber'], $textInvoice);
-        } else if ($config['user_notification_payment'] == 'email') {
-            Message::sendEmail($customer['email'], '[' . $config['CompanyName'] . '] ' . Lang::T("Invoice") . ' ' . $inv, $textInvoice);
+        if ($balance_before === null) {
+            $balance_before = $customer['balance']; // not read back (see Balance::plus): the balance read with the customer
         }
+        // the payment row has no plan name: the receipt names it as the invoice does
+        self::sendBalanceReceipt($customer, ['name_plan' => 'Custom Balance', 'price' => $plan['price']], $inv, $gateway, $channel, $balance_before);
         return $t->id();
     }
 
@@ -1319,7 +1311,29 @@ class Package
      * there the credential lock is released before a VPN device is called (the one case a password change that commits during
      * the device write is not excluded; the VPN device's own locks hold instead).
      */
-    private static function dispatchCustomer($dvc, $plan, $customer, $router_id, $customer_id)
+    private static function dispatchCustomer($dvc, $plan, $customer, $router_id, $customer_id, $expiry = null)
+    {
+        // the recharge's expiry ("Y-m-d H:i:s"), read by a RADIUS device's add_customer() (dispatchExpiry()) for this call only
+        $prevExpiry = self::$dispatchExpiry;
+        self::$dispatchExpiry = $expiry !== null ? ['plan' => (int) $plan['id'], 'at' => (string) $expiry] : null;
+        try {
+            self::dispatchCustomerRun($dvc, $plan, $customer, $router_id, $customer_id);
+        } finally {
+            self::$dispatchExpiry = $prevExpiry;
+        }
+    }
+
+    /** The expiry the recharge being sent saves, while its device's add_customer() runs; null when none was given (count from now) */
+    private static $dispatchExpiry = null;
+
+    /** For a RADIUS device's add_customer(): the expiry of the recharge that is sending plan $planId, or null */
+    public static function dispatchExpiry($planId)
+    {
+        $e = self::$dispatchExpiry;
+        return ($e && (int) $e['plan'] === (int) $planId && strtotime($e['at']) !== false) ? $e['at'] : null;
+    }
+
+    private static function dispatchCustomerRun($dvc, $plan, $customer, $router_id, $customer_id)
     {
         $dp = self::onRouterNow($plan, $router_id);
         // the device finds the router by name: it must still be the router read by id (a name reused meanwhile is refused)
@@ -1694,6 +1708,12 @@ class Package
                     self::getDevice($p);
                 }
                 if ($p['device'] === 'Voucher') {
+                    continue;
+                }
+                // a recharge whose delete did not finish taking the access off (rm_pending_, read now) is sent nothing, not even a new
+                // password for an account that still exists: that account is being taken off. (An expired recharge with no delete
+                // pending still has an existing account's password changed in place, below.)
+                if ($rmPending($tur['id'])) {
                     continue;
                 }
                 // a Mikrotik account is on the router its recharge was made for: a plan moved to another router meanwhile does not

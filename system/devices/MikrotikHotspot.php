@@ -23,6 +23,10 @@ class MikrotikHotspot
     // the add's answer), null when none. services.php keeps it in its rename note, so a retry updates that very profile and no other
     public $planWrite = null;
 
+    // update_plan(): called with the profile's .id just before a rename is sent (services.php records its recovery note there, so a
+    // request that dies after the router took the rename still leaves the note naming that profile). A throw stops the rename
+    public $beforePlanWrite = null;
+
     // show Description
     function description()
     {
@@ -54,6 +58,7 @@ class MikrotikHotspot
         $client = $this->getClient($mikrotik['ip_address'], $mikrotik['username'], $mikrotik['password']);
 		$isExp = ORM::for_table('tbl_plans')->select("id")->where('plan_expired', $plan['id'])->find_one();
         $this->removeHotspotUser($client, $customer['username']);
+        $this->resetMarkClear($plan, $customer); // a new account: an expiry clean-up pending for the old one is not this one's
 		if ($isExp){
         $this->removeHotspotActiveUser($client, $customer['username']);
 		}
@@ -137,6 +142,7 @@ class MikrotikHotspot
 					$setRequest->setArgument($k, $v);
 				}
 				$this->checked($client->sendSync($setRequest));
+				$this->resetMarkClear($plan, $customer); // the paid profile is back: a later expiry resets the counters again
 			} else {
 				// a missing user only is made, and nothing is removed (the add is refused if one appeared meanwhile)
 				$isExp = ORM::for_table('tbl_plans')->select("id")->where('plan_expired', $plan['id'])->find_one();
@@ -162,7 +168,8 @@ class MikrotikHotspot
                     $p = clone $p;
                     $p->routers = (string) $plan['routers'];
                 }
-                $this->applyExpiredPlan($client, $customer, $p);
+                $mark = $this->resetMark($customer, $plan, $p);
+                $this->applyExpiredPlan($client, $customer, $p, $mark);
                 // the expired profile is on: a session that could not be ended keeps the paid one until it does, so it is a partial
                 // result (207), as below (no session left is nothing to do)
                 try {
@@ -170,6 +177,7 @@ class MikrotikHotspot
                 } catch (Exception $e) {
                     throw new Exception(Lang::T('The expired plan was applied, but the session could not be disconnected') . ': ' . $e->getMessage(), 207, $e);
                 }
+                $this->resetMarkClear($plan, $customer); // done: the next expiry starts afresh
                 return;
             }
         }
@@ -191,7 +199,7 @@ class MikrotikHotspot
      * profile and the plan's limits, its counters reset as a new user's would be), a missing one is added. Every refusal is thrown,
      * so the sessions are only ended once the account is on the expired plan.
      */
-    private function applyExpiredPlan($client, $customer, $p)
+    private function applyExpiredPlan($client, $customer, $p, $mark = null)
     {
         $this->assertLimitType($p);
         $find = function ($command, $name) use ($client) {
@@ -206,7 +214,7 @@ class MikrotikHotspot
             return (string) RouterApi::text($r->getProperty('.id'));
         };
         if ($find('/ip/hotspot/user/profile/print', $p['name_plan']) === '') {
-            $this->add_plan($p, true);
+            $this->add_plan($p, true, $client); // on this connection: no second lookup of the router
         }
         $id = $find('/ip/hotspot/user/print', $customer['username']);
         if ($id === '') {
@@ -223,11 +231,81 @@ class MikrotikHotspot
         if (($err = RouterApi::error($client->sendSync($set))) !== null) {
             throw new Exception(Lang::T('The router refused the command') . ': ' . $err);
         }
+        // a retry of this expiry (the disconnect failed after the reset went through) does not reset again: the usage counted
+        // since then is the expired plan's own
+        if ($mark !== null && $this->resetMarkDone($mark)) {
+            return;
+        }
         // the paid period's usage does not count against the expired plan's limits (a re-added user started from zero too)
         $reset = new RouterOS\Request('/ip/hotspot/user/reset-counters');
         $reset->setArgument('numbers', $id);
         if (($err = RouterApi::error($client->sendSync($reset))) !== null) {
             throw new Exception(Lang::T('The router refused the command') . ': ' . $err);
+        }
+        if ($mark !== null) {
+            $this->resetMarkSave($mark);
+        }
+    }
+
+    /**
+     * The marker (tbl_appconfig) saying the counters were reset for this expiry of the account: [setting, value], keyed by the router
+     * and the username, valued by the recharge (its id and when it was bought) and the expired profile. Null when the active recharge
+     * cannot be read (the counters are then reset, as before)
+     */
+    private function resetMark($customer, $plan, $p)
+    {
+        try {
+            $t = ORM::for_table('tbl_user_recharges')->select('id')->select('recharged_on')->select('recharged_time')
+                ->where('username', $customer['username'])->where('plan_id', $plan['id'])->where('routers', $plan['routers'])
+                ->where('status', 'on')->order_by_desc('id')->find_one();
+        } catch (Throwable $e) {
+            return null;
+        }
+        if (!$t) {
+            return null;
+        }
+        return [self::resetMarkKey($plan['routers'], $customer['username']),
+            (int) $t['id'] . ' ' . $t['recharged_on'] . ' ' . $t['recharged_time'] . ' ' . $p['name_plan']];
+    }
+
+    private static function resetMarkKey($router, $username)
+    {
+        return 'hs_exp_reset_' . md5((string) $router . "\0" . (string) $username);
+    }
+
+    /** Whether this very expiry's reset is recorded as done (an unreadable marker is not: the counters are reset again) */
+    private function resetMarkDone($mark)
+    {
+        try {
+            $row = ORM::for_table('tbl_appconfig')->where('setting', $mark[0])->find_one();
+            return $row && (string) $row['value'] === $mark[1];
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    private function resetMarkSave($mark)
+    {
+        try {
+            $row = ORM::for_table('tbl_appconfig')->where('setting', $mark[0])->find_one() ?: ORM::for_table('tbl_appconfig')->create();
+            $row->setting = $mark[0];
+            $row->value = $mark[1];
+            $row->save();
+        } catch (Throwable $e) {
+            try {
+                _log('Hotspot: the counter reset of this expiry could not be recorded (a retry resets again): ' . $e->getMessage(), 'Router');
+            } catch (Throwable $ignored) {
+            }
+        }
+    }
+
+    /** The account was given its paid plan again, or its expiry was finished: the next expiry resets the counters afresh */
+    private function resetMarkClear($plan, $customer)
+    {
+        try {
+            ORM::for_table('tbl_appconfig')->where('setting', self::resetMarkKey($plan['routers'], $customer['username']))->delete_many();
+        } catch (Throwable $e) {
+            // a stale marker names an older recharge or profile, or is cleared by the next finished expiry
         }
     }
 
@@ -304,10 +382,13 @@ class MikrotikHotspot
         }
     }
 
-    function add_plan($plan, $checked = false)
+    /** $client: an open connection to the plan's router (applyExpiredPlan()), so the profile is made where the account is changed */
+    function add_plan($plan, $checked = false, $client = null)
     {
-        $mikrotik = $this->info($plan['routers']);
-        $client = $this->getClient($mikrotik['ip_address'], $mikrotik['username'], $mikrotik['password']);
+        if ($client === null) {
+            $mikrotik = $this->info($plan['routers']);
+            $client = $this->getClient($mikrotik['ip_address'], $mikrotik['username'], $mikrotik['password']);
+        }
         $bw = ORM::for_table("tbl_bandwidth")->find_one($plan['id_bw']);
         if ($bw['rate_down_unit'] == 'Kbps') {
             $unitdown = 'K';
@@ -468,6 +549,9 @@ class MikrotikHotspot
                 throw $taken409();
             }
             // recorded before it is sent: an answer lost after the router took the rename still names the profile renamed
+            if ($renaming && is_callable($this->beforePlanWrite)) {
+                call_user_func($this->beforePlanWrite, (string) $profileID);
+            }
             $this->planWrite = (string) $profileID;
             $setRequest = new RouterOS\Request('/ip/hotspot/user/profile/set');
             $setRes = $client->sendSync(

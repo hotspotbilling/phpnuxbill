@@ -26,6 +26,10 @@ class MikrotikVpn
     // the add's answer), null when none. services.php keeps it in its rename note, so a retry updates that very profile and no other
     public $planWrite = null;
 
+    // update_plan(): called with the profile's .id just before a rename is sent (services.php records its recovery note there, so a
+    // request that dies after the router took the rename still leaves the note naming that profile). A throw stops the rename
+    public $beforePlanWrite = null;
+
     /** The code of an exception for a partial update: the secret was saved, a later step was refused (like MikrotikPppoe) */
     const PARTIAL = 207;
 
@@ -78,7 +82,7 @@ class MikrotikVpn
         // On a database that releases the lock it holds when it takes another (MySQL before 5.7.5, MariaDB before 10.0.2) the
         // address and port locks taken below would free this one: there, one lock covers every VPN request instead.
         $nested = self::nestedLocks();
-        $lock = $nested ? self::customerLock($plan['routers'], $customer['id']) : 'phpnuxbill_vpn_all';
+        $lock = $nested ? self::customerLock($plan['routers'], $customer['id'], (int) ($mikrotik['id'] ?? 0)) : 'phpnuxbill_vpn_all';
         if (!$this->dbLock($lock)) {
             throw new Exception(Lang::T('This customer is being set up on the router by another request. Try again in a moment.'));
         }
@@ -99,10 +103,20 @@ class MikrotikVpn
         }
     }
 
-    /** The name of the lock add_customer() holds for this customer on this router */
-    private static function customerLock($router, $customerId)
+    /**
+     * The name of the lock add_customer() holds for this customer on this router: keyed by the router's saved id (resolved from
+     * its name when not given), which a rename keeps, so provisioning, removal and an address edit agree on it whatever name they
+     * were given. A name no router has (deleted meanwhile) is keyed by the name.
+     */
+    private static function customerLock($router, $customerId, $routerId = 0)
     {
-        return 'phpnuxbill_vpn_c_' . substr(sha1($router . '|' . $customerId), 0, 32);
+        $routerId = (int) $routerId;
+        if ($routerId <= 0) {
+            $r = ORM::for_table('tbl_routers')->select('id')->where('name', (string) $router)->find_one();
+            $routerId = $r ? (int) $r['id'] : 0;
+        }
+        $key = $routerId > 0 ? 'id:' . $routerId : 'name:' . $router;
+        return 'phpnuxbill_vpn_c_' . substr(sha1($key . '|' . $customerId), 0, 32);
     }
 
     /**
@@ -118,6 +132,7 @@ class MikrotikVpn
             foreach (array_unique(array_map('strval', $routers)) as $r) {
                 $names[] = self::customerLock($r, $customerId);
             }
+            $names = array_values(array_unique($names)); // two names of one router (renamed between recharges) are one lock
             sort($names);
             $names[] = 'phpnuxbill_vpn_ip';
         } else {
@@ -162,7 +177,16 @@ class MikrotikVpn
         }
         $row->value = (string) (time() + (int) $ttl);
         $row->save();
-        // held again (a customer just moved off it): routers found clean before may hold the old secret now, so the scan starts over
+        // held again (a customer just moved off it): routers found clean before may hold the old secret now, so the scan starts over.
+        // A new generation first: a scan of the earlier one still running saves its progress under its own generation, which is
+        // never read for this one (recheckHolds())
+        $gen = ORM::for_table('tbl_appconfig')->where('setting', 'vpn_heldgen_' . $ip)->find_one();
+        if (!$gen) {
+            $gen = ORM::for_table('tbl_appconfig')->create();
+            $gen->setting = 'vpn_heldgen_' . $ip;
+        }
+        $gen->value = bin2hex(random_bytes(8));
+        $gen->save();
         ORM::for_table('tbl_appconfig')->where('setting', 'vpn_heldscan_' . $ip)->delete_many();
     }
 
@@ -427,7 +451,7 @@ class MikrotikVpn
         // the same lock add_customer() takes for this customer on this router (where locks cannot be nested, the one lock for
         // every VPN request): a sync cannot make the forwards for a secret between this removing the secret and its forwards
         $nested = self::nestedLocks();
-        $lock = $nested ? self::customerLock($plan['routers'], $customer['id']) : 'phpnuxbill_vpn_all';
+        $lock = $nested ? self::customerLock($plan['routers'], $customer['id'], (int) ($mikrotik['id'] ?? 0)) : 'phpnuxbill_vpn_all';
         if (!$this->dbLock($lock)) {
             throw new Exception(Lang::T('This customer is being set up on the router by another request. Try again in a moment.'));
         }
@@ -583,6 +607,84 @@ class MikrotikVpn
                 try {
                     _log('VPN ' . $from . ': ' . $e->getMessage(), 'Router');
                 } catch (Throwable $ignored) { // diagnostic only: the router has taken the rename, which the caller must keep
+                }
+            }
+            if ($onlyId === null) {
+                try {
+                    $this->adoptLegacyForwards($client, $plan, (string) $cid, (string) $from, (string) $to);
+                } catch (Throwable $e) {
+                    try {
+                        _log('VPN ' . $to . ': ' . $e->getMessage(), 'Router');
+                    } catch (Throwable $ignored) { // diagnostic only: the rename stands, addNat() leaves unconverted rules alone
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * After a username change: forwards made before the customer id was added to their comment carry only the username, which
+     * addNat() no longer recognises once it has changed. Each one tagged with the old username is given the customer-id tag, but
+     * only when it is verifiably this customer's: the old name is nobody's login now, the renamed secret points at the customer's
+     * saved address, and the rule is the service's forward of the customer's one reserved port to that address. Any other rule
+     * is left as it is.
+     */
+    private function adoptLegacyForwards($client, $plan, $cid, $from, $to)
+    {
+        if ($from === '' || $to === '' || $from === $to || $cid === '') {
+            return;
+        }
+        $custs = ORM::for_table('tbl_customers')->where('username', $to)->find_many();
+        if (count($custs) !== 1) {
+            return; // not a portal username change (or not one customer): the forwards' username tag is unchanged
+        }
+        $cust = $custs[0];
+        $addr = trim((string) $cust['pppoe_ip']);
+        if (!filter_var($addr, FILTER_VALIDATE_IP)) {
+            return;
+        }
+        // a rule tagged with a name someone still logs in with may be theirs
+        if (ORM::for_table('tbl_customers')->select('id')->where_raw('(username = ? OR pppoe_username = ?)', [$from, $from])->find_one()) {
+            return;
+        }
+        // the renamed secret is this customer's at their saved address
+        if ($this->secretAddress($client, $cid) !== $addr) {
+            return;
+        }
+        $pool = ORM::for_table('tbl_port_pool')->where('routers', $plan['routers'])->find_one();
+        $pub = $pool ? trim((string) $pool['public_ip']) : '';
+        if (!filter_var($pub, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+            return;
+        }
+        $rules = $this->natRules($client, $addr, $cust);
+        if (!$rules) {
+            return; // none, or the forwards could not be read
+        }
+        $toPorts = ['Winbox' => '8291', 'Web' => '80', 'Api' => '8728'];
+        foreach ($toPorts as $svc => $tp) {
+            $ports = [];
+            foreach (ORM::for_table('tbl_customers_fields')->where('customer_id', $cust['id'])->where('field_name', $svc)->find_many() as $cf) {
+                $v = trim((string) $cf['field_value']);
+                $ports[preg_match('/^\d{1,5}$/', $v) ? (string) (int) $v : '?' . $v] = true;
+            }
+            if (count($ports) !== 1) {
+                continue; // no reserved port, or more than one: nothing is known to be this service's forward
+            }
+            $dst = (string) array_key_first($ports);
+            if ($dst[0] === '?') {
+                continue;
+            }
+            foreach ($rules as $r) {
+                if ($r['comment'] !== $svc . ' || ' . $from || $r['to-addresses'] !== $addr || $r['dst-port'] !== $dst
+                    || $r['dst-address'] !== $pub || $r['to-ports'] !== $tp || $r['protocol'] !== 'tcp'
+                    || $r['action'] !== 'dst-nat' || $r['chain'] !== 'dstnat') {
+                    continue;
+                }
+                $set = new RouterOS\Request('/ip/firewall/nat/set');
+                $set->setArgument('numbers', $r['.id']);
+                $set->setArgument('comment', $svc . ' || ' . $to . ' || ' . $cust['id']);
+                if (($err = RouterApi::error($client->sendSync($set))) !== null) {
+                    throw new Exception(Lang::T('The router refused the command') . ': ' . $err);
                 }
             }
         }
@@ -899,6 +1001,9 @@ class MikrotikVpn
                 throw $taken409();
             }
             // recorded before it is sent: an answer lost after the router took the rename still names the profile renamed
+            if ($renaming && is_callable($this->beforePlanWrite)) {
+                call_user_func($this->beforePlanWrite, (string) $profileID);
+            }
             $this->planWrite = (string) $profileID;
             $setRequest = new RouterOS\Request('/ppp/profile/set');
             $setRes = $client->sendSync(
@@ -1198,12 +1303,14 @@ class MikrotikVpn
             if (!$row) {
                 return false;
             }
-            [$addr, $until] = array_pad(explode('|', (string) $row['value'], 3), 2, '0');
+            $f = array_pad(explode('|', (string) $row['value']), 5, '');
+            [$addr, $until] = $f;
             if ((int) $until < time()) {
                 $row->delete();
                 return false;
             }
-            return $addr === (string) $ip;
+            // confirmed by another router (autoConfirm()): no longer waiting, but kept so the reserving router cannot release it
+            return $f[4] !== 'confirmed' && $addr === (string) $ip;
         } catch (Throwable $e) {
             return false;
         }
@@ -1234,6 +1341,21 @@ class MikrotikVpn
         }
         [, $savedRouter] = self::autoMeta($customer, $addr);
         if ($savedRouter !== '' && $savedRouter !== (string) $router) {
+            // another router took the reserved address: the marker now records that router's confirmed use, so the reserving
+            // router's rollback (dropReservation(), which only acts for the router recorded) cannot free an address in use
+            try {
+                $row = ORM::for_table('tbl_appconfig')->where('setting', 'vpn_auto_' . (int) $customer['id'])->find_one();
+                if ($row) {
+                    $f = array_pad(explode('|', (string) $row['value']), 5, '');
+                    if ($f[0] === $addr) {
+                        $f[3] = str_replace('|', '', (string) $router);
+                        $f[4] = 'confirmed';
+                        $row->value = implode('|', array_slice($f, 0, 5));
+                        $row->save();
+                    }
+                }
+            } catch (Throwable $e) {
+            }
             return;
         }
         self::autoClear($customer);
@@ -2074,14 +2196,19 @@ class MikrotikVpn
             return $until === null ? null : $until - microtime(true);
         };
         foreach (array_keys($names) as $name) {
-            if (isset($cleared[$name])) {
-                continue; // found clean by an earlier scan of this hold (cut short by its time budget): not asked again
-            }
             if ($left() !== null && $left() < 1) {
                 return true;
             }
             try {
                 $m = $this->info($name);
+                if (!$m) {
+                    return true; // the router cannot be read: counted as using the address
+                }
+                // the router's endpoint as it is now (its id, address and login): a clean result is for the device found there
+                $rev = substr(sha1((int) $m['id'] . '|' . (string) $m['ip_address'] . '|' . (string) $m['username']), 0, 16);
+                if (isset($cleared[$name]) && $cleared[$name] === $rev) {
+                    continue; // found clean by an earlier scan of this hold (cut short by its time budget), at this same endpoint
+                }
                 if ($left() === null) {
                     $client = $this->getClient($m['ip_address'], $m['username'], $m['password']);
                 } else {
@@ -2107,7 +2234,7 @@ class MikrotikVpn
                 if (RouterApi::error($res) !== null || !empty(self::prop($res, '.id'))) {
                     return true;
                 }
-                $cleared[$name] = true;
+                $cleared[$name] = $rev;
             } catch (Throwable $e) {
                 return true;
             }
@@ -2146,37 +2273,65 @@ class MikrotikVpn
             }
             $key = (string) $held['setting'];
             $heldIp = substr($key, 9);
-            // the routers an earlier scan of this hold found clean before its time ran out: kept across extensions, so a scan longer
-            // than one call's budget goes on from where it stopped instead of starting at the first router every time
+            // the routers an earlier scan of this hold found clean before its time ran out (each with the endpoint it was read at):
+            // kept across extensions, so a scan longer than one call's budget goes on from where it stopped instead of starting at
+            // the first router every time. Only progress of the hold's current generation (holdAddress()) counts
             $scanKey = 'vpn_heldscan_' . $heldIp;
+            $genKey = 'vpn_heldgen_' . $heldIp;
+            $genRow = ORM::for_table('tbl_appconfig')->where('setting', $genKey)->find_one();
+            $gen = $genRow ? (string) $genRow['value'] : '';
             $scanRow = ORM::for_table('tbl_appconfig')->where('setting', $scanKey)->find_one();
+            $scanSeen = $scanRow ? (string) $scanRow['value'] : null;
             $cleared = [];
-            foreach ($scanRow ? (array) json_decode((string) $scanRow['value'], true) : [] as $n) {
-                $cleared[(string) $n] = true;
+            $progress = $scanSeen !== null ? json_decode($scanSeen, true) : null;
+            if (is_array($progress) && isset($progress['g'], $progress['d']) && (string) $progress['g'] === $gen && is_array($progress['d'])) {
+                foreach ($progress['d'] as $n => $rev) {
+                    $cleared[(string) $n] = (string) $rev;
+                }
             }
-            $before = count($cleared);
+            $before = $cleared;
             try {
                 $used = $this->holdStillUsed($heldIp, $until, $cleared);
             } catch (Throwable $e) {
                 $used = true;
             }
+            // whether the hold is still the one scanned: neither held again (a new generation) nor changed meanwhile
+            $sameGen = function () use ($genKey, $gen) {
+                $g = ORM::for_table('tbl_appconfig')->where('setting', $genKey)->find_one();
+                return ($g ? (string) $g['value'] : '') === $gen;
+            };
             if ($used) {
                 ORM::raw_execute('UPDATE tbl_appconfig SET value = ? WHERE setting = ? AND value = ?', [(string) (time() + 600), $key, $seen]);
-                if (count($cleared) > $before) {
+                $extended = ORM::get_last_statement()->rowCount() > 0;
+                if ($extended && $cleared !== $before) {
                     try {
-                        if (!$scanRow) {
-                            $scanRow = ORM::for_table('tbl_appconfig')->create();
-                            $scanRow->setting = $scanKey;
+                        // saved only while the generation scanned is still the hold's: an older scan never publishes progress
+                        // after a renewed hold replaced it (and, tagged with its generation, is never read for the new one)
+                        if ($sameGen()) {
+                            $value = json_encode(['g' => $gen, 'd' => $cleared]);
+                            if ($scanSeen === null) {
+                                $scanRow = ORM::for_table('tbl_appconfig')->create();
+                                $scanRow->setting = $scanKey;
+                                $scanRow->value = $value;
+                                $scanRow->save();
+                            } else {
+                                ORM::raw_execute('UPDATE tbl_appconfig SET value = ? WHERE setting = ? AND value = ?', [$value, $scanKey, $scanSeen]);
+                            }
                         }
-                        $scanRow->value = json_encode(array_keys($cleared));
-                        $scanRow->save();
                     } catch (Throwable $e) {
                         // progress not kept: the next scan only starts over
                     }
                 }
             } else {
                 ORM::raw_execute('DELETE FROM tbl_appconfig WHERE setting = ? AND value = ?', [$key, $seen]);
-                ORM::for_table('tbl_appconfig')->where('setting', $scanKey)->delete_many();
+                if (ORM::get_last_statement()->rowCount() > 0 && $sameGen()) {
+                    // this generation's hold is gone: its progress (only the row read, never one saved for a newer generation) and
+                    // its generation go too
+                    if ($scanSeen !== null) {
+                        ORM::raw_execute('DELETE FROM tbl_appconfig WHERE setting = ? AND value = ?', [$scanKey, $scanSeen]);
+                    }
+                    ORM::raw_execute('DELETE FROM tbl_appconfig WHERE setting = ? AND value = ?', [$genKey, $gen]);
+                }
             }
         }
     }

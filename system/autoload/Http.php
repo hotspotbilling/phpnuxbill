@@ -58,8 +58,10 @@ class Http
     /**
      * $error: set to cURL's error text when the request did not reach the server or timed out, '' otherwise.
      * $status: the HTTP status code of the answer (0 when there was none).
+     * $notify: false for a caller with a deadline of its own (a message gateway), which reports the failure itself: the admins are
+     * not told on Telegram, so the caller never waits up to 15 more seconds for that message.
      */
-    public static function getData($url, $headers = [], $connect_timeout = 3000, $wait_timeout = 15000, &$error = null, &$status = null)
+    public static function getData($url, $headers = [], $connect_timeout = 3000, $wait_timeout = 15000, &$error = null, &$status = null, $notify = true)
     {
         global $http_proxy, $http_proxyauth, $admin;
         $error = '';
@@ -88,7 +90,9 @@ class Http
         }
         curl_close($ch);
         if ($admin && $error_msg) {
-            self::notify("Http::getData Error:", $url, $error_msg);
+            if ($notify) {
+                self::notify("Http::getData Error:", $url, $error_msg);
+            }
             return $error_msg;
         }
         return (!empty($server_output)) ? $server_output : $error_msg;

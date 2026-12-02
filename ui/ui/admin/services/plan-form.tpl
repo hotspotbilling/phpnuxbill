@@ -5,7 +5,7 @@
     PPPoE and VPN), $exps: packages a customer moves to when this one expires (edit), $devices: device names.
     Field names are what services.php reads: name (Hotspot) or name_plan (PPPoE, VPN), enabled, prepaid, plan_type, radius
     (add), device, typebp, limit_type, time_limit, time_unit, data_limit, data_unit, sharedusers (Hotspot), id_bw, price,
-    price_old (edit), validity, validity_unit, expired_date, routers, pool_name (PPPoE, VPN), plan_expired, on_login,
+    price_old (edit), validity, validity_unit, expired_date, routers, router_id (add), pool_name (PPPoE, VPN), plan_expired, on_login,
     on_logout (edit). csrf_token is assigned by boot.php. custom.js loads the pools of the chosen router into #pool_name
     and also shows #Type / #TimeLimit / #DataLimit from the #Unlimited / #Limited / #*_Limit radios, so those ids stay.
 *}
@@ -242,9 +242,11 @@
                             <select id="routers" name="routers" class="form-control select2" required>
                                 <option value="">{Lang::T('Select Routers')}</option>
                                 {foreach $r as $rs}
-                                    <option value="{$rs['name']|escape}">{$rs['name']|escape}</option>
+                                    <option value="{$rs['name']|escape}" data-router-id="{$rs['id']|escape}">{$rs['name']|escape}</option>
                                 {/foreach}
                             </select>
+                            {* the chosen router's id goes with its name: the save checks it still names that router *}
+                            <input type="hidden" name="router_id" value="">
                         </div>
                         {/if}
                         {if $nf_kind != 'hotspot'}
@@ -391,6 +393,16 @@
         });
     };
     form.querySelectorAll('[data-nf-limit]').forEach(function (r) { r.addEventListener('change', function () { limits(); sum(); }); });
+
+    // the chosen router's id (add), kept beside its name, so a router renamed and its name taken by another while this form
+    // is open is refused on save instead of the package going to the other router
+    var rsel = $('#routers'), rid = $('input[name=router_id]');
+    if (rsel && rid) {
+        var syncRid = function () { var o = rsel.options[rsel.selectedIndex]; rid.value = o ? (o.getAttribute('data-router-id') || '') : ''; };
+        rsel.addEventListener('change', syncRid);
+        if (window.jQuery) jQuery(rsel).on('change', syncRid); // select2 fires jQuery's change
+        syncRid();
+    }
 
     // a RADIUS package (add): no router; its device is Radius, and PPPoE takes the pools kept for Radius
     var rad = $('[data-nf-radius]');

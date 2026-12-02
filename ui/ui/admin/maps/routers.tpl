@@ -76,7 +76,7 @@
                 + '<strong>' + esc(words[state]) + '</strong>' + (router.last_seen ? ' &middot; ' + esc(words.seen) + ': ' + esc(router.last_seen) : '') + '<br>'
                 + (router.description ? '<strong>' + esc(words.info) + '</strong>: ' + esc(router.description) + '<br>' : '')
                 + '<a href="{/literal}{Text::url('routers/edit/')}{literal}' + encodeURIComponent(router.id) + '">' + esc(words.more) + '</a> &bull; '
-                + '<a href="https://www.google.com/maps/dir//' + encodeURIComponent(router.coordinates) + '" target="maps" rel="noopener">' + esc(words.way) + '</a><br>';
+                + '<a href="https://www.google.com/maps/dir//' + encodeURIComponent(coordinates[0] + ',' + coordinates[1]) + '" target="maps" rel="noopener">' + esc(words.way) + '</a><br>';
             L.circle(coordinates, (Number(router.coverage) || 0), { color: color, weight: 1, fillOpacity: 0.08 }).addTo(map);
             // a marker (not a drawn circle) takes the keyboard focus: Tab reaches each router, and Enter opens its popup
             L.marker(coordinates, {

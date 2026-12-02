@@ -639,9 +639,15 @@ class RouterApi
             }
             $keep = max(1, min(30, (int) ($config['router_backup_keep'] ?? 7)));
             $name = 'phpnuxbill-auto-' . str_replace('-', '', $today); // the same day as the progress kept above, across midnight too
-            $autoFiles = function ($c, &$folder = null) {
+            // the end of the current router's turn (set when it starts): every listing, save and removal ends by it, so the clean-up's
+            // repeated listings cannot each take a fresh budget and run the turn past its time limit
+            $turnUntil = null;
+            $by = function ($seconds) use (&$turnUntil) {
+                return $turnUntil === null ? self::now() + $seconds : min(self::now() + $seconds, $turnUntil);
+            };
+            $autoFiles = function ($c, &$folder = null) use ($by) {
                 // the times and size are what tells a file the nightly backup made from another later given the same name
-                $files = self::rows($c, '/file/print', ['.id', 'name', 'type', 'size', 'creation-time', 'last-modified'], self::now() + 15);
+                $files = self::rows($c, '/file/print', ['.id', 'name', 'type', 'size', 'creation-time', 'last-modified'], $by(15));
                 $folder = self::backupFolder($files);
                 // only in the folder nightly backups are saved to on this router (flash/ or the root folder): a file of the same
                 // name anywhere else (a USB disk, a folder of copies) was not made here and is never removed
@@ -658,6 +664,7 @@ class RouterApi
                 if (function_exists('set_time_limit')) {
                     @set_time_limit(120); // each router gets its own time, so a slow one does not stop the rest
                 }
+                $turnUntil = self::now() + 110; // inside that limit (the connection and the state saves take the rest)
                 // the row read again right before its turn: an earlier router can take minutes, and meanwhile this one may have been
                 // removed, disabled or given another address or login. A router no longer to be backed up is skipped (no try used)
                 $r = ORM::for_table('tbl_routers')->find_one($rid);
@@ -753,7 +760,7 @@ class RouterApi
                         $state['routers'][$key] = $s;
                         self::saveBackupState($state);
                         // encrypted with the backup password (never written to the log or the output)
-                        self::run($c, '/system/backup/save', ['name' => $folder . $base, 'password' => $password, 'dont-encrypt' => 'no'], self::now() + 60);
+                        self::run($c, '/system/backup/save', ['name' => $folder . $base, 'password' => $password, 'dont-encrypt' => 'no'], $by(60));
                         $savedPath = $folder . $base . '.backup';
                         // the router acknowledged the save: its name is kept before the files are listed again. If that listing fails,
                         // the file is saved on the router but not confirmed: the next try does not adopt it by its name (see above), so
@@ -791,7 +798,14 @@ class RouterApi
                         return (string) $f['name'] !== $savedPath;
                     }));
                     $foreign = count($auto) - count($ours);
+                    $pruneCut = false; // the turn's time ran out during the clean-up: the rest is left for the next run
                     foreach (array_slice($older, $keep - 1) as $old) {
+                        // less than one listing and one removal left: stopped here. Today's backup is confirmed and kept; the router is
+                        // not marked done, so the next run (no new save: its file is confirmed) finishes the clean-up
+                        if ($turnUntil - self::now() < 30) {
+                            $pruneCut = true;
+                            break;
+                        }
                         // listed again right before the removal: a file written over the listed one since (same name, other times
                         // or size) is not ours any more and is left alone; an unchanged one is removed by its current ID
                         $current = null;
@@ -825,7 +839,7 @@ class RouterApi
                         if (!$isOurs($current)) {
                             continue;
                         }
-                        self::run($c, '/file/remove', ['numbers' => $current['.id']], self::now() + 15);
+                        self::run($c, '/file/remove', ['numbers' => $current['.id']], $by(15));
                         unset($records[(string) $old['name']]);
                         $state['made'][$key] = array_values($records);
                         self::saveBackupState($state);
@@ -839,8 +853,11 @@ class RouterApi
                         }
                     }
                     $state['made'][$key] = $kept;
-                    $s['ok'] = true;
+                    $s['ok'] = !$pruneCut;
                     $state['routers'][$key] = $s;
+                    if ($pruneCut) {
+                        $log[] = $r['name'] . ': ' . Lang::T('older backups not all removed in time; the next run finishes the clean-up');
+                    }
                     $log[] = $r['name'] . ': ' . $savedPath . ($made ? ' (' . Lang::T('already saved') . ')' : '')
                         . ($foreign > 0 ? ' (' . $foreign . ' ' . Lang::T('nightly-named backup files not recorded as made by the nightly backup are kept; remove them by hand if not needed') . ')' : '');
                 } catch (Throwable $e) {

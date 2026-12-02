@@ -40,10 +40,12 @@
     function request(action, id, post) {
         // a deadline for the whole request, reading the answer included, raced against it: it holds where requests cannot be
         // cancelled too, and the one that is late is cancelled where it can be. The tab says to try again (Refresh).
+        // A request that timed out, or whose answer never arrived or could not be read, may still have been carried out on the
+        // server: marked unknown (timeout too, for the deadline), so a change such as a disconnect is not offered again blindly
         var ctl = window.AbortController ? new AbortController() : null;
         var timer;
         var deadline = new Promise(function (resolve) {
-            timer = setTimeout(function () { if (ctl) ctl.abort(); resolve({ ok: false, error: t.fail }); }, LIMIT);
+            timer = setTimeout(function () { if (ctl) ctl.abort(); resolve({ ok: false, error: t.fail, timeout: true, unknown: true }); }, LIMIT);
         });
         var opts = { credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json' }, signal: ctl ? ctl.signal : undefined };
         if (post) {
@@ -54,7 +56,7 @@
             opts.body = body;
         }
         return Promise.race([fetch(url(action, id), opts).then(function (r) { return r.json(); }), deadline])
-            .catch(function () { return { ok: false, error: t.fail }; })
+            .catch(function () { return { ok: false, error: t.fail, unknown: true }; })
             .then(function (d) { clearTimeout(timer); return d || { ok: false, error: t.fail }; });
     }
     function fail(d) {
@@ -152,6 +154,14 @@
             var complete = !!(d.read ? d.read.hotspot && d.read.pppoe : true) && hs.length + pp.length >= (d.total_hotspot || hs.length) + (d.total_pppoe || pp.length);
             Object.keys(pane._drops || {}).forEach(function (k) {
                 var s = pane._drops[k];
+                if (s && s.unknown && readStart >= ((pane._dropAt || {})[k] || 0)) {
+                    // a disconnect whose answer never came: this list was read after that, so it shows whether the session is still
+                    // there. The unknown state is forgotten and a session still listed can be disconnected again (the server checks
+                    // it is the listed one)
+                    delete pane._drops[k];
+                    if (pane._dropStart) delete pane._dropStart[k];
+                    return;
+                }
                 var same = rows.filter(function (x) {
                     return dropKey(d.cfg, x.kind, x.sid, x.user, x.address, x.mac, x.session) === k;
                 });
@@ -161,14 +171,14 @@
                     // sent again from here (busy() refuses it), so the row says so instead of offering an action that does nothing.
                     // A row whose start is known and different is another session, and stays actionable
                     var unsure = same.filter(function (x) { return sameStart(x.started, (pane._dropStart || {})[k]); })[0];
-                    if (unsure && (s === 'pending' || s === 'gone')) {
+                    if (unsure && (s === 'pending' || s === 'gone' || (s && s.unknown))) {
                         unsure.err = t.dropRefresh;
                         r = null;
                     }
                 }
                 if (r) {
                     if (s === 'gone') r.gone = true; else if (s === 'pending') r.pending = true; else if (s && s.err) r.err = s.err;
-                } else if (s && s.err && k.indexOf((d.cfg || '') + ' ') === 0) {
+                } else if (s && s.err && !s.unknown && k.indexOf((d.cfg || '') + ' ') === 0) {
                     orphans.push(s.user + ': ' + s.err);
                 } else if (s === 'gone' && complete && !same.length && readStart >= ((pane._dropAt || {})[k] || 0) && k.indexOf((d.cfg || '') + ' ') === 0) {
                     // the disconnected session has left the list: forgotten, so a later session that is given the same ID (the
@@ -658,6 +668,8 @@
             var dCfg = dModel ? dModel.opts.cfg || '' : '', dKey = dropKey(dCfg, dKind, dSid, dUser, dAddr, dMac, dSession);
             // a retry after a failed disconnect goes with the start of the session as it was first listed, not a later list's
             var dPrev = dPane._drops && dPane._drops[dKey];
+            // a disconnect whose outcome is unknown (no answer in time): only a Refresh, read after it, lets it be tried again
+            if (dPrev && dPrev.unknown && sameStart((dPane._dropStart || {})[dKey], dStarted)) return;
             if (dPrev && dPrev.err) {
                 var dOrig = (dPane._dropStart || {})[dKey] || '';
                 if (dOrig !== '' && dStarted !== '' && !sameStart(dOrig, dStarted)) {
@@ -732,7 +744,10 @@
                     // (a disconnect of a newer session with the same key has been sent since: the state, the rows and any notice
                     // are that one's to set, so this answer changes nothing)
                     if (dPane._dropReq[dKey] !== dReq) return;
-                    dPane._drops[dKey] = d.ok ? 'gone' : { err: d.error || t.fail, user: dUser };
+                    // no answer in time (or none that could be read): the router may have disconnected it or not, so the row asks
+                    // for a Refresh first instead of offering a retry; a refusal from the server keeps the retry
+                    var dErr = d.unknown ? t.dropRefresh : (d.error || t.fail);
+                    dPane._drops[dKey] = d.ok ? 'gone' : { err: dErr, user: dUser, unknown: !!d.unknown };
                     (dPane._dropAt = dPane._dropAt || {})[dKey] = Date.now(); // when the answer came: only a read begun after it shows absence
                     // the answer goes to the row it was sent from and to the same session in the list shown now (a Refresh may
                     // have replaced it); a list from other router settings is left alone
@@ -740,7 +755,7 @@
                     [dRow, cur].forEach(function (r) {
                         if (!r) return;
                         r.pending = false;
-                        if (d.ok) r.gone = true; else r.err = d.error || t.fail;
+                        if (d.ok) r.gone = true; else r.err = dErr;
                     });
                     if (cur) {
                         // a control that had the keyboard (this session's retry, or another session's Disconnect) keeps it
@@ -753,7 +768,7 @@
                             })[0];
                             if (again) again.focus();
                         }
-                        if (!d.ok && parked && document.activeElement === dPane) {
+                        if (!d.ok && !d.unknown && parked && document.activeElement === dPane) {
                             var retry = Array.prototype.filter.call(dPane.querySelectorAll('[data-rt-drop]'), function (b) {
                                 return b.getAttribute('data-rt-drop') === dKind && b.getAttribute('data-sid') === dSid && b.getAttribute('data-user') === dUser
                                     && (b.getAttribute('data-address') || '') === dAddr && (b.getAttribute('data-mac') || '') === dMac
@@ -764,7 +779,7 @@
                     } else if (!d.ok && dPane._lv && (dPane._lv.opts.cfg || '') === dCfg && dPane.querySelector('[data-rt-list]')) {
                         // the session is not in the list shown now (read with the same router settings): the failure is said above
                         // it. A list from other settings is about another router, and is left alone
-                        dPane.querySelector('[data-rt-list]').insertAdjacentHTML('beforebegin', '<p class="rt-err rt-err--block">' + esc(dUser + ': ' + (d.error || t.fail)) + '</p>');
+                        dPane.querySelector('[data-rt-list]').insertAdjacentHTML('beforebegin', '<p class="rt-err rt-err--block">' + esc(dUser + ': ' + dErr) + '</p>');
                     }
                 });
             });

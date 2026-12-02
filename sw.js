@@ -81,5 +81,6 @@ self.addEventListener('fetch', (event) => {
     return { hit, net, saved };
   });
   event.waitUntil(work.then((w) => w.saved).catch(() => {}));
-  event.respondWith(work.then((w) => w.hit || w.net).catch(() => Response.error()));
+  // the cache could not be used (storage full or blocked): straight from the network. A failed network request is still an error
+  event.respondWith(work.then((w) => w.hit || w.net, () => fetch(req)).catch(() => Response.error()));
 });

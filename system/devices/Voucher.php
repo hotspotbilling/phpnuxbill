@@ -39,7 +39,12 @@ class Voucher
                         r2(U . 'order', 'e', "Plan not found");
                     }
                     $router_name = (string) $rows[0][0];
-                    $router_id = (count($rows) === 1 && $rows[0][1] !== null) ? (int) $rows[0][1] : null;
+                    // router names are not unique in the schema: a name two routers share does not say which one the code is for, and
+                    // its redemption would be refused, so no code is issued for it (the caller reports the failure)
+                    if (count($rows) > 1) {
+                        throw new Exception(Lang::T('More than one router has this plan\'s router name. Contact support.'));
+                    }
+                    $router_id = $rows[0][1] !== null ? (int) $rows[0][1] : null;
                     if ($router_name === '') {
                         // a legacy plan with no router named: the plan sold's router, as before, not followed by id
                         $router_name = (string) $plan['routers'];

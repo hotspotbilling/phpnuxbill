@@ -10,20 +10,34 @@
 class Balance
 {
 
-    public static function plus($id_customer, $amount)
+    /** $before: set to the balance this credit was added to, read by the same statement (null when it is not known) */
+    public static function plus($id_customer, $amount, &$before = null)
     {
-        // one atomic increment (never read, added and written back): two credits for one customer at once cannot overwrite each other
+        $before = null;
+        // one atomic increment (never read, added and written back): two credits for one customer at once cannot overwrite each other.
+        // The balance it replaced is kept in a session variable by that same statement, under its row lock: what this credit was
+        // added to, whatever other credit runs before or after it (a receipt then shows only its own credit)
         try {
-            $st = ORM::getDb()->prepare('UPDATE tbl_customers SET balance = balance + ? WHERE id = ?');
+            $db = ORM::getDb();
+            $db->exec('SET @pnb_balance_before = NULL');
+            $st = $db->prepare('UPDATE tbl_customers SET balance = (@pnb_balance_before := balance) + ? WHERE id = ?');
             $st->execute([(float) $amount, (int) $id_customer]);
+            try {
+                // credited already: a failure to read it back leaves $before unknown, never turns the credit into a failure
+                $prior = $db->query('SELECT @pnb_balance_before')->fetchColumn();
+                if ($prior !== null && $prior !== false) {
+                    $before = (float) $prior;
+                }
+            } catch (Throwable $e) {
+            }
+            if ($st->rowCount() === 1) {
+                return true;
+            }
+            // no row changed: the customer is gone (not credited), or the amount was 0 (nothing to add)
+            return (bool) ORM::for_table('tbl_customers')->select('id')->find_one((int) $id_customer);
         } catch (Throwable $e) {
             return false; // false: not credited (the callers that check it stop)
         }
-        if ($st->rowCount() === 1) {
-            return true;
-        }
-        // no row changed: the customer is gone (not credited), or the amount was 0 (nothing to add)
-        return (bool) ORM::for_table('tbl_customers')->select('id')->find_one((int) $id_customer);
     }
 
     public static function transfer($id_customer, $phoneTarget, $amount)

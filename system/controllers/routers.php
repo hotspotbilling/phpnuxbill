@@ -194,10 +194,29 @@ $healthReset = function ($id) {
     if (!is_dir($dir)) {
         @mkdir($dir, 0755, true);
     }
-    @file_put_contents($dir . DIRECTORY_SEPARATOR . $id . '.reset', sprintf('%.6F', microtime(true)), LOCK_EX);
+    // published by atomic replacement (a temporary file renamed over the mark): a reader never sees a half-written mark
+    $mark = $dir . DIRECTORY_SEPARATOR . $id . '.reset';
+    $tmp = $mark . '.' . bin2hex(random_bytes(6)) . '.tmp';
+    if (@file_put_contents($tmp, sprintf('%.6F', microtime(true))) === false || !@rename($tmp, $mark)) {
+        @unlink($tmp);
+    }
     foreach ([$id . '.json', $id . '.live.json'] as $f) {
         @unlink($dir . DIRECTORY_SEPARATOR . $f);
     }
+};
+// when the router's health readings were last reset (the mark above): 0 when there is no mark, and INF when a mark exists but
+// cannot be read, so an unreadable mark refuses every reading instead of counting as "never reset"
+$healthResetAt = function ($dir, $id) {
+    $f = $dir . DIRECTORY_SEPARATOR . (int) $id . '.reset';
+    clearstatcache(true, $f);
+    if (!file_exists($f)) {
+        return 0.0;
+    }
+    $v = @file_get_contents($f);
+    if (!is_string($v) || !is_numeric(trim($v))) {
+        return INF;
+    }
+    return (float) trim($v);
 };
 $busyText = function () {
     return Lang::T('Another change to the routers is being saved. Try again in a moment.');
@@ -683,6 +702,22 @@ switch ($action) {
             if ($op === 'enable' && (string) $r['ip_address'] !== $addr) {
                 $r->ip_address = $addr; // the legacy ":0" is saved away too: what was validated is what is stored and connected to
             }
+            // as Edit does when enabling: with Router Check off nothing else writes the status, so a router that answers now
+            // (a plain connect, no login) is marked Online; one that does not answer keeps the status it had
+            if ($op === 'enable' && $changed && empty($config['router_check']) && strcasecmp(trim((string) $_app_stage), 'demo') !== 0) {
+                try {
+                    [$pHost, $pPort] = RouterAddress::split($addr);
+                } catch (InvalidArgumentException $e) {
+                    $pHost = '';
+                    $pPort = 0;
+                }
+                $sock = $pHost !== '' ? @stream_socket_client('tcp://' . (strpos($pHost, ':') !== false ? '[' . $pHost . ']' : $pHost) . ':' . ((int) $pPort ?: 8728), $pe, $ps, 2) : false;
+                if ($sock) {
+                    fclose($sock);
+                    $r->status = 'Online';
+                    $r->last_seen = date('Y-m-d H:i:s');
+                }
+            }
             $r->enabled = $op === 'enable' ? 1 : 0;
             $r->save();
             if ($changed) {
@@ -819,6 +854,17 @@ switch ($action) {
                             $pwHeld = true;
                         }
                         try {
+                            // the recharge, its plan and its customer read again under the lock, and only those sent: a recharge moved
+                            // to another plan or router, a plan moved or given another device, or a customer changed between the read
+                            // above and the lock is left to its next sync (the plan as saved now, never its earlier settings)
+                            $tNow = ORM::for_table('tbl_user_recharges')->where('id', $tur['id'])->where('status', 'on')->where('routers', $d['name'])->find_one();
+                            $pNow = ($tNow && (int) $tNow['plan_id'] === (int) $p['id'] && (int) $tNow['customer_id'] === (int) $tur['customer_id'])
+                                ? ORM::for_table('tbl_plans')->where('id', $tNow['plan_id'])->where('routers', $d['name'])->find_one() : null;
+                            $cNow = $pNow ? ((int) $tNow['customer_id'] === 0 ? Package::voucherCustomer($tNow) : ORM::for_table('tbl_customers')->find_one($tNow['customer_id'])) : null;
+                            if (!$pNow || !$cNow || Package::getDevice($pNow) !== $dvc) {
+                                continue; // (the lock is let go in finally)
+                            }
+                            [$tur, $p, $c] = [$tNow, $pNow, $cNow];
                             $dev = new $p['device'];
                             if (method_exists($dev, 'sync_customer')) {
                                 $dev->sync_customer($c, $p); // a change the router refuses is thrown (caught below)
@@ -835,7 +881,12 @@ switch ($action) {
                     } catch (Throwable $e) {
                         if ($e->getCode() === 207) { // the Mikrotik drivers' "saved, but a follow-up step failed" (MikrotikPppoe::PARTIAL)
                             $partial[] = $tur['username'];
-                        } elseif ($e->getCode() === 409 && !ORM::for_table('tbl_user_recharges')->where('username', $tur['username'])->where('plan_id', $p['id'])
+                        } elseif ($e->getCode() === 409
+                            // a renewal or plan change is not always serialized with this call (no syncHold where nested locks are not
+                            // kept, and plan changes share no lock with it): when MikrotikStatic then failed to take the stale access back
+                            // (its reason is appended to the 409 text), that failure is reported, not passed over as an obsolete recharge
+                            && !($e->getPrevious() !== null && !in_array($e->getMessage(), [Lang::T('The customer has no active recharge of this plan: nothing was sent.'), Lang::T('The recharge was changed by another request while it was sent: run the sync again.')], true))
+                            && !ORM::for_table('tbl_user_recharges')->where('username', $tur['username'])->where('plan_id', $p['id'])
                             ->where('status', 'on')->where_raw("CONCAT(expiration, ' ', time) > ?", [date('Y-m-d H:i:s')])->find_one()) {
                             // no active recharge of this plan any more: nothing was sent, and nothing failed. The drivers also
                             // answer 409 for a secret or profile on the router that is not this customer's or plan's: with the
@@ -1431,6 +1482,10 @@ switch ($action) {
                                             }
                                             if ($cond) {
                                                 $found = null;
+                                            } else {
+                                                // a definite drop: reported as the rule that blocks the site, not as "no rule found"
+                                                $found = 'ipblock';
+                                                $ipRule = trim((string) $w['dst-host']) === '' ? '*' : (string) $w['dst-host'];
                                             }
                                             break;
                                         }
@@ -1781,7 +1836,7 @@ switch ($action) {
             $fresh = !$live || (isset($cached['done']) && microtime(true) - (float) $cached['done'] < 0.9);
             // a reading begun before the router was last reset (enabled or disabled, details changed) is not handed out, even when
             // the details are the same again: it is the same check the fresh answer below goes through
-            $resetSince = (float) @file_get_contents($dir . DIRECTORY_SEPARATOR . $id . '.reset');
+            $resetSince = $healthResetAt($dir, $id);
             // the router read again right before the answer is handed out: disabled, given other details or reset since the request began
             // (an edit, a disable) makes the stored answer a miss, and a fresh reading is made from the current details
             $stillSame = false;
@@ -1789,7 +1844,7 @@ switch ($action) {
                 $curRow = ORM::for_table('tbl_routers')->find_one($id);
                 $stillSame = $curRow && (int) $curRow['enabled'] === 1
                     && hash('sha256', $curRow['ip_address'] . "\n" . $curRow['username'] . "\n" . $curRow['password']) === $key
-                    && (float) @file_get_contents($dir . DIRECTORY_SEPARATOR . $id . '.reset') <= (float) ($cached['observed'] ?? 0);
+                    && $healthResetAt($dir, $id) <= (float) ($cached['observed'] ?? 0);
             }
             if ($stillSame) {
                 unset($cached['key']);
@@ -1842,7 +1897,7 @@ switch ($action) {
                 $now = ORM::for_table('tbl_routers')->find_one($id);
                 // and only while the router is enabled (a disabled one has no reading), and not when its enabled state changed since
                 // this reading began
-                $resetAt = (float) @file_get_contents($dir . DIRECTORY_SEPARATOR . $id . '.reset');
+                $resetAt = $healthResetAt($dir, $id);
                 $current = $now && (int) $now['enabled'] === 1 && trim((string) $now['ip_address']) !== '' && $resetAt <= $observed
                     && hash('sha256', $now['ip_address'] . "\n" . $now['username'] . "\n" . $now['password']) === $key;
                 $newer = is_array($old) && ($old['key'] ?? '') === $key && isset($old['observed']) && (float) $old['observed'] > $observed;
@@ -1872,7 +1927,7 @@ switch ($action) {
         }
         // a reset (the router's enabled state or details changed) after this reading began: it is for the old details, whether or
         // not the store above could be written
-        if ((float) @file_get_contents($dir . DIRECTORY_SEPARATOR . $id . '.reset') > $observed) {
+        if ($healthResetAt($dir, $id) > $observed) {
             echo json_encode(['ok' => false, 'error' => Lang::T('The router settings changed since this check began. Check it again.')]);
             exit;
         }

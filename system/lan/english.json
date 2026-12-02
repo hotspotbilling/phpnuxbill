@@ -6053,5 +6053,12 @@
     "The_icon_of_the_installed_app_and_of_the_phone_home_screen___PNG__JPG__GIF_or_WebP__2_MB_at_most___a_square_image_of_at_least_512_x_512_looks_best___none_uploaded__made_from_the_favicon_of_General_Settings": "The icon of the installed app and of the phone home screen | PNG, JPG, GIF or WebP, 2 MB at most | a square image of at least 512 x 512 looks best | none uploaded: made from the favicon of General Settings",
     "App_Bar_Colour__Dark_Mode_": "App Bar Colour (Dark Mode)",
     "The_same_bar_while_the_page_is_in_dark_mode__set_on_the_device__or_with_the_dark_mode_switch____leave_empty_to_use_the_colour_above": "The same bar while the page is in dark mode (set on the device, or with the dark mode switch) | leave empty to use the colour above",
-    "Only_the_address_bar_of_Chrome_on_Android__the_title_bar_of_an_installed_app_on_a_computer__and_the_bar_behind_the_clock_in_the_app_added_to_an_iPhone_home_screen__a_colour_dark_enough_for_the_white_clock___it_does_not_change_the_colours_of_the_admin_or_customer_pages___leave_empty_to_use_the_colour_of_the_browser": "Only the address bar of Chrome on Android, the title bar of an installed app on a computer, and the bar behind the clock in the app added to an iPhone home screen (a colour dark enough for the white clock): it does not change the colours of the admin or customer pages | leave empty to use the colour of the browser"
+    "Only_the_address_bar_of_Chrome_on_Android__the_title_bar_of_an_installed_app_on_a_computer__and_the_bar_behind_the_clock_in_the_app_added_to_an_iPhone_home_screen__a_colour_dark_enough_for_the_white_clock___it_does_not_change_the_colours_of_the_admin_or_customer_pages___leave_empty_to_use_the_colour_of_the_browser": "Only the address bar of Chrome on Android, the title bar of an installed app on a computer, and the bar behind the clock in the app added to an iPhone home screen (a colour dark enough for the white clock): it does not change the colours of the admin or customer pages | leave empty to use the colour of the browser",
+    "the_phone_lost_its_connection__Link_it_again_": "the phone lost its connection. Link it again.",
+    "User_Updated__but_the_router_update_is_incomplete_for": "User Updated, but the router update is incomplete for",
+    "See_the_Router_logs_": "See the Router logs.",
+    "Use_Sync_to_send_it_again_": "Use Sync to send it again.",
+    "The_favicon_could_not_be_uploaded__try_again_": "The favicon could not be uploaded, try again.",
+    "The_app_icon_could_not_be_uploaded__try_again_": "The app icon could not be uploaded, try again.",
+    "Transaction_successful_": "Transaction successful."
 }

@@ -78,8 +78,16 @@ class RadiusSessions
                 }
                 // not while a database update changes rad_acct: the shared write lock first, then the update mark (see writeLock())
                 $wl = $queued ? null : self::writeLock();
-                if (!$queued && (!$wl || self::updateBusy())) {
-                    $out['lines'][] = 'REST: a database update is running or unfinished; stale sessions are checked on the next run';
+                $unknown = false;
+                if (!$queued && (!$wl || self::updateBusy($unknown))) {
+                    if ($unknown) {
+                        // the update state could not be read (the database is most likely unreachable): rad_acct is left alone, as
+                        // for an update, but this is a failure of the run, not a skip
+                        $out['failed'] = true;
+                        $out['lines'][] = 'REST: whether a database update is running could not be read; stale sessions are not closed';
+                    } else {
+                        $out['lines'][] = 'REST: a database update is running or unfinished; stale sessions are checked on the next run';
+                    }
                     $queued = true;
                 }
                 try {
@@ -260,18 +268,20 @@ class RadiusSessions
      * address when the session is stored under it, otherwise the identifier's key (nasIdKey()). Throws when the
      * lookup cannot be made, so the caller can keep the question open (see radius.php and replayAccounting).
      */
-    public static function legacyNasAddress(string $username, string $sessionId, string $nasid): string
+    public static function legacyNasAddress(string $username, string $sessionId, string $nasid, &$miss = null): string
     {
+        $miss = false;
         $nasid = trim($nasid);
         if ($nasid === '') {
             return '';
         }
         $key = self::nasIdKey($nasid);
         // a session stored before the identifier was hashed is under one of the older keys (legacyNasForms()): it keeps that key
-        // the nasid column holds 32 characters: a longer identifier is stored cut, and is compared cut
+        // the nasid column holds 32 characters: a longer identifier is stored cut, and is compared cut. A blank-address row is told
+        // apart only by that nasid, so it is taken only when the whole identifier fits it (a cut one may be another NAS's)
         $known = ORM::for_table('rad_acct')->select('nasipaddress')
             ->where('username', $username)->where('acctsessionid', self::sessionKey($sessionId))
-            ->where('nasid', mb_substr($nasid, 0, 32))->where_in('nasipaddress', array_merge(self::legacyNasForms($nasid), [$key]))
+            ->where('nasid', mb_substr($nasid, 0, 32))->where_in('nasipaddress', array_merge(self::legacyKeyForms($nasid), [$key]))
             ->order_by_desc('nasipaddress')->find_one();
         if ($known) {
             return (string) $known['nasipaddress'];
@@ -295,7 +305,42 @@ class RadiusSessions
                 return (string) array_key_first($addrs);
             }
         }
+        $miss = true; // no row of this session found: the identifier's key, for a session not stored yet
         return $key;
+    }
+
+    /** legacyNasForms(), without the blank address when the identifier is too long for the nasid column to confirm it whole */
+    private static function legacyKeyForms(string $nasid): array
+    {
+        $forms = self::legacyNasForms($nasid);
+        return mb_strlen(trim($nasid)) < 32 ? $forms : array_values(array_filter($forms, 'strlen'));
+    }
+
+    /**
+     * The NAS key for a packet that carries its NAS-IP-Address ($addr) and a NAS-Identifier: $addr, unless this session has no row
+     * under $addr and was started with only the identifier (a Start without the address): then that row's key, so the Stop or
+     * update closes it instead of adding a second row. The row counts as this NAS's only when its key is this identifier's hash, or
+     * one of the older keys with this identifier in nasid (as legacyNasAddress()); a row of another NAS that merely has the same user
+     * and session id is never taken. Throws when the lookup cannot be made (see radius.php and replayAccounting).
+     */
+    public static function addressedNasKey(string $username, string $sessionId, string $nasid, string $addr): string
+    {
+        $nasid = trim($nasid);
+        $addr = mb_substr(self::normalizeNas($addr), 0, 45);
+        if ($nasid === '' || $addr === '') {
+            return $addr;
+        }
+        $key = self::nasIdKey($nasid);
+        $rows = ORM::for_table('rad_acct')->select('nasipaddress')
+            ->where('username', $username)->where('acctsessionid', self::sessionKey($sessionId))
+            ->where_in('nasipaddress', array_values(array_unique(array_merge([$addr, $key], self::legacyKeyForms($nasid)))))
+            ->where_raw('(nasipaddress = ? OR nasipaddress = ? OR nasid = ?)', [$addr, $key, mb_substr($nasid, 0, 32)])
+            ->order_by_desc('nasipaddress')->limit(10)->find_array();
+        $found = array_map('strval', array_column($rows, 'nasipaddress'));
+        if (!$found || in_array($addr, $found, true)) {
+            return $addr;
+        }
+        return in_array($key, $found, true) ? $key : $found[0];
     }
 
     /**
@@ -347,6 +392,13 @@ class RadiusSessions
         $nasRaw = trim((string) ($p['nasid'] ?? ''));
         $addr = self::normalizeNas($p['nasipaddress'] ?? '');
         $markNas = ($addr === '' || ($nasRaw !== '' && $addr === mb_substr($nasRaw, 0, 45))) ? self::nasIdKey($nasRaw) : $addr;
+        // a packet that carried its NAS-IP-Address (radius.php keeps it as _nas_addr, through the queue too) is that address's NAS:
+        // its reset mark is the address's, even when the address text equals the NAS-Identifier or the row is kept under the
+        // identifier's key (a session the NAS started without the address). The identifier's mark is only for a packet without one
+        $given = self::normalizeNas($p['_nas_addr'] ?? '');
+        if ($given !== '') {
+            $markNas = $given;
+        }
         $rawSession = (string) ($p['acctsessionid'] ?? '');
         $p['acctsessionid'] = self::sessionKey($rawSession); // before the cut below, which would drop the end of a long id
         // values longer than their rad_acct column are cut (strict mode would refuse the whole packet, and a replay would never succeed)
@@ -356,10 +408,21 @@ class RadiusSessions
             }
         }
         $p['nasipaddress'] = mb_substr(self::normalizeNas($p['nasipaddress'] ?? ''), 0, 45); // also for packets queued before the spelling was unified
-        if (mb_strlen($rawSession) > 64) {
-            $p['acctsessionid'] = self::legacyLongSession($p, $rawSession, $nasRaw);
-        }
         $db = ORM::get_db();
+        // a long session id may move an old row to its new key (legacyLongSession()): the move and the write below are one
+        // transaction, so a write that fails leaves the row where it was
+        $ownTx = false;
+        if (mb_strlen($rawSession) > 64) {
+            $ownTx = !$db->inTransaction() && $db->beginTransaction();
+            try {
+                $p['acctsessionid'] = self::legacyLongSession($p, $rawSession, $nasRaw);
+            } catch (Throwable $e) {
+                if ($ownTx && $db->inTransaction()) {
+                    $db->rollBack();
+                }
+                throw $e;
+            }
+        }
         // the packet's own type (a literal, not VALUES(acctstatustype): a replayed packet may be stored as Stale, below)
         $type = $p['acctstatustype'] ?? null;
         $t = $type === null ? 'NULL' : $db->quote((string) $type);
@@ -414,9 +477,15 @@ class RadiusSessions
             if (!$stmt || !$stmt->execute($values)) {
                 throw new RuntimeException('rad_acct write failed: ' . implode(' ', $stmt ? $stmt->errorInfo() : ORM::get_db()->errorInfo()));
             }
-        } catch (PDOException $e) {
+            if ($ownTx) {
+                $db->commit();
+            }
+        } catch (Throwable $e) {
+            if ($ownTx && $db->inTransaction()) {
+                $db->rollBack();
+            }
             // an unknown column (1054) or no table (1146): the readiness remembered was for a table that is no longer there as checked
-            if (in_array((int) ($e->errorInfo[1] ?? 0), [1054, 1146], true)) {
+            if ($e instanceof PDOException && in_array((int) ($e->errorInfo[1] ?? 0), [1054, 1146], true)) {
                 self::forgetReady();
             }
             throw $e;
@@ -455,11 +524,25 @@ class RadiusSessions
             return $q->find_one();
         };
         $row = $find([$nas]);
+        // the same first 64 characters, user, MAC and address are not proof enough: a NAS whose ids differ only past the 64th
+        // character (a counter at the end) gives the customer's next session the same prefix. The row is this session only when it
+        // started when this packet says the session did (its receive time less the session time), within 10 minutes
+        $sameStart = function ($r) use ($p) {
+            if (!$r) {
+                return null;
+            }
+            $full = ORM::for_table('rad_acct')->select('dateAdded')->find_one($r['id']);
+            $began = $full ? strtotime((string) $full['dateAdded']) : false;
+            $at = (int) intdiv((int) ($p['receivedAt'] ?? 0), 1000000) ?: (int) strtotime((string) ($p['dateUpdated'] ?? ''));
+            $claimed = $at - (int) ($p['acctsessiontime'] ?? 0);
+            return ($began !== false && $at > 0 && abs($began - $claimed) <= 600) ? $r : null;
+        };
+        $row = $sameStart($row);
         // the whole identifier (the nasid column of $p is already cut to 32): its hash and its 45-character form are made from it,
         // and only the nasid comparison uses the cut one
         $nasid = trim($nasidFull !== '' ? $nasidFull : (string) ($p['nasid'] ?? ''));
         if (!$row && $nasid !== '' && $nas === self::nasIdKey($nasid)) {
-            $row = $find(self::legacyNasForms($nasid), mb_substr($nasid, 0, 32));
+            $row = $sameStart($find(self::legacyNasForms($nasid), mb_substr($nasid, 0, 32)));
         }
         if ($row) {
             // the key of the row becomes the packet's (a concurrent insert under it makes this throw: the packet is then queued)
@@ -566,12 +649,17 @@ class RadiusSessions
         }
     }
 
-    /** Whether a database update is running (true when that cannot be told): for writers that also run where rad_acct is absent */
-    public static function updateBusy(): bool
+    /**
+     * Whether a database update is running (true when that cannot be told): for writers that also run where rad_acct is absent.
+     * $unknown is set to true when it could not be told (the true is then a precaution, not a confirmed update)
+     */
+    public static function updateBusy(&$unknown = null): bool
     {
+        $unknown = false;
         try {
             return self::updateState()[0];
         } catch (Throwable $e) {
+            $unknown = true;
             return true;
         }
     }
@@ -676,6 +764,7 @@ class RadiusSessions
             }
             // opened for reading too (no append mode): the last byte is checked before writing. Only this lock's holder writes the
             // file, so the end found here stays the end
+            $created = !is_file($file);
             $fh = @fopen($file, 'c+b');
             if (!$fh) {
                 return false;
@@ -705,7 +794,9 @@ class RadiusSessions
                 @ftruncate($fh, $before);
             }
             fclose($fh);
-            return $ok;
+            // a file this made: its name must be on the disk too (the folder's entry synced), or a crash could lose the whole file. Not
+            // synced: not reported as stored (the record stays; a Stop is then refused and resent, and a duplicate is harmless)
+            return $ok && (!$created || self::syncDir(dirname($file)));
         } catch (Throwable $e) {
             return false;
         } finally {
@@ -814,6 +905,7 @@ class RadiusSessions
             }
             self::logQuietly('Quarantine of rejected accounting packets is over 10 MB: the oldest records were removed (kept: ' . basename($qfile) . '.1)');
         }
+        $created = !is_file($qfile);
         $fh = @fopen($qfile, 'ab');
         if (!$fh) {
             return false;
@@ -826,7 +918,26 @@ class RadiusSessions
             @ftruncate($fh, $before);
         }
         fclose($fh);
-        return $ok;
+        // the queue's copy is dropped on true: a file this made must have its name on the disk first (see queueAccounting())
+        return $ok && (!$created || self::syncDir(dirname($qfile)));
+    }
+
+    /**
+     * Makes the folder's entries (a file created or renamed in it) durable: true once synced. Windows has no way to sync a folder
+     * (its file system records the entry with the file): true there. Elsewhere a folder that cannot be opened or synced is false.
+     */
+    private static function syncDir(string $dir): bool
+    {
+        if (DIRECTORY_SEPARATOR === '\\' || !function_exists('fsync')) {
+            return true;
+        }
+        $h = @fopen($dir, 'r');
+        if (!$h) {
+            return false;
+        }
+        $ok = @fsync($h);
+        fclose($h);
+        return (bool) $ok;
     }
 
     /** The snapshot files of the queue, oldest first (a snapshot of the former single-file format first) */
@@ -964,8 +1075,16 @@ class RadiusSessions
                     if ($isReset) {
                         self::closeNas((string) ($p['nas'] ?? ''), (int) ($p['receivedAt'] ?? 0), (string) ($p['nasid'] ?? ''));
                     } elseif (!empty($p['_nasid_unresolved'])) {
-                        // the lookup for a blank-address row of the old format failed when this was received: made now
-                        $p['nasipaddress'] = self::legacyNasAddress((string) $p['username'], (string) $p['acctsessionid'], (string) ($p['nasid'] ?? ''));
+                        // the lookup for the NAS's row failed when this was received: made now. A packet with its address looks for an
+                        // identifier-only row of its session, one with only the identifier for a blank-address row of the old format
+                        // (looked up now, after the packets queued before it were applied: a miss now is a session not stored yet)
+                        $given = (string) ($p['_nas_addr'] ?? '');
+                        if ($given === '' && filter_var((string) $p['nasipaddress'], FILTER_VALIDATE_IP) !== false) {
+                            $given = (string) $p['nasipaddress']; // queued before _nas_addr was kept
+                        }
+                        $p['nasipaddress'] = $given !== ''
+                            ? self::addressedNasKey((string) $p['username'], (string) $p['acctsessionid'], (string) ($p['nasid'] ?? ''), $given)
+                            : self::legacyNasAddress((string) $p['username'], (string) $p['acctsessionid'], (string) ($p['nasid'] ?? ''));
                         unset($p['_nasid_unresolved']);
                     }
                     if (!$isReset) {
@@ -1023,6 +1142,10 @@ class RadiusSessions
             } elseif (!@rename($tmp, $snap)) {
                 $state['stop'] = true;
                 @unlink($tmp);
+            } elseif (!self::syncDir(dirname($snap))) {
+                // the new snapshot is in place but its entry may not be on the disk yet: a crash could bring the older one back (its
+                // packets are then replayed again, which is harmless). Nothing more is replayed in this run
+                $state['stop'] = true;
             }
         } finally {
             foreach ([$in, $left] as $h) {
@@ -1050,7 +1173,8 @@ class RadiusSessions
                 return true;
             }
             $snap = $file . '.snap.' . sprintf('%020d', (int) round(microtime(true) * 1000000)) . bin2hex(random_bytes(3));
-            return @rename($file, $snap);
+            // the queue's records now live only under the snapshot's name: that entry is made durable before it is reported as taken
+            return @rename($file, $snap) && self::syncDir(dirname($snap));
         } finally {
             flock($lock, LOCK_UN);
             fclose($lock);
