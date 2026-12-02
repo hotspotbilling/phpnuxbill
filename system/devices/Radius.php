@@ -10,6 +10,8 @@
 
 class Radius
 {
+    // set by customerUpsert() when it wrote the configured credential back over a deactivation placeholder (see undoReactivation)
+    private $reactivated = false;
 
     // show Description
     function description()
@@ -107,11 +109,45 @@ class Radius
 
     function sync_customer($customer, $plan)
     {
+        // the cron's expiry takes this per-customer lock (a voucher's recharge: customer 0) from its re-read to marking the recharge
+        // off: held here from the recharge check to the last write, so an expiry cannot fall in between and then be undone by this
+        // sync. Taken only where the database keeps the locks a connection already holds (as MikrotikStatic)
+        $lock = null;
+        if ((class_exists('MikrotikVpn') || DeviceLoader::load('MikrotikVpn')) && MikrotikVpn::nestedLocks()) {
+            $lock = 'phpnuxbill_exp_c_' . (int) ($customer['id'] ?? 0);
+            try {
+                $got = (int) ORM::getDb()->query('SELECT GET_LOCK(' . ORM::getDb()->quote($lock) . ', 5)')->fetchColumn() === 1;
+            } catch (Throwable $e) {
+                $got = false;
+            }
+            if (!$got) {
+                throw new Exception(Lang::T('The customer is being changed by another request right now: nothing was sent. Try again in a moment.'));
+            }
+        }
+        try {
+            $this->syncLocked($customer, $plan);
+        } finally {
+            if ($lock !== null) {
+                try {
+                    ORM::getDb()->query('SELECT RELEASE_LOCK(' . ORM::getDb()->quote($lock) . ')');
+                } catch (Throwable $e) {
+                }
+            }
+        }
+    }
+
+    private function syncLocked($customer, $plan)
+    {
         // the expiry of this plan's active recharge (another active plan of the same username has its own); any active one
         // of the username when this plan has none
-        // this customer's own row first (a voucher recharge, customer 0, may share the username)
+        // this customer's own rows only: a voucher recharge (customer 0) may share the username, and its expiry is not this
+        // customer's to be given (a voucher customer, Package::voucherCustomer(), has id 0 and so reads exactly those). The latest
+        // expiry first, so an expired row the cron has not switched off yet does not hide a live one
         $t = ORM::for_table('tbl_user_recharges')->where('username', $customer['username'])->where('plan_id', $plan['id'])->where('status', 'on')
-            ->order_by_expr('customer_id = ' . (int) ($customer['id'] ?? 0) . ' DESC')->findOne();
+            ->where('customer_id', (int) ($customer['id'] ?? 0))
+            // a recharge whose delete did not finish taking the access off (rm_pending_) gives no expiry
+            ->where_raw("NOT EXISTS (SELECT 1 FROM tbl_appconfig a WHERE a.setting = CONCAT('rm_pending_', tbl_user_recharges.id))")
+            ->order_by_desc('expiration')->order_by_desc('time')->findOne();
         if (!$t) {
             // only an active recharge of the requested plan is sent: another plan's expiry must not be provisioned under this one
             throw new Exception(Lang::T('The customer has no active recharge of this plan: nothing was sent.'), 409); // 409: replaced meanwhile
@@ -134,6 +170,11 @@ class Radius
             if ($p && !$this->customerAddPlan($customer, $p)) {
                 throw new Exception(Lang::T('The RADIUS account was not fully provisioned: some of its attributes may have been written, others not') . ': ' . $customer['username']);
             }
+            if (!$p) {
+                // the expired plan was deleted since: there is nothing to move the account to, so it is deactivated, as with no
+                // expired plan at all (otherwise the paid plan's access would stay while the recharge is marked off)
+                $this->customerDeactivate($customer['username'], true);
+            }
         } else {
             $this->customerDeactivate($customer['username'], true);
         }
@@ -141,16 +182,57 @@ class Radius
 
     public function change_username($plan, $from, $to)
     {
+        if ((string) $from === (string) $to) {
+            return; // nothing to move: the marker and the rows are already under that name
+        }
         // the deactivation marker belongs to the username: it follows the rename, or a placeholder password would lose it. The new
         // name's marker is written before the rows move, and the old one is removed only once they have moved: a placeholder is
         // never left under either name without one
-        $moveMarker = $this->deactivatedMarker($from) !== null;
-        if ($moveMarker && !$this->deactivatedMarker($to, true)) {
-            throw new Exception('The deactivation marker for ' . $to . ' could not be saved: ' . $from . ' was not renamed.');
+        // The marker keeps its value (the placeholder it recorded, which customerPassword() compares the row with); a marker the new
+        // name already has is left as it is
+        $fromMarker = $this->deactivatedMarker($from);
+        $moveMarker = $fromMarker !== null;
+        $madeToMarker = false;
+        // the new name's own marker, when it names another placeholder, is set to the one the moving credential holds: otherwise
+        // customerPassword() would not recognise it and write the configured password to an account not fully provisioned
+        $toMarker = $moveMarker ? $this->deactivatedMarker($to) : null;
+        if ($moveMarker && $toMarker !== $fromMarker) {
+            if (!$this->deactivatedMarker($to, true, $fromMarker)) {
+                throw new Exception('The deactivation marker for ' . $to . ' could not be saved: ' . $from . ' was not renamed.');
+            }
+            $madeToMarker = true;
         }
         // the credential rows move in one statement: all of them or none, so a failure never leaves the account split between the two
         // names (the caller's undo, or the pending rename Sync replays, then finds every row under one name)
-        if (!ORM::raw_execute('UPDATE radcheck SET username = ? WHERE username = ?', [$to, $from], 'radius')) {
+        try {
+            $moved = ORM::raw_execute('UPDATE radcheck SET username = ? WHERE username = ?', [$to, $from], 'radius')
+                && ORM::get_last_statement()->rowCount() > 0;
+            if (!$moved) {
+                // no row moved: a replay of a rename already done (nothing under the old name, rows under the new one) goes on;
+                // anything else is a rename that did not happen
+                $moved = $this->getTableCustomer()->where_equal('username', $from)->count() === 0
+                    && $this->getTableCustomer()->where_equal('username', $to)->count() > 0;
+                if ($moved && $madeToMarker && $toMarker !== null) {
+                    // already done before: the new name's own marker is the valid one, put back as it was
+                    $this->deactivatedMarker($to, true, $toMarker);
+                    $madeToMarker = false;
+                }
+            }
+        } catch (Throwable $e) {
+            // the outcome may not be known (the answer lost after the statement ran): the rows as they are now decide, so a marker
+            // made for the new name is never removed from credentials that did move
+            try {
+                $moved = $this->getTableCustomer()->where_equal('username', $from)->count() === 0
+                    && $this->getTableCustomer()->where_equal('username', $to)->count() > 0;
+            } catch (Throwable $ignored) {
+                throw $e; // not known either way: nothing is undone, the caller reports the failure
+            }
+        }
+        if (!$moved) {
+            if ($madeToMarker) {
+                // nothing moved: the new name's marker goes back to what it was (none, or its own placeholder)
+                $toMarker === null ? $this->deactivatedMarker($to, false) : $this->deactivatedMarker($to, true, $toMarker);
+            }
             throw new Exception('The RADIUS account ' . $from . ' could not be renamed to ' . $to . '.');
         }
         if ($moveMarker) {
@@ -296,23 +378,48 @@ class Radius
                 // no need to delete, because it will make ID got higher
                 // we just change the password
                 // the marker first: a placeholder is never left without one (a renewal tells a deactivated account by it)
-                $hadMarker = $this->deactivatedMarker($username) !== null;
+                // the marker as it was (its value, or null when there was none): put back exactly if the password is not replaced
+                $priorMarker = $this->deactivatedMarker($username);
                 // the marker records the very placeholder written, so it is told apart from a real password of the same form
                 $placeholder = md5(time() . $username . $radius_pass);
                 if (!$this->deactivatedMarker($username, true, $placeholder)) {
                     throw new Exception('The deactivation marker for ' . $username . ' could not be saved: the account was not deactivated.');
                 }
                 $r->value = $placeholder;
-                if ($r->save() === false) {
-                    if (!$hadMarker) {
-                        // the password is unchanged: the marker this attempt made is removed. One set before is kept (the row
-                        // may still hold an earlier placeholder)
+                try {
+                    $savedOk = $r->save() !== false;
+                } catch (Throwable $saveErr) {
+                    // the outcome is not known: the row as it is now decides whether the placeholder went in
+                    $savedOk = false;
+                    try {
+                        $now = $this->getTableCustomer()->where_equal('username', $username)->whereEqual('attribute', 'Cleartext-Password')->findOne();
+                        $savedOk = $now && (string) $now['value'] === (string) $placeholder;
+                    } catch (Throwable $ignored) {
+                        // cannot be read: the new marker is kept (a placeholder may be there; a marker on a live row is the lesser harm)
+                        throw $saveErr;
+                    }
+                }
+                if (!$savedOk) {
+                    if ($priorMarker === null) {
+                        // the password is unchanged: the marker this attempt made is removed
                         $this->deactivatedMarker($username, false);
+                    } else {
+                        // one set before goes back to the value it had (the row may still hold that earlier placeholder, which
+                        // customerPassword() tells apart by it). Not put back: the marker is set to the older form ('1'), under
+                        // which any 32-character hex value that is not the configured credential counts as a placeholder, so the
+                        // earlier placeholder still in the row is never taken for a live password
+                        if (!$this->deactivatedMarker($username, true, $priorMarker) && !$this->deactivatedMarker($username, true, '1')) {
+                            _log('RADIUS deactivation marker of ' . $username . ' could not be put back: check the account', 'Error');
+                        }
                     }
                     throw new Exception('The password of ' . $username . ' could not be replaced: the account was not deactivated.');
                 }
                 if ($radiusDisconnect)
                     return $this->disconnectCustomer($username);
+            } elseif ($radiusDisconnect) {
+                // no credential row to replace: a session that is still open is ended all the same, so a recharge marked off by the
+                // caller does not leave it connected
+                return $this->disconnectCustomer($username);
             }
         }
         return '';
@@ -359,7 +466,24 @@ class Radius
      */
     public function customerAddPlan($customer, $plan, $expired = '')
     {
+        $this->reactivated = false;
+        try {
+            return $this->customerAddPlanRun($customer, $plan, $expired);
+        } catch (Throwable $e) {
+            // a write that threw after the credential was restored over a placeholder: deactivated again, as for a refused one
+            $this->undoReactivation($customer['username']);
+            throw $e;
+        }
+    }
+
+    private function customerAddPlanRun($customer, $plan, $expired)
+    {
         global $config;
+        // the bandwidth is checked before anything is written: a malformed burst leaves the account exactly as it was
+        $rate = $this->bandwidthRate($customer, $plan);
+        if ($rate === false) {
+            return false;
+        }
         if ($this->customerUpsert($customer, $plan)) {
             // the plan's group and the expiry are what the account is provisioned by: a refused write of either is reported (false)
             $saved = true;
@@ -383,7 +507,7 @@ class Radius
             }
 
 
-            $saved = $this->addBandwidth($customer, $plan) && $saved;
+            $saved = $this->addBandwidth($customer, $plan, $rate) && $saved;
 
             if ($plan['type'] == 'Hotspot' && $plan['typebp'] == "Limited") {
                 if ($plan['limit_type'] == "Time_Limit") {
@@ -424,8 +548,6 @@ class Radius
                 $this->delAtribute($this->getTableCustomer(), 'WISPr-Session-Terminate-Time', 'username', $customer['username']);
             }
 
-            $this->disconnectCustomer($customer['username']);
-            $this->getTableAcct()->where_equal('username', $customer['username'])->delete_many();
             // expired user
             if ($expired != '') {
                 //extend session time only if the plan are the same
@@ -456,9 +578,40 @@ class Radius
                     $saved = $this->upsertCustomerAttr($customer['username'], 'Framed-Pool', $plan['pool'], ':=') && $saved;
                 }
             }
+            if ($saved) {
+                $this->reactivated = false; // fully provisioned: a later throw (the disconnect) is no reason to deactivate it
+                // only once every write is in: the session is ended so the customer signs in again under the new plan, and the
+                // accounting (what time and data limits are counted against) starts afresh. A failed write keeps both: the
+                // operation is retried (Sync), and the usage recorded so far is not lost to it
+                $this->disconnectCustomer($customer['username']);
+                $this->getTableAcct()->where_equal('username', $customer['username'])->delete_many();
+            } else {
+                $this->undoReactivation($customer['username']);
+            }
             return $saved;
         }
+        $this->undoReactivation($customer['username']);
         return false;
+    }
+
+    /**
+     * An activation that did not finish: when customerUpsert() wrote the configured credential back over a deactivation
+     * placeholder, the account is deactivated again, so it cannot sign in with a group, limits or expiry that were not written
+     * (an earlier plan's, still in place). Sync writes it all again and restores the credential then. An account that was
+     * already live is left as it is (it signed in before this attempt).
+     */
+    private function undoReactivation($username)
+    {
+        if (!$this->reactivated) {
+            return;
+        }
+        $this->reactivated = false;
+        try {
+            // with the disconnect: a session signed in with the credential while it was briefly back is ended too
+            $this->customerDeactivate($username, true);
+        } catch (Throwable $e) {
+            _log('RADIUS account ' . $username . ' was not fully provisioned and could not be deactivated again: ' . $e->getMessage(), 'Error');
+        }
     }
 
 
@@ -488,15 +641,33 @@ class Radius
         // remove-then-add (a plan change), not renewed, and the configured credential is restored whatever the old recharge says
         // (a marker kept apart from the password, set by customerDeactivate(): a live credential is never mistaken for it by its format).
         // The marker is read for every plan type: a PPPoE or Hotspot account activated again clears it too
-        $marked = $this->deactivatedMarker($customer['username']) !== null;
-        $placeholder = $row && $marked;
-        if ($row && !$placeholder) {
-            // a placeholder written before markers existed (an upgrade between the removal and the addition) has none: a row of
-            // exactly 32 lowercase hex characters that is not the configured credential is taken for one. customerPassword()
-            // writes the configured credential, so a live row matches it; one that does not is restored either way
+        $markVal = $this->deactivatedMarker($customer['username']);
+        $marked = $markVal !== null;
+        // the credential this plan writes (below): the dial password for PPPoE / VPN, the portal password for a hotspot plan unless it
+        // shares the one row with a live dial plan. Used both to tell a placeholder from the live credential and for the write
+        if (in_array($plan['type'], ['PPPOE', 'VPN'], true)) {
             $configured = empty($customer['pppoe_password']) ? $customer['password'] : $customer['pppoe_password'];
-            $placeholder = preg_match('/^[0-9a-f]{32}$/', (string) $row['value']) && (string) $row['value'] !== (string) $configured;
+        } else {
+            $configured = $customer['password'];
+            if (!empty($customer['pppoe_password']) && (string) $customer['pppoe_password'] !== (string) $customer['password'] && $this->sharesLiveDialPlan($customer, $plan)) {
+                $configured = $customer['pppoe_password'];
+            }
         }
+        // whether a credential value is the deactivation placeholder: the very one the marker recorded, or (a marker of an older
+        // version, '1', or none: a placeholder written before markers existed) a value of exactly 32 lowercase hex characters that is
+        // not the configured credential, as customerPassword() tells them apart. The marker alone proves nothing: an activation whose
+        // clean-up of it failed leaves it on a live credential
+        $isPlaceholder = function ($v) use ($markVal, $configured) {
+            if ($markVal !== null && preg_match('/^[0-9a-f]{32}$/', $markVal)) {
+                return (string) $v === $markVal;
+            }
+            return preg_match('/^[0-9a-f]{32}$/', (string) $v) && (string) $v !== (string) $configured;
+        };
+        $placeholder = $row && $isPlaceholder($row['value']);
+        // the credential as it is before this write (for every plan type): only a real placeholder there is a restoration
+        // (read for an unmarked account too: a placeholder written before markers existed is recognised by its form)
+        $preRow = $row ?: $this->getTableCustomer()->where_equal('username', $customer['username'])->whereEqual('attribute', 'Cleartext-Password')->find_one();
+        $wasPlaceholder = $preRow && $isPlaceholder($preRow['value']);
         // kept only while a VPN recharge of the username is unexpired and its plan is on RADIUS (as sharesLiveDialPlan()): an
         // expired one, or one on a router's own VPN, does not dial with this row
         $vpnLive = false;
@@ -514,18 +685,15 @@ class Radius
             }
         }
         $ok = true;
+        // the credential may be written back over a placeholder: until the plan's group, limits and expiry are written too the account
+        // could sign in under an earlier plan's, so customerAddPlan() deactivates it again if any of them fails or throws
+        // (undoReactivation). Recorded before the write, so a write that commits and then throws is compensated too
+        $this->reactivated = $wasPlaceholder && !$vpnLive;
         if ($vpnLive) {
             // kept
-        } elseif (in_array($plan['type'], ['PPPOE', 'VPN'], true)) { // a dialled connection: the dial password
-            $ok = $this->upsertCustomer($customer['username'], 'Cleartext-Password', (empty($customer['pppoe_password'])) ? $customer['password'] : $customer['pppoe_password']) && $ok;
         } else {
-            // as Package::sendPassword: a hotspot plan that shares the account's one Cleartext-Password row with a live dial
-            // (PPPoE / VPN) plan keeps the dial password, or its renewal would break the connection the dial plan uses
-            $pass = $customer['password'];
-            if (!empty($customer['pppoe_password']) && (string) $customer['pppoe_password'] !== (string) $customer['password'] && $this->sharesLiveDialPlan($customer, $plan)) {
-                $pass = $customer['pppoe_password'];
-            }
-            $ok = $this->upsertCustomer($customer['username'], 'Cleartext-Password', $pass) && $ok;
+            // a dialled connection: the dial password; a hotspot plan: as Package::sendPassword (see $configured above)
+            $ok = $this->upsertCustomer($customer['username'], 'Cleartext-Password', $configured) && $ok;
         }
         if ($ok && $marked) {
             $this->deactivatedMarker($customer['username'], false); // the configured credential is back (written, never kept)
@@ -673,31 +841,60 @@ class Radius
         return $result;
     }
 
-    public function addBandwidth($customer, $plan)
+    public function addBandwidth($customer, $plan, $rate = null)
+    {
+        $rate = $rate ?? $this->bandwidthRate($customer, $plan);
+        return $rate !== false && $this->upsertCustomer($customer['username'], 'Mikrotik-Rate-Limit', $rate);
+    }
+
+    /** The plan's Mikrotik-Rate-Limit value, burst included; false when the bandwidth's burst is malformed (logged) */
+    public function bandwidthRate($customer, $plan)
     {
         $bw = ORM::for_table("tbl_bandwidth")->find_one($plan['id_bw']);
         $unitdown = ($bw['rate_down_unit'] == 'Kbps') ? 'K' : 'M';
         $unitup = ($bw['rate_up_unit'] == 'Kbps') ? 'K' : 'M';
 
-        // TODO Burst mode [ 2M/1M 256K/128K 128K/64K 1s 1 64K/32K]
-
-        if (!empty(trim($bw['burst']))) {
-            // burst format: 2M/1M 256K/128K 128K/64K 1s 1 64K/32K
-            $pattern = '/(\d+[KM])\/(\d+[KM]) (\d+[KM])\/(\d+[KM]) (\d+) (\d+) (\d+[KM])\/(\d+[KM])/';
-            preg_match($pattern, $bw['burst'], $matches);
-            if (count($matches) == 9) {
-
-                $burst = $bw['rate_up'] . $unitup . "/" . $bw['rate_down'] . $unitdown . ' ' . $matches[1] . '/' . $matches[2] . ' ' . $matches[3] . '/' . $matches[4] . ' ' . $matches[5] . ' ' . $matches[6] . ' ' . $matches[7] . '/' . $matches[8];
-                return $this->upsertCustomer($customer['username'], 'Mikrotik-Rate-Limit', $burst);
-            } else {
-                _log("Unexpected burst format for customer " . $customer['username']);
+        $rate = $bw['rate_up'] . $unitup . "/" . $bw['rate_down'] . $unitdown;
+        $burstText = trim((string) $bw['burst']);
+        if ($burstText !== '') {
+            // the burst as the bandwidth form saves it, MikroTik's rate-limit after the rate: burst-limit, burst-threshold,
+            // burst-time, priority, limit-at (such as "4M/8M 1536K/3M 16/16 8 1M/2M"). Each rate is one value or upload/download
+            // (a number with K, M or G, or none); the time is seconds, with or without a unit ("8", "8s", "8s/8s"). Trailing
+            // fields may be left out, as MikroTik allows
+            $one = '\d+(?:\.\d+)?[kKmMgG]?';
+            $ratePart = '/^' . $one . '(?:\/' . $one . ')?$/';
+            $patterns = [$ratePart, $ratePart, '/^\d+[smhSMH]?(?:\/\d+[smhSMH]?)?$/', '/^[1-8]$/', $ratePart];
+            $parts = preg_split('/\s+/', $burstText);
+            $valid = count($parts) <= count($patterns);
+            foreach ($parts as $i => $part) {
+                if (!$valid || !preg_match($patterns[$i], $part)) {
+                    $valid = false;
+                    break;
+                }
             }
-        } else {
-            //$this->upsertCustomer($customer['username'], 'Ascend-Data-Rate', $this->stringToInteger($bw['rate_up'] . $unitup) . "/" . $this->stringToInteger($bw['rate_down'] . $unitdown));
-            return $this->upsertCustomer($customer['username'], 'Mikrotik-Rate-Limit', $bw['rate_up'] . $unitup . "/" . $bw['rate_down'] . $unitdown);
+            if ($valid && isset($parts[4])) {
+                // the minimum rate (limit-at, optional) may not be more than the rate itself, upload and download each
+                $bits = function ($v) {
+                    $mul = ['k' => 1e3, 'm' => 1e6, 'g' => 1e9];
+                    $u = strtolower(substr($v, -1));
+                    return isset($mul[$u]) ? (float) substr($v, 0, -1) * $mul[$u] : (float) $v;
+                };
+                $base = explode('/', $bw['rate_up'] . $unitup . '/' . $bw['rate_down'] . $unitdown);
+                $min = explode('/', $parts[4]);
+                $min = [$min[0], $min[1] ?? $min[0]];
+                // (a rate of 0 is no limit: any minimum fits under it)
+                if (($bits($base[0]) > 0 && $bits($min[0]) > $bits($base[0])) || ($bits($base[1]) > 0 && $bits($min[1]) > $bits($base[1]))) {
+                    $valid = false;
+                }
+            }
+            if (!$valid) {
+                // not written: the rate would go without its burst, or with one the router misreads. Reported as a failure, so the
+                // caller does not say the plan was provisioned (the bandwidth's burst needs correcting)
+                _log("Unexpected burst format for customer " . $customer['username'] . ': ' . $burstText);
+                return false;
+            }
+            return $rate . ' ' . implode(' ', $parts);
         }
-
-        // (an unreadable burst is logged and leaves the rate as it was: not a failed write)
-        return true;
+        return $rate;
     }
 }

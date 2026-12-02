@@ -182,7 +182,14 @@ a{color:var(--sig)}
 
 function u_fail($step, $message)
 {
-    u_unlock();
+    if ((int) $step >= 4) {
+        // the new files are in: the run is kept (its starting version too), so "Try this step again" carries on from it. Only the
+        // lock and the rollback permission go; step 4 takes no lock of its own (the database changes have theirs)
+        @unlink(u_lock_file());
+        unset($_SESSION['update_older']);
+    } else {
+        u_unlock();
+    }
     u_page('Update stopped at step ' . (int) $step, '<div class="alert alert-danger">' . u_h($message) . '</div>
         ' . ((int) $step <= 3 ? '<p>Nothing was left half-changed.</p><p><a href="update.php" class="btn">Back</a></p>' : '<p>The new files are already installed; this step can be run again.</p>'
             . '<form method="post" action="update.php"><input type="hidden" name="token" value="' . u_h(u_token()) . '"><input type="hidden" name="step" value="' . (int) $step . '">'
@@ -256,6 +263,21 @@ function u_lock_file()
     return u_path('system/cache/update.lock');
 }
 
+/**
+ * Whether the lock belongs to another update run: a fresh lock that names a run (step 1 writes "time id") other than this one. A lock
+ * with no run named (written by an older copy of this page) is not taken as another run's.
+ */
+function u_lock_foreign($run)
+{
+    $f = u_lock_file();
+    if (!is_file($f) || time() - (int) filemtime($f) >= 1800) {
+        return false;
+    }
+    $parts = explode(' ', trim((string) @file_get_contents($f)), 2);
+    $owner = $parts[1] ?? '';
+    return $owner !== '' && $owner !== (string) ($run['id'] ?? '');
+}
+
 function u_unlock()
 {
     @unlink(u_lock_file());
@@ -300,6 +322,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // tidy-up, which are safe to run again (pending database changes, clearing caches).
     $step = (int) $_GET['step'];
     // The version it came from is not known here. That only matters on a site with no migration record yet, and step 4 refuses to guess it.
+    $run = $_SESSION['update_run'] = ['url' => '', 'from' => '', 'started' => time()];
+}
+if (in_array($step, [4, 5], true) && empty($run)) {
+    // "Try this step again" for a run whose state this session no longer has (it ended, or the session was renewed): the same as
+    // above, those two steps are safe to run again, and step 4 still refuses to guess the version the database is at
     $run = $_SESSION['update_run'] = ['url' => '', 'from' => '', 'started' => time()];
 }
 
@@ -413,10 +440,11 @@ if ($step === 1) {
     if (is_file(u_lock_file()) && time() - (int) filemtime(u_lock_file()) < 1800 && empty($run)) {
         u_fail(1, 'Another update is running. Try again later.');
     }
-    file_put_contents(u_lock_file(), (string) time());
+    $runId = bin2hex(random_bytes(8));
+    file_put_contents(u_lock_file(), time() . ' ' . $runId);
     $_SESSION['update_url'] = $url;
     $_SESSION['update_older'] = !empty($_POST['allow_older']);
-    $run = $_SESSION['update_run'] = ['url' => $url, 'from' => $self_version, 'started' => time()];
+    $run = $_SESSION['update_run'] = ['id' => $runId, 'url' => $url, 'from' => $self_version, 'started' => time()];
 
     $zipFile = u_path('system/cache/phpnuxbill.zip');
     @unlink($zipFile);
@@ -632,6 +660,18 @@ if ($step === 3) {
     unset($run['folder']);
     $_SESSION['update_run'] = $run;
     u_page('Step 3 of 5 - files installed', '<p>The new files are in place. The backup of the old ones is <code>' . u_h($run['backup']) . '</code>.<br>Updating the database next...</p>', 4);
+}
+
+if (in_array($step, [4, 5], true)) {
+    // A run kept for "Try this step again" can be overtaken: another update may have started since its lock was let go (it is
+    // running now), or finished and installed other files. Its retry then refuses, never working from its own starting version
+    // against what is installed now; the session's run is dropped (the lock, another run's, is left alone)
+    $superseded = u_lock_foreign($run) || (!empty($run['to']) && $self_version !== (string) $run['to']);
+    if ($superseded) {
+        unset($_SESSION['update_run'], $_SESSION['update_older']);
+        u_page('Update', '<div class="alert alert-danger">Another update has started or finished since this one stopped, so this step was not run.</div>'
+            . '<p><a href="update.php" class="btn">Back</a></p>');
+    }
 }
 
 if ($step === 4) {

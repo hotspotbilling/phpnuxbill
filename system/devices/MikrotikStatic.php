@@ -54,13 +54,78 @@ class MikrotikStatic
             }
             $addErr = $e; // it may have changed access already (a queue saved, the address taken off the list): reconciled below first
         }
+        // a plan change or a router move (plan.php, a recharge onto another plan) updates this same recharge row with no lock shared
+        // with this sync, after its own device writes: one saved while this was sent means what was written is the old plan's. It is
+        // taken back (the old router's access taken off again, or the current plan's queue sent again on the same router) and the
+        // sync of this customer is refused, never counted as done
+        $now = ORM::for_table('tbl_user_recharges')->find_one($t['id']);
+        $moved = $now && ((string) $now['plan_id'] !== (string) $t['plan_id'] || (string) $now['routers'] !== (string) $t['routers']);
+        if ($moved && $now['status'] === 'on') {
+            $fixErr = null;
+            try {
+                // an entitlement that has expired meanwhile is given nothing: the stale access written above is taken off
+                if ((string) $now['routers'] !== (string) $t['routers'] || strtotime($now['expiration'] . ' ' . $now['time']) <= time()) {
+                    $this->remove_customer($customer, $plan);
+                } else {
+                    $np = ORM::for_table('tbl_plans')->find_one($now['plan_id']);
+                    if ($np && (string) $np['device'] === 'MikrotikStatic' && (string) $np['routers'] === (string) $plan['routers']) {
+                        $this->add_customer($customer, $np);
+                    }
+                }
+            } catch (Exception $e) {
+                $fixErr = $e;
+            }
+            throw new Exception(Lang::T('The recharge was changed by another request while it was sent: run the sync again.')
+                . ($fixErr !== null ? ' ' . $fixErr->getMessage() : ''), 409, $fixErr ?? $addErr);
+        }
         if (!$guarded) {
             // no shared lock with the cron's expiry on this database (nested locks are not kept): an expiry that took the access off
             // between the check above and the writes is looked for now, and its removal done again, so the address is not left
             // off the Expired list for a recharge that is off
-            $now = ORM::for_table('tbl_user_recharges')->find_one($t['id']);
             if (!$now || $now['status'] !== 'on' || strtotime($now['expiration'] . ' ' . $now['time']) <= time()) {
-                $this->remove_customer($customer, $plan);
+                $removeErr = null;
+                try {
+                    $this->remove_customer($customer, $plan);
+                } catch (Exception $e) {
+                    $removeErr = $e;
+                }
+                // a renewal shares no lock with this either, and sends its access before it saves the recharge: one saved while
+                // the access was being taken off is read now, and this plan's access given back, so the renewal is not undone
+                $again = ORM::for_table('tbl_user_recharges')->find_one($t['id']);
+                if ($again && $again['status'] === 'on' && strtotime($again['expiration'] . ' ' . $again['time']) > time()
+                    && (string) $again['plan_id'] === (string) $t['plan_id'] && (string) $again['routers'] === (string) $t['routers']) {
+                    $this->add_customer($customer, $plan); // a refusal is thrown as this sync's result
+                    // read once more after the access was given back: a change saved meanwhile (moved, expired, turned off) means
+                    // what was just written is not this recharge's any more, so it is taken off again and the sync is refused
+                    $last = ORM::for_table('tbl_user_recharges')->find_one($t['id']);
+                    if (!$last || $last['status'] !== 'on' || strtotime($last['expiration'] . ' ' . $last['time']) <= time()
+                        || (string) $last['plan_id'] !== (string) $t['plan_id'] || (string) $last['routers'] !== (string) $t['routers']) {
+                        $fixErr = null;
+                        try {
+                            $np = null;
+                            if ($last && $last['status'] === 'on' && strtotime($last['expiration'] . ' ' . $last['time']) > time()
+                                && (string) $last['routers'] === (string) $t['routers']) {
+                                $np = ORM::for_table('tbl_plans')->find_one($last['plan_id']);
+                            }
+                            if ($np && (string) $np['device'] === 'MikrotikStatic' && (string) $np['routers'] === (string) $plan['routers']) {
+                                $this->add_customer($customer, $np); // the newer plan on the same router: its access, not none
+                            } else {
+                                $this->remove_customer($customer, $plan);
+                            }
+                        } catch (Exception $e) {
+                            $fixErr = $e;
+                        }
+                        throw new Exception(Lang::T('The recharge was changed by another request while it was sent: run the sync again.')
+                            . ($fixErr !== null ? ' ' . $fixErr->getMessage() : ''), 409, $fixErr ?? $addErr);
+                    }
+                    if ($addErr !== null) {
+                        throw $addErr;
+                    }
+                    return;
+                }
+                if ($removeErr !== null) {
+                    throw $removeErr;
+                }
                 throw new Exception(Lang::T('The customer has no active recharge of this plan: nothing was sent.'), 409, $addErr);
             }
         }

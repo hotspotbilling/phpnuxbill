@@ -38,9 +38,10 @@ Most current web servers with PHP and MySQL can run PHPNuxBill, a Raspberry Pi i
 
 - **PHP 8.2 or newer** with PDO MySQL, MySQLi, GD, cURL, ZIP, mbstring and JSON
 - **MySQL or MariaDB**
-- **Writable folders:** `system/cache`, `system/logs`, `system/uploads`, `ui/compiled`, `ui/cache` and `pages`. The RADIUS REST log goes to `system/logs` when it is writable; otherwise it falls back to `system/cache`, where a cache clean-up may remove it.
+- **Writable folders:** `system/cache`, `system/uploads`, `ui/compiled`, `ui/cache` and `pages`.
+- *Recommended:* a writable `system/logs`. The RADIUS REST log goes there when it is writable; otherwise it falls back to `system/cache`, where a cache clean-up may remove it.
 - **With RADIUS REST, run the cron as the PHP web user** (for example `www-data`), or put both in one group that can write to `system/cache` and `system/logs` and to the files created there (a setgid folder and a group-writable umask). The web server and the cron share the queued accounting files and their locks there, so a file one of them creates must stay writable for the other. Never make these files writable by everyone.
-- **Deny web access to `system/logs` and `system/cache` before enabling RADIUS.** They hold RADIUS logs and queued accounting packets. The bundled `.htaccess` files do this on Apache; on nginx, IIS or any server that ignores `.htaccess`, add the equivalent deny rule to your server configuration.
+- **Deny web access to `system/logs` and `system/cache` before enabling RADIUS.** They hold RADIUS logs and queued accounting packets. The bundled `.htaccess` files do this on Apache 2.4 with `Require all denied`, which Apache only reads when the folder's `AllowOverride` lets it: `AllowOverride AuthConfig` (or `All`, or an override list that includes `AuthConfig`). With `AllowOverride None` they are ignored, so put the deny rules in the virtual host instead. On nginx, IIS or any server that ignores `.htaccess`, add the equivalent deny rule to your server configuration. Then check it: put a test file in each folder (for example `system/logs/test.txt` and `system/cache/test.txt`), make sure a request for each over HTTP is refused, not served, and delete the files. (Do not test with the `.htaccess` files themselves: Apache refuses those everywhere.)
 - *Recommended:* the OpenSSL and Sodium extensions, used to verify signed extensions
 - Linux or Windows. Linux is better, because cron jobs are hard to set up on Windows.
 

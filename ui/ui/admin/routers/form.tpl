@@ -25,7 +25,7 @@
                 <div class="st-card-body">
                     <div class="nf__field">
                         <label class="nf__label" for="name">{Lang::T('Router Name / Location')}</label>
-                        <input type="text" class="form-control" id="name" name="name" maxlength="32" required
+                        <input type="text" class="form-control" id="name" name="name" maxlength="30" required
                             value="{$d['name']|default:''|escape}" placeholder="{Lang::T('Main office')}">
                         <p class="nf__hint">{Lang::T('Name of Area that router operated')}</p>
                     </div>

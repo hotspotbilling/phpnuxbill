@@ -7,6 +7,20 @@
 
 _auth();
 $action = $routes['1'];
+
+/**
+ * Whether a router plan is on exactly this router: the plan, the routers of its name and whether each is enabled, read in one
+ * statement (one view of both). Refused for another router's id, a name two routers share, or a disabled plan or router.
+ */
+if (!function_exists('orderRouterOk')) {
+function orderRouterOk($planId, $routerId)
+{
+    $st = ORM::getDb()->prepare('SELECT r.id, r.enabled AS r_on, p.enabled AS p_on FROM tbl_plans p JOIN tbl_routers r ON r.name = p.routers WHERE p.id = ?');
+    $st->execute([(int) $planId]);
+    $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+    return count($rows) === 1 && (int) $rows[0]['id'] === (int) $routerId && (int) $rows[0]['r_on'] === 1 && (int) $rows[0]['p_on'] === 1;
+}
+}
 $user = User::_info();
 $ui->assign('_user', $user);
 
@@ -220,6 +234,16 @@ switch ($action) {
             $router = 'radius';
         } else {
             $router_name = $plan['routers'];
+            // the router chosen in the link is bound, as for a gateway payment: a plan moved to another router since is refused
+            // before anything is charged, never bought on a router the customer did not pick
+            if ((int) ($routes['2'] ?? 0) > 0 && !orderRouterOk((int) $plan['id'], (int) $routes['2'])) {
+                r2(getUrl('order/package'), 'e', Lang::T("Plan Not found"));
+            }
+            // no router in the link (0): only a Balance plan is bought without one, as in 'buy'; a router plan is refused before
+            // anything is charged, never bought on a router (perhaps disabled, or sharing its name) the link did not name
+            if ((int) ($routes['2'] ?? 0) <= 0 && (string) $plan['type'] !== 'Balance') {
+                r2(getUrl('order/package'), 'e', Lang::T("Plan Not found"));
+            }
         }
 
         list($bills, $add_cost) = User::getBills($id_customer);
@@ -280,6 +304,11 @@ switch ($action) {
         unset($plan['_router_id']); // not a column of the plan
         if (!$plan['enabled']) {
             r2(getUrl('home'), 'e', 'Plan is not exists');
+        }
+        // the plan's router name must be one router's only: two routers of that name would leave the join above (and the receipts and
+        // provisioning that follow it) on either one, so nothing is charged or sent until the duplicate is renamed
+        if ($plan['is_radius'] != '1' && ORM::for_table('tbl_routers')->where('name', $plan['routers'])->count() > 1) {
+            r2(getUrl('order/package'), 'e', Lang::T('More than one router has this plan\'s router name. Contact support.'));
         }
         if ($plan['is_radius'] == '1') {
             $routes['2'] = 0;
@@ -632,6 +661,20 @@ switch ($action) {
                     $router['name'] = 'balance';
                 }
                 if (empty($router) || empty($plan)) {
+                    r2(getUrl('order/package'), 'e', Lang::T("Plan Not found"));
+                }
+                // a router plan is ordered on its own router only: the router id in the link must be the one the plan is on (another
+                // router's id would be saved on the order, and the payment fulfilled for a router the plan is not for), and that name
+                // must be one router's only, or the order could be provisioned on either
+                // The plan and the routers of its name are read in one statement (one view of both), and compared by id: a rename
+                // between two reads cannot turn the right router away, another router's id is refused, and so is a name two routers share
+                // (both enabled, as read in that same statement)
+                if ($plan['is_radius'] != '1' && $routes['2'] > 0 && !orderRouterOk((int) $plan['id'], (int) $router['id'])) {
+                    r2(getUrl('order/package'), 'e', Lang::T("Plan Not found"));
+                }
+                // router 0 is a balance top-up: only a Balance plan may be bought that way, or a router plan would be fulfilled as a
+                // credit to the balance instead of its access
+                if ($plan['is_radius'] != '1' && $routes['2'] <= 0 && (string) $plan['type'] !== 'Balance') {
                     r2(getUrl('order/package'), 'e', Lang::T("Plan Not found"));
                 }
                 $d = ORM::for_table('tbl_payment_gateway')

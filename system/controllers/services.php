@@ -20,20 +20,22 @@ if (!in_array($admin['user_type'], ['SuperAdmin', 'Admin'])) {
 // removes. The lock is held until the plan has also been sent to its device, so the router's name still means the router that
 // was checked while the device looks it up (a rename, or a name taken over by another router, waits until then).
 // $routerLock(true, back) takes the lock (back with an error when the routers are busy), $routerLock(false) lets it go.
+// $routerLock(true, false) returns false instead of going back (Sync, which carries on with the next plan).
 $routerLock = function ($on, $back = null) {
     $db = ORM::getDb();
     if (!$on) {
         try { $db->query("SELECT RELEASE_LOCK('phpnuxbill_router_endpoint')"); } catch (Throwable $e) { /* released when the request ends */ }
-        return;
+        return true;
     }
     try {
         $got = (int) $db->query("SELECT GET_LOCK('phpnuxbill_router_endpoint', 15)")->fetchColumn() === 1;
     } catch (Throwable $e) {
         $got = false;
     }
-    if (!$got) {
+    if (!$got && $back !== false) {
         r2($back, 'e', Lang::T('The routers are being changed right now. Try again in a moment.'));
     }
+    return $got;
 };
 // With the lock held: the plan's router is still there (the lock is let go and the admin sent back when it is not).
 $planRouterCheck = function ($plan, $back) use ($routerLock) {
@@ -65,46 +67,132 @@ $planRouterLock = function ($plan, $back = null) use ($routerLock, $planRouterCh
     $planRouterCheck($plan, $back);
 };
 
-// The router's profile follows the plan's name. When the device call fails after the plan was saved, the name the router still
-// has (X) is kept in tbl_appconfig, so the next save (X changed to Y, then Y saved again) tells the device to change X to Y
-// instead of Y to Y; the note goes when a device call succeeds.
-$planUpdateDevice = function ($d, $old) {
+// Saves an edited plan (and drops its cached RADIUS copy)
+$planSave = function ($d) {
+    $d->save();
+    if (class_exists('RedisCache')) { RedisCache::del('rad:plan:' . (int) $d['id']); }
+};
+
+// The router's profile follows the plan's name. The device is sent the change BEFORE the plan is saved ($save), so a recharge or a
+// Sync (which take no router lock) never reads a new name the router refuses: on a 409 (the new name is a profile on the router that
+// this plan did not make) the plan is saved with its old name, and nothing ever had the new one. When the device call fails
+// otherwise, the plan is saved and the name the router still has (X) is kept in tbl_appconfig, so the next save (X changed to Y,
+// then Y saved again) tells the device to change X to Y instead of Y to Y; the note goes when a device call succeeds.
+// The note also says which name it was made for (__target) and the router's .id of the profile that save renamed or made (__pid,
+// from the device's planWrite) and the router it is on (__router): Package::renameAuthorized() lets a retry update a profile already
+// under the new name only when it is that very profile. $save false (Sync): the plan is not saved, only the device and the note are brought up to date.
+$planUpdateDevice = function ($d, $old, $save = true) use ($planSave) {
     $key = 'plan_rename_pending_' . (int) $d['id'];
     $note = ORM::for_table('tbl_appconfig')->where('setting', $key)->find_one();
     $from = $old;
+    $snapshot = $old->as_array();
+    $pendingTarget = null; // the name an earlier, unfinished save sent the profile to (__target), with its .id (__pid)
+    $pendingPid = null;
+    $pendingRouter = null;
     if ($note) {
         $saved = json_decode((string) $note['value'], true);
         if (is_array($saved) && isset($saved['name_plan'])) {
             $from = ORM::for_table('tbl_plans')->create();
+            $snapshot = [];
             foreach ($saved as $k => $v) {
-                if ($k !== '__target') {
+                if (strpos((string) $k, '__') !== 0) {
                     $from->$k = $v;
+                    $snapshot[$k] = $v;
                 }
             }
+            $pendingTarget = isset($saved['__target']) ? (string) $saved['__target'] : null;
+            $pendingPid = (isset($saved['__pid']) && (string) $saved['__pid'] !== '') ? (string) $saved['__pid'] : null;
+            $pendingRouter = isset($saved['__router']) ? (string) $saved['__router'] : (string) ($saved['routers'] ?? '');
         }
     }
+    // the note: the source snapshot, the name the profile is meant to have, the profile's .id and the router it is on
+    $noteValue = function ($snapshot, $target, $pid) use ($d) {
+        return json_encode($snapshot + ['__target' => (string) $target, '__pid' => $pid, '__router' => (string) $d['routers']]);
+    };
+    $dev = new $d['device'];
+    $target = (string) $d['name_plan']; // the name the profile is being sent to by the call under way
     try {
-        (new $d['device'])->update_plan($from, $d);
+        // an earlier save sent the profile (that very .id) to another name than the one asked for now, and may have been taken: that
+        // rename is finished first (the device finds the profile under either name, and adopts it under the pending name only by its
+        // .id), so this rename moves that same profile on instead of adding a second one under the new name
+        if ($pendingPid !== null && $pendingTarget !== null && $pendingTarget !== (string) $d['name_plan']
+            && $pendingTarget !== (string) $from['name_plan'] && $pendingRouter === (string) $d['routers']) {
+            $target = $pendingTarget;
+            $mid = clone $d;
+            $mid->name_plan = $pendingTarget;
+            $dev->update_plan($from, $mid);
+            // the profile is under the pending name now: that is where this rename starts from
+            $from = clone $from;
+            $from->name_plan = $pendingTarget;
+            $snapshot['name_plan'] = $pendingTarget;
+            $target = (string) $d['name_plan'];
+        }
+        $dev->update_plan($from, $d);
     } catch (Throwable $e) {
         if ((int) $e->getCode() === 409) {
-            // the new name is a profile on the router that this plan did not make: no note is written (its __target would let a
-            // later save overwrite that profile), and the plan gets its old name back, so a later save does not look that profile
-            // up under its own name and change it as if it were the plan's
+            // the new name is someone else's profile: no note is written (it would let a later save overwrite that profile), and
+            // the plan keeps its old name, so a later save does not look that profile up under its own name and change it as if it
+            // were the plan's. Its other changes are saved
             if ((string) $old['name_plan'] !== (string) $d['name_plan']) {
                 $d->name_plan = $old['name_plan'];
-                $d->save();
-                if (class_exists('RedisCache')) { RedisCache::del('rad:plan:' . (int) $d['id']); }
+            }
+            if ($save) {
+                $planSave($d);
             }
             throw $e;
         }
-        if (!$note) {
-            $note = ORM::for_table('tbl_appconfig')->create();
-            $note->setting = $key;
-            // the note says which profile name it was made for (Package::renameAuthorized): it never authorises another one
-            $note->value = json_encode($old->as_array() + ['__target' => (string) $d['name_plan']]);
-            $note->save();
+        // a write this call sent (a rename, or a profile made) names the profile now meant for this name: the note is made or
+        // brought up to date with it (the source snapshot is kept). When nothing was sent, an existing note still describes the
+        // last profile written and stays as it is; without one, a note with no profile id keeps the source name and authorises nothing
+        $wrote = property_exists($dev, 'planWrite') ? $dev->planWrite : null;
+        $wrote = ($wrote !== null && (string) $wrote !== '') ? (string) $wrote : null;
+        $writeNote = !$note || $wrote !== null;
+        // the plan and its note are saved together (one transaction): both or neither, so the plan never names a profile the
+        // router does not have without the note that says where it still is
+        $db = ORM::getDb();
+        $own = !$db->inTransaction();
+        if ($own) {
+            $db->beginTransaction();
+        }
+        try {
+            if ($save) {
+                $d->save();
+            }
+            if ($writeNote) {
+                if (!$note) {
+                    $note = ORM::for_table('tbl_appconfig')->create();
+                    $note->setting = $key;
+                }
+                $note->value = $noteValue($snapshot, $target, $wrote);
+                $note->save();
+            }
+            if ($own) {
+                $db->commit();
+            }
+        } catch (Throwable $w) {
+            if ($own && $db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $w;
+        }
+        if ($save && class_exists('RedisCache')) {
+            RedisCache::del('rad:plan:' . (int) $d['id']); // only once the save is committed
         }
         throw $e;
+    }
+    if ($save) {
+        // the router has taken the rename: the note says so (with the profile's .id) before the plan is saved, so a save that fails
+        // leaves it for the next save or Sync to finish from, instead of the plan naming a profile the router no longer has
+        $wrote = property_exists($dev, 'planWrite') ? $dev->planWrite : null;
+        if ($wrote !== null && (string) $wrote !== '' && (string) $from['name_plan'] !== (string) $d['name_plan']) {
+            if (!$note) {
+                $note = ORM::for_table('tbl_appconfig')->create();
+                $note->setting = $key;
+            }
+            $note->value = $noteValue($snapshot, $d['name_plan'], (string) $wrote);
+            $note->save();
+        }
+        $planSave($d);
     }
     if ($note) {
         $note->delete();
@@ -159,30 +247,58 @@ switch ($action) {
         if (!Csrf::check(_req('csrf_token'))) {
             r2(getUrl('services/' . $kind), 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
         }
-        $plans = ORM::for_table('tbl_plans')->where('type', $types[$kind])->find_many();
+        $plans = ORM::for_table('tbl_plans')->select('id')->where('type', $types[$kind])->find_many();
         $log = '';
-        foreach ($plans as $plan) {
-            $dvc = Package::getDevice($plan);
+        foreach ($plans as $listed) {
             if ($_app_stage == 'demo') {
                 continue;
             }
-            $label = htmlspecialchars($plan['name_plan'] . ', ' . $plan['device'], ENT_QUOTES);
-            if (!file_exists($dvc)) {
-                $log .= "FAILED : $label | Device Not Found<br>";
+            // each plan under the router lock (the one a plan edit and a router rename or delete take), read again under it: the
+            // profile goes to the router the plan names at that moment, and that router's name cannot change or be taken over by
+            // another router before the device has looked it up. Busy, that plan fails and the next ones are still sent
+            if (!$routerLock(true, false)) {
+                $log .= 'FAILED : #' . (int) $listed['id'] . ' | ' . Lang::T('The routers are being changed right now. Try again in a moment.') . '<br>';
                 continue;
             }
-            // each plan on its own: the router's answer is read (a refusal is a failure, a profile already there is done), and a
-            // router that cannot be reached fails that plan only, the next ones are still sent
             try {
-                require_once $dvc;
-                (new $plan['device'])->add_plan($plan, true);
-                $log .= "DONE : $label<br>";
-            } catch (Throwable $e) {
-                if (stripos($e->getMessage(), 'already have') !== false) {
-                    $log .= "DONE : $label<br>"; // the profile is on the router already
-                } else {
-                    $log .= "FAILED : $label | " . htmlspecialchars($e->getMessage(), ENT_QUOTES) . "<br>";
+                $plan = ORM::for_table('tbl_plans')->where('type', $types[$kind])->find_one((int) $listed['id']);
+                if (!$plan) {
+                    continue; // deleted (or changed kind) meanwhile: nothing to send
                 }
+                $dvc = Package::getDevice($plan);
+                $label = htmlspecialchars($plan['name_plan'] . ', ' . $plan['device'], ENT_QUOTES);
+                if (!file_exists($dvc)) {
+                    $log .= "FAILED : $label | Device Not Found<br>";
+                    continue;
+                }
+                // a plan on a router (not RADIUS) whose router is no longer there is not sent to whatever router has the name
+                if (empty($plan['is_radius']) && (string) $plan['routers'] !== '' && !ORM::for_table('tbl_routers')->where('name', (string) $plan['routers'])->find_one()) {
+                    $log .= "FAILED : $label | " . Lang::T('Router not found') . "<br>";
+                    continue;
+                }
+                // a rename of this plan the router has not taken yet (plan_rename_pending_<id>): its profile is still under the old
+                // name, so it is renamed from there (the guarded update an edit makes) rather than a second profile added under the
+                // new name; the note goes only once that succeeds. Otherwise the profile is added
+                $pending = ORM::for_table('tbl_appconfig')->where('setting', 'plan_rename_pending_' . (int) $plan['id'])->find_one();
+                // each plan on its own: the router's answer is read (a refusal is a failure, a profile already there is done), and a
+                // router that cannot be reached fails that plan only, the next ones are still sent
+                try {
+                    require_once $dvc;
+                    if ($pending) {
+                        $planUpdateDevice($plan, $plan, false);
+                    } else {
+                        (new $plan['device'])->add_plan($plan, true);
+                    }
+                    $log .= "DONE : $label<br>";
+                } catch (Throwable $e) {
+                    if (!$pending && stripos($e->getMessage(), 'already have') !== false) {
+                        $log .= "DONE : $label<br>"; // the profile is on the router already
+                    } else {
+                        $log .= "FAILED : $label | " . htmlspecialchars($e->getMessage(), ENT_QUOTES) . "<br>";
+                    }
+                }
+            } finally {
+                $routerLock(false);
             }
         }
         r2(getUrl('services/' . $kind), strpos($log, 'FAILED') === false ? 's' : 'w', $log);
@@ -316,22 +432,42 @@ switch ($action) {
 
     case 'delete':
         $id = $routes['2'];
-
-        $d = ORM::for_table('tbl_plans')->find_one($id);
-        if ($d) {
-            run_hook('delete_plan'); #HOOK
-            $dvc = Package::getDevice($d);
-            if ($_app_stage != 'demo') {
-                if (file_exists($dvc)) {
+        // under the lock a plan edit takes to check the plan it falls back to (whatever its kind, RADIUS too): a plan still named as
+        // another plan's expired plan is not deleted, and an edit naming this one waits until it is gone (and is then refused)
+        $routerLock(true, getUrl('services/hotspot'));
+        // everything under the lock is in the try: the lock is let go exactly once however it ends, before any redirect
+        $delErr = null;
+        $deleted = false;
+        try {
+            $d = ORM::for_table('tbl_plans')->find_one($id);
+            if ($d && ($ref = ORM::for_table('tbl_plans')->where('plan_expired', (int) $d['id'])->where_not_equal('id', (int) $d['id'])->find_one())) {
+                $delErr = Lang::T('This plan is the expired plan of another plan, change that plan first') . ': ' . htmlspecialchars((string) $ref['name_plan'], ENT_QUOTES);
+            } elseif ($d && ORM::for_table('tbl_appconfig')->where('setting', 'plan_rename_pending_' . (int) $d['id'])->find_one()) {
+                // a rename the router has not taken yet: its profile may still be under the old name, which removing the plan's
+                // current name would leave behind. Kept until Sync (or a save) has brought the router up to date
+                $delErr = Lang::T('A rename of this plan has not reached the router yet. Use Sync first, then delete it.');
+            } elseif ($d) {
+                run_hook('delete_plan'); #HOOK
+                $dvc = Package::getDevice($d);
+                if ($_app_stage != 'demo') {
+                    if (!file_exists($dvc)) {
+                        // live mode with no driver: the profile cannot be removed, so the plan is not deleted either
+                        throw new Exception(Lang::T("Devices Not Found"));
+                    }
                     require_once $dvc;
                     (new $d['device'])->remove_plan($d);
-                } else {
-                    new Exception(Lang::T("Devices Not Found"));
                 }
+                $d->delete();
+                if (class_exists('RedisCache')) { RedisCache::del('rad:plan:' . (int) $d['id']); }
+                $deleted = true;
             }
-            $d->delete();
-            if (class_exists('RedisCache')) { RedisCache::del('rad:plan:' . (int) $d['id']); }
-
+        } finally {
+            $routerLock(false); // let go however the device call ends
+        }
+        if ($delErr !== null) {
+            r2(getUrl('services/hotspot'), 'e', $delErr);
+        }
+        if ($deleted) {
             r2(getUrl('services/hotspot'), 's', Lang::T('Data Deleted Successfully'));
         }
         break;
@@ -478,9 +614,12 @@ switch ($action) {
         }
         // the lock first, and then the plan and its old snapshot: what is checked, saved and sent to the device is the plan as
         // it is now, a router rename or delete (which takes the same lock) coming wholly before or after it
-        // a RADIUS plan uses no router: it takes no router lock. Read first to tell, and read again under the lock
+        // a RADIUS plan takes it too: a delete (under the same lock) could otherwise remove the plan and its RADIUS group between
+        // the read and the device write, which would put the group back for a plan that is gone. Only a balance plan (no device)
+        // goes without, unless it is given a plan to fall back to, which a delete must not remove before this is saved.
+        // Read first to tell, and read again under the lock
         $pre = ORM::for_table('tbl_plans')->where('id', $id)->find_one();
-        if (!$pre || (empty($pre['is_radius']) && strcasecmp((string) $pre['type'], 'Balance') !== 0)) {
+        if (!$pre || strcasecmp((string) $pre['type'], 'Balance') !== 0 || $plan_expired > 0) {
             $routerLock(true, getUrl('services/edit/') . (int) _post('id'));
         }
         $d = ORM::for_table('tbl_plans')->where('id', $id)->find_one();
@@ -554,19 +693,19 @@ switch ($action) {
                 $routerLock(false);
                 r2(getUrl('services/edit/') . (int) _post('id'), 'e', Lang::T('Devices Not Found') . ': ' . htmlspecialchars((string) $d['device'], ENT_QUOTES) . '. ' . Lang::T('Nothing was saved'));
             }
-            $d->save();
-            if (class_exists('RedisCache')) { RedisCache::del('rad:plan:' . (int) $d['id']); }
-
-            $dvc = Package::getDevice($d);
-            if ($_app_stage != 'demo') {
-                if (file_exists($dvc)) {
+            // the device is sent the change first, and the plan saved after it ($planUpdateDevice); the lock is let go however that
+            // ends, an exception included (a lock left held would outlive the request on a persistent connection)
+            try {
+                $dvc = Package::getDevice($d, false);
+                if ($_app_stage != 'demo' && file_exists($dvc)) {
                     require_once $dvc;
                     $planUpdateDevice($d, $old);
                 } else {
-                    new Exception(Lang::T("Devices Not Found"));
+                    $planSave($d);
                 }
+            } finally {
+                $routerLock(false); // held until the device has the change
             }
-            $routerLock(false); // held until the device has the change
             r2(getUrl('services/hotspot'), 's', Lang::T('Data Updated Successfully'));
         } else {
             $routerLock(false);
@@ -717,23 +856,42 @@ switch ($action) {
 
     case 'pppoe-delete':
         $id = $routes['2'];
-
-        $d = ORM::for_table('tbl_plans')->find_one($id);
-        if ($d) {
-            run_hook('delete_ppoe'); #HOOK
-
-            $dvc = Package::getDevice($d);
-            if ($_app_stage != 'demo') {
-                if (file_exists($dvc)) {
+        // under the lock a plan edit takes to check the plan it falls back to (whatever its kind, RADIUS too): a plan still named as
+        // another plan's expired plan is not deleted, and an edit naming this one waits until it is gone (and is then refused)
+        $routerLock(true, getUrl('services/pppoe'));
+        // everything under the lock is in the try: the lock is let go exactly once however it ends, before any redirect
+        $delErr = null;
+        $deleted = false;
+        try {
+            $d = ORM::for_table('tbl_plans')->find_one($id);
+            if ($d && ($ref = ORM::for_table('tbl_plans')->where('plan_expired', (int) $d['id'])->where_not_equal('id', (int) $d['id'])->find_one())) {
+                $delErr = Lang::T('This plan is the expired plan of another plan, change that plan first') . ': ' . htmlspecialchars((string) $ref['name_plan'], ENT_QUOTES);
+            } elseif ($d && ORM::for_table('tbl_appconfig')->where('setting', 'plan_rename_pending_' . (int) $d['id'])->find_one()) {
+                // a rename the router has not taken yet: its profile may still be under the old name, which removing the plan's
+                // current name would leave behind. Kept until Sync (or a save) has brought the router up to date
+                $delErr = Lang::T('A rename of this plan has not reached the router yet. Use Sync first, then delete it.');
+            } elseif ($d) {
+                run_hook('delete_ppoe'); #HOOK
+                $dvc = Package::getDevice($d);
+                if ($_app_stage != 'demo') {
+                    if (!file_exists($dvc)) {
+                        // live mode with no driver: the profile cannot be removed, so the plan is not deleted either
+                        throw new Exception(Lang::T("Devices Not Found"));
+                    }
                     require_once $dvc;
                     (new $d['device'])->remove_plan($d);
-                } else {
-                    new Exception(Lang::T("Devices Not Found"));
                 }
+                $d->delete();
+                if (class_exists('RedisCache')) { RedisCache::del('rad:plan:' . (int) $d['id']); }
+                $deleted = true;
             }
-            $d->delete();
-            if (class_exists('RedisCache')) { RedisCache::del('rad:plan:' . (int) $d['id']); }
-
+        } finally {
+            $routerLock(false); // let go however the device call ends
+        }
+        if ($delErr !== null) {
+            r2(getUrl('services/pppoe'), 'e', $delErr);
+        }
+        if ($deleted) {
             r2(getUrl('services/pppoe'), 's', Lang::T('Data Deleted Successfully'));
         }
         break;
@@ -884,9 +1042,12 @@ switch ($action) {
 
         // the lock first, and then the plan and its old snapshot: what is checked, saved and sent to the device is the plan as
         // it is now, a router rename or delete (which takes the same lock) coming wholly before or after it
-        // a RADIUS plan uses no router: it takes no router lock. Read first to tell, and read again under the lock
+        // a RADIUS plan takes it too: a delete (under the same lock) could otherwise remove the plan and its RADIUS group between
+        // the read and the device write, which would put the group back for a plan that is gone. Only a balance plan (no device)
+        // goes without, unless it is given a plan to fall back to, which a delete must not remove before this is saved.
+        // Read first to tell, and read again under the lock
         $pre = ORM::for_table('tbl_plans')->where('id', $id)->find_one();
-        if (!$pre || (empty($pre['is_radius']) && strcasecmp((string) $pre['type'], 'Balance') !== 0)) {
+        if (!$pre || strcasecmp((string) $pre['type'], 'Balance') !== 0 || $plan_expired > 0) {
             $routerLock(true, getUrl('services/pppoe-edit/') . (int) _post('id'));
         }
         $d = ORM::for_table('tbl_plans')->where('id', $id)->find_one();
@@ -953,19 +1114,19 @@ switch ($action) {
                 $routerLock(false);
                 r2(getUrl('services/pppoe-edit/') . (int) _post('id'), 'e', Lang::T('Devices Not Found') . ': ' . htmlspecialchars((string) $d['device'], ENT_QUOTES) . '. ' . Lang::T('Nothing was saved'));
             }
-            $d->save();
-            if (class_exists('RedisCache')) { RedisCache::del('rad:plan:' . (int) $d['id']); }
-
-            $dvc = Package::getDevice($d);
-            if ($_app_stage != 'demo') {
-                if (file_exists($dvc)) {
+            // the device is sent the change first, and the plan saved after it ($planUpdateDevice); the lock is let go however that
+            // ends, an exception included (a lock left held would outlive the request on a persistent connection)
+            try {
+                $dvc = Package::getDevice($d, false);
+                if ($_app_stage != 'demo' && file_exists($dvc)) {
                     require_once $dvc;
                     $planUpdateDevice($d, $old);
                 } else {
-                    new Exception(Lang::T("Devices Not Found"));
+                    $planSave($d);
                 }
+            } finally {
+                $routerLock(false); // held until the device has the change
             }
-            $routerLock(false); // held until the device has the change
             r2(getUrl('services/pppoe'), 's', Lang::T('Data Updated Successfully'));
         } else {
             $routerLock(false);
@@ -1236,23 +1397,42 @@ switch ($action) {
 
     case 'vpn-delete':
         $id = $routes['2'];
-
-        $d = ORM::for_table('tbl_plans')->find_one($id);
-        if ($d) {
-            run_hook('delete_vpn'); #HOOK
-
-            $dvc = Package::getDevice($d);
-            if ($_app_stage != 'demo') {
-                if (file_exists($dvc)) {
+        // under the lock a plan edit takes to check the plan it falls back to (whatever its kind, RADIUS too): a plan still named as
+        // another plan's expired plan is not deleted, and an edit naming this one waits until it is gone (and is then refused)
+        $routerLock(true, getUrl('services/vpn'));
+        // everything under the lock is in the try: the lock is let go exactly once however it ends, before any redirect
+        $delErr = null;
+        $deleted = false;
+        try {
+            $d = ORM::for_table('tbl_plans')->find_one($id);
+            if ($d && ($ref = ORM::for_table('tbl_plans')->where('plan_expired', (int) $d['id'])->where_not_equal('id', (int) $d['id'])->find_one())) {
+                $delErr = Lang::T('This plan is the expired plan of another plan, change that plan first') . ': ' . htmlspecialchars((string) $ref['name_plan'], ENT_QUOTES);
+            } elseif ($d && ORM::for_table('tbl_appconfig')->where('setting', 'plan_rename_pending_' . (int) $d['id'])->find_one()) {
+                // a rename the router has not taken yet: its profile may still be under the old name, which removing the plan's
+                // current name would leave behind. Kept until Sync (or a save) has brought the router up to date
+                $delErr = Lang::T('A rename of this plan has not reached the router yet. Use Sync first, then delete it.');
+            } elseif ($d) {
+                run_hook('delete_vpn'); #HOOK
+                $dvc = Package::getDevice($d);
+                if ($_app_stage != 'demo') {
+                    if (!file_exists($dvc)) {
+                        // live mode with no driver: the profile cannot be removed, so the plan is not deleted either
+                        throw new Exception(Lang::T("Devices Not Found"));
+                    }
                     require_once $dvc;
                     (new $d['device'])->remove_plan($d);
-                } else {
-                    new Exception(Lang::T("Devices Not Found"));
                 }
+                $d->delete();
+                if (class_exists('RedisCache')) { RedisCache::del('rad:plan:' . (int) $d['id']); }
+                $deleted = true;
             }
-            $d->delete();
-            if (class_exists('RedisCache')) { RedisCache::del('rad:plan:' . (int) $d['id']); }
-
+        } finally {
+            $routerLock(false); // let go however the device call ends
+        }
+        if ($delErr !== null) {
+            r2(getUrl('services/vpn'), 'e', $delErr);
+        }
+        if ($deleted) {
             r2(getUrl('services/vpn'), 's', Lang::T('Data Deleted Successfully'));
         }
         break;
@@ -1403,9 +1583,12 @@ switch ($action) {
 
         // the lock first, and then the plan and its old snapshot: what is checked, saved and sent to the device is the plan as
         // it is now, a router rename or delete (which takes the same lock) coming wholly before or after it
-        // a RADIUS plan uses no router: it takes no router lock. Read first to tell, and read again under the lock
+        // a RADIUS plan takes it too: a delete (under the same lock) could otherwise remove the plan and its RADIUS group between
+        // the read and the device write, which would put the group back for a plan that is gone. Only a balance plan (no device)
+        // goes without, unless it is given a plan to fall back to, which a delete must not remove before this is saved.
+        // Read first to tell, and read again under the lock
         $pre = ORM::for_table('tbl_plans')->where('id', $id)->find_one();
-        if (!$pre || (empty($pre['is_radius']) && strcasecmp((string) $pre['type'], 'Balance') !== 0)) {
+        if (!$pre || strcasecmp((string) $pre['type'], 'Balance') !== 0 || $plan_expired > 0) {
             $routerLock(true, getUrl('services/vpn-edit/') . (int) _post('id'));
         }
         $d = ORM::for_table('tbl_plans')->where('id', $id)->find_one();
@@ -1472,19 +1655,19 @@ switch ($action) {
                 $routerLock(false);
                 r2(getUrl('services/vpn-edit/') . (int) _post('id'), 'e', Lang::T('Devices Not Found') . ': ' . htmlspecialchars((string) $d['device'], ENT_QUOTES) . '. ' . Lang::T('Nothing was saved'));
             }
-            $d->save();
-            if (class_exists('RedisCache')) { RedisCache::del('rad:plan:' . (int) $d['id']); }
-
-            $dvc = Package::getDevice($d);
-            if ($_app_stage != 'demo') {
-                if (file_exists($dvc)) {
+            // the device is sent the change first, and the plan saved after it ($planUpdateDevice); the lock is let go however that
+            // ends, an exception included (a lock left held would outlive the request on a persistent connection)
+            try {
+                $dvc = Package::getDevice($d, false);
+                if ($_app_stage != 'demo' && file_exists($dvc)) {
                     require_once $dvc;
                     $planUpdateDevice($d, $old);
                 } else {
-                    new Exception(Lang::T("Devices Not Found"));
+                    $planSave($d);
                 }
+            } finally {
+                $routerLock(false); // held until the device has the change
             }
-            $routerLock(false); // held until the device has the change
             r2(getUrl('services/vpn'), 's', Lang::T('Data Updated Successfully'));
         } else {
             $routerLock(false);

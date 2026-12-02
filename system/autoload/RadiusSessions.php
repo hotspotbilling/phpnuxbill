@@ -146,12 +146,28 @@ class RadiusSessions
         $nasidRaw = trim($nasid);
         $nasid = mb_substr($nasidRaw, 0, 32); // as the column holds it
         $idKey = self::nasIdKey($nasidRaw); // the key of sessions this NAS sent with only its identifier
+        $len = mb_strlen($nasidRaw);
         $db = ORM::get_db();
         $db->beginTransaction();
         try {
+            // A reset that carries only the NAS-Identifier, from a NAS whose sessions are stored under its address (it sent
+            // NAS-IP-Address with them): that address is used too, but only when it is verified. The whole identifier is in the
+            // nasid column (shorter than it, so not a cut of a longer one), and exactly one address has rows with it: an identifier
+            // that several addresses share (a router's default name) says nothing about which of them restarted
+            $aliases = [];
+            if ($idKey !== '' && $nas === $idKey && $len < 32) {
+                $q = $db->prepare("SELECT DISTINCT nasipaddress FROM rad_acct WHERE nasid = ? AND nasipaddress <> '' AND nasipaddress NOT LIKE 'id:%' LIMIT 50");
+                $q->execute([$nasidRaw]);
+                foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $a) {
+                    if (filter_var((string) $a, FILTER_VALIDATE_IP) !== false) {
+                        $aliases[(string) $a] = true;
+                    }
+                }
+                $aliases = count($aliases) === 1 ? array_keys($aliases) : [];
+            }
             // the mark first (kept at its highest), then the rows: a replayed packet's insert reads the mark in its own statement.
-            // Kept under the address and under the identifier's key, so a queued packet keyed either way finds it
-            foreach (array_unique(array_filter([$nas, $idKey], 'strlen')) as $markNas) {
+            // Kept under the address, the identifier's key and the verified address, so a queued packet keyed any of these ways finds it
+            foreach (array_unique(array_filter(array_merge([$nas, $idKey], $aliases), 'strlen')) as $markNas) {
                 $key = self::resetMark($markNas);
                 $up = $db->prepare('UPDATE tbl_appconfig SET value = GREATEST(CAST(value AS UNSIGNED), CAST(? AS UNSIGNED)) WHERE setting = ?');
                 $up->execute([$receivedAt, $key]);
@@ -165,18 +181,28 @@ class RadiusSessions
             // upgrade under the identifier itself (cut to 45) or under a blank address with the identifier in nasid (cut to 32).
             // Those older ones are matched only when the stored value is the whole identifier: a cut one would also match another
             // NAS whose identifier starts the same, so it is left for the stale cleanup instead
-            $len = mb_strlen($nasidRaw);
-            $stmt = $db->prepare("UPDATE rad_acct SET acctstatustype = 'Stale', receivedAt = ?
-                WHERE (nasipaddress = ? OR (? <> '' AND nasipaddress = ?)
-                       OR (? = 1 AND nasipaddress = ? AND nasid = ?) OR (? = 1 AND nasipaddress = '' AND nasid = ?))
-                  AND (acctstatustype IN ('Start', 'Interim-Update') OR acctstatustype IS NULL)
-                  AND COALESCE(receivedAt, 0) < ?");
             // shorter than the column only: a stored value as long as the column may be a longer identifier cut to it (another NAS's).
             // A row under the raw identifier counts as this NAS's only when its nasid says so too (the writer stored both): an address
             // column that merely equals the identifier text is another NAS's row
             $whole45 = ($len > 0 && $len < 45) ? 1 : 0;
             $whole32 = ($len > 0 && $len < 32) ? 1 : 0;
-            if (!$stmt || !$stmt->execute([$receivedAt, $nas, $idKey, $idKey, $whole45, $nasidRaw, $nasid, $whole32, $nasid, $receivedAt])) {
+            $where = ['nasipaddress = ?', "(? <> '' AND nasipaddress = ?)", '(? = 1 AND nasipaddress = ? AND nasid = ?)', "(? = 1 AND nasipaddress = '' AND nasid = ?)"];
+            $params = [$nas, $idKey, $idKey, $whole45, $nasidRaw, $nasid, $whole32, $nasid];
+            // the other keys of the old format (legacyNasForms()), each with the identifier in nasid: the short hash of the whole
+            // identifier, and the identifier cut to the former 15-character column
+            foreach (array_diff(self::legacyNasForms($nasidRaw), ['', mb_substr($nasidRaw, 0, 45)]) as $form) {
+                $where[] = '(nasipaddress = ? AND nasid = ?)';
+                array_push($params, $form, $nasid);
+            }
+            if ($aliases) {
+                $where[] = 'nasipaddress IN (' . implode(', ', array_fill(0, count($aliases), '?')) . ')';
+                $params = array_merge($params, $aliases);
+            }
+            $stmt = $db->prepare("UPDATE rad_acct SET acctstatustype = 'Stale', receivedAt = ?
+                WHERE (" . implode(' OR ', $where) . ")
+                  AND (acctstatustype IN ('Start', 'Interim-Update') OR acctstatustype IS NULL)
+                  AND COALESCE(receivedAt, 0) < ?");
+            if (!$stmt || !$stmt->execute(array_merge([$receivedAt], $params, [$receivedAt]))) {
                 throw new RuntimeException('rad_acct update failed');
             }
             $closed = $stmt->rowCount();
@@ -230,7 +256,8 @@ class RadiusSessions
 
     /**
      * The NAS key for a packet that carries only a NAS-Identifier: '' when a session of that username and id was stored with a blank
-     * address before the upgrade (its Stop then closes that row), otherwise the identifier (cut to the column). Throws when the
+     * address before the upgrade (its Stop then closes that row), the older key such a row has (legacyNasForms()), the NAS's verified
+     * address when the session is stored under it, otherwise the identifier's key (nasIdKey()). Throws when the
      * lookup cannot be made, so the caller can keep the question open (see radius.php and replayAccounting).
      */
     public static function legacyNasAddress(string $username, string $sessionId, string $nasid): string
@@ -240,14 +267,59 @@ class RadiusSessions
             return '';
         }
         $key = self::nasIdKey($nasid);
-        // a session stored before the identifier was hashed is under the identifier itself (cut to the column): it keeps that key
-        $raw = mb_substr($nasid, 0, 45);
+        // a session stored before the identifier was hashed is under one of the older keys (legacyNasForms()): it keeps that key
         // the nasid column holds 32 characters: a longer identifier is stored cut, and is compared cut
         $known = ORM::for_table('rad_acct')->select('nasipaddress')
             ->where('username', $username)->where('acctsessionid', self::sessionKey($sessionId))
-            ->where('nasid', mb_substr($nasid, 0, 32))->where_in('nasipaddress', ['', $raw, $key])
+            ->where('nasid', mb_substr($nasid, 0, 32))->where_in('nasipaddress', array_merge(self::legacyNasForms($nasid), [$key]))
             ->order_by_desc('nasipaddress')->find_one();
-        return $known ? (string) $known['nasipaddress'] : $key;
+        if ($known) {
+            return (string) $known['nasipaddress'];
+        }
+        // A session the NAS started with its NAS-IP-Address and now reports with only its identifier (a Stop sent without the
+        // address): the row under that address is this session's when it is verified as the same NAS. Its nasid holds the whole
+        // identifier (shorter than the column, so not a cut of a longer one), and only one address has this session with it; a
+        // row that merely has the same user and session id on another NAS is never taken
+        if (mb_strlen($nasid) < 32) {
+            $rows = ORM::for_table('rad_acct')->select('nasipaddress')->distinct()
+                ->where('username', $username)->where('acctsessionid', self::sessionKey($sessionId))
+                ->where('nasid', $nasid)->where_not_equal('nasipaddress', '')->limit(10)->find_array();
+            $addrs = [];
+            foreach ($rows as $r) {
+                $a = (string) $r['nasipaddress'];
+                if (filter_var($a, FILTER_VALIDATE_IP) !== false) {
+                    $addrs[$a] = true;
+                }
+            }
+            if (count($addrs) === 1) {
+                return (string) array_key_first($addrs);
+            }
+        }
+        return $key;
+    }
+
+    /**
+     * The NAS keys a session of a NAS that sends only its NAS-Identifier may have been stored under before the identifier was hashed
+     * (nasIdKey()): a blank address, the identifier itself cut to the 45-character column, the short hash an identifier longer than
+     * the former 15-character column was given ("h" and 14 hex digits of its MD5), and the identifier cut to that 15-character
+     * column (a server that cut it rather than refusing it). The last is listed only when the whole identifier fits the nasid column
+     * (under 32 characters), so the nasid a row is checked against confirms it. [''] for no identifier.
+     */
+    private static function legacyNasForms(string $nasid): array
+    {
+        $nasid = trim($nasid);
+        if ($nasid === '') {
+            return [''];
+        }
+        $forms = ['', mb_substr($nasid, 0, 45)];
+        if (strlen($nasid) > 15) {
+            $forms[] = 'h' . substr(md5($nasid), 0, 14); // as the writer of that time made it (strlen, on the trimmed identifier)
+        }
+        $len = mb_strlen($nasid);
+        if ($len > 15 && $len < 32) {
+            $forms[] = mb_substr($nasid, 0, 15);
+        }
+        return array_values(array_unique($forms));
     }
 
     /**
@@ -387,7 +459,7 @@ class RadiusSessions
         // and only the nasid comparison uses the cut one
         $nasid = trim($nasidFull !== '' ? $nasidFull : (string) ($p['nasid'] ?? ''));
         if (!$row && $nasid !== '' && $nas === self::nasIdKey($nasid)) {
-            $row = $find(['', mb_substr($nasid, 0, 45)], mb_substr($nasid, 0, 32));
+            $row = $find(self::legacyNasForms($nasid), mb_substr($nasid, 0, 32));
         }
         if ($row) {
             // the key of the row becomes the packet's (a concurrent insert under it makes this throw: the packet is then queued)
@@ -408,7 +480,7 @@ class RadiusSessions
      * column, the unique key on (username, acctsessionid, nasipaddress) and the 45-character nasipaddress. Until then
      * radius.php queues every packet and the replay waits, so the new writer never runs against the old schema (the new files
      * are in place before the database step runs). Once ready, that is remembered in system/cache, so a packet costs one
-     * file check. False when it cannot be told.
+     * file check (the table itself is checked again once a minute). False when it cannot be told.
      */
     /** The migration generation schemaReady() last found ready in this request (null: not yet) */
     private static $ready = null;
@@ -445,7 +517,13 @@ class RadiusSessions
         $mark = rtrim((string) $CACHE_PATH, '/\\') . DIRECTORY_SEPARATOR . 'rad_acct_schema.ok';
         // the marker names the database it was checked on: a site pointed at another database (or another server) checks again
         $markValue = self::SCHEMA . '|' . substr(sha1((string) $db_host . '|' . (string) $db_name), 0, 16) . '|' . $generation;
-        if (@file_get_contents($mark) === $markValue) {
+        // Trusted for a minute after the table was last checked, then checked again (writing the marker anew). A table replaced by one
+        // that misses a column shows itself on the next write (forgetReady() on 1054/1146), but one without the unique key would take
+        // duplicate rows without an error: this bounds how long that can go on, at the cost of one schema query a minute rather than
+        // one per accounting packet. Until the check succeeds again, packets are queued.
+        clearstatcache(true, $mark);
+        $age = time() - (int) @filemtime($mark);
+        if ($age >= 0 && $age < 60 && @file_get_contents($mark) === $markValue) {
             $ready = $generation;
             return true;
         }
@@ -596,11 +674,29 @@ class RadiusSessions
             if ($spool > (($p['acctstatustype'] ?? null) === 'Stop' ? 200 : 50) * 1024 * 1024) {
                 return false;
             }
-            $fh = @fopen($file, 'ab');
+            // opened for reading too (no append mode): the last byte is checked before writing. Only this lock's holder writes the
+            // file, so the end found here stays the end
+            $fh = @fopen($file, 'c+b');
             if (!$fh) {
                 return false;
             }
             $before = (int) (fstat($fh)['size'] ?? 0);
+            if ($before > 0) {
+                // a record left incomplete (a write cut short by a crash or a full disk): a newline first ends it, so this packet starts
+                // a line of its own instead of being joined to it (the replay drops the broken line, never this one). Every complete
+                // record before it is left as it is
+                if (fseek($fh, $before - 1) !== 0 || ($last = fread($fh, 1)) === false || strlen($last) !== 1) {
+                    fclose($fh);
+                    return false;
+                }
+                if ($last !== "\n") {
+                    $line = "\n" . $line;
+                }
+            }
+            if (fseek($fh, 0, SEEK_END) !== 0) {
+                fclose($fh);
+                return false;
+            }
             $written = @fwrite($fh, $line);
             // flushed to the disk, not just to the system's cache: a Stop answered as queued must survive a crash or power loss
             $ok = $written === strlen($line) && fflush($fh) && (!function_exists('fsync') || @fsync($fh));
@@ -763,7 +859,17 @@ class RadiusSessions
             $in = @fopen($snap, 'rb');
             $left = @fopen($tmp, 'wb');
             if (!$in || !$left) {
+                // reported and counted as a failure (not a silent "nothing to do"); the snapshot is not touched, so the next run tries it
+                // again. A ".new" file this made is removed
+                self::logQuietly('Accounting queue: ' . basename(!$in ? $snap : $tmp) . ' could not be opened (' . (!$in ? 'reading' : 'writing')
+                    . ', check the permissions of system/cache); its packets are tried on the next run');
+                $out['failed']++;
                 $state['stop'] = true;
+                if ($left) {
+                    fclose($left);
+                    $left = null;
+                    @unlink($tmp);
+                }
                 return;
             }
             $kept = 0;       // bytes written to $left
@@ -796,35 +902,25 @@ class RadiusSessions
                     if (!is_array($p) || !isset($p['username'], $p['acctsessionid']) || (string) $p['username'] === '' || (string) $p['acctsessionid'] === '') {
                         continue;
                     }
-                    // the unique index compares with a case-insensitive collation that ignores trailing spaces (utf8mb4_general_ci): the
-                    // parts are folded alike and kept as a tuple, so no delimiter inside one can make two sessions look like one
+                    // The unique index compares with utf8mb4_general_ci: case-insensitive, trailing spaces ignored, an accented letter equal
+                    // to its plain one (Café = Cafe), ß equal to s, and every character outside the Basic Multilingual Plane equal to every
+                    // other. PHP cannot repeat that exactly, so the key is made coarser instead, never finer: two values the database takes
+                    // as one always share it. Trailing spaces go, and every letter and every character outside ASCII becomes "*" (one per
+                    // character, as the collation compares one character with one); digits and punctuation, which only equal themselves,
+                    // stay. Two different rows that share a key only wait for each other; two packets of one row never miss each other.
                     $fold = function ($v) {
                         $v = rtrim((string) $v, ' ');
-                        // utf8mb4_general_ci also treats an accented letter as its plain one (Café = Cafe): accents are taken off before the case is folded
-                        if (class_exists('Normalizer') && ($d = Normalizer::normalize($v, Normalizer::FORM_D)) !== false) {
-                            $v = preg_replace('/\p{Mn}+/u', '', $d) ?? $v;
-                        }
-                        return mb_strtolower($v);
+                        // not valid UTF-8 (cannot happen after json_decode): one key for all such values, which is coarser still
+                        return preg_replace('/[A-Za-z]|[^\x00-\x7F]/u', '*', $v) ?? '*';
                     };
-                    // the NAS spelled as the writer stores it (saveAccounting), so equivalent IPv6 spellings share one key; kept that way
-                    // when the packet is written back for a retry
+                    // the NAS spelled as the writer stores it (saveAccounting); kept that way when the packet is written back for a retry
                     $p['nasipaddress'] = self::normalizeNas($p['nasipaddress'] ?? '');
-                    // Held under the row the packet writes: (username, session, NAS address as stored), folded as the unique index compares
-                    // them, so packets of one row share a key and packets of different rows never do (a blank-address row of the old format
-                    // is one row whichever NAS-Identifier its packets carry; a hashed identifier key is lowercase hex, unchanged by folding).
-                    // A packet whose row is not resolved yet (legacyNasAddress() failed when it was received) may write a blank-address row,
-                    // one under the identifier itself, or one under its hash: it is held under all three
-                    $nasid = trim((string) ($p['nasid'] ?? ''));
-                    // the username as saveAccounting() stores it (cut to its 64-character column), so two packets of one row share a key
-                    $sessParts = [$fold(mb_substr((string) $p['username'], 0, 64)), $fold(self::sessionKey($p['acctsessionid']))];
-                    $keyOf = function ($nasKey) use ($sessParts, $fold) {
-                        return json_encode(array_merge([$fold(mb_substr((string) $nasKey, 0, 45))], $sessParts), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
-                    };
-                    if (!empty($p['_nasid_unresolved']) && $nasid !== '') {
-                        $keys = [$keyOf(''), $keyOf($nasid), $keyOf(self::nasIdKey($nasid))];
-                    } else {
-                        $keys = [$keyOf($p['nasipaddress'])];
-                    }
+                    // Held under the session the packet writes: (username, session id), folded as above and kept as a tuple, so no delimiter
+                    // inside one can make two sessions look like one. The NAS is left out: a packet that carries only a NAS-Identifier may
+                    // be written under a blank address, an older key of that identifier, its hash or the NAS's address (legacyNasAddress()
+                    // decides it only when the packet is written), so every packet of a user and session id is kept in order whichever NAS
+                    // row it ends up in. The username as saveAccounting() stores it (cut to its 64-character column)
+                    $keys = [json_encode([$fold(mb_substr((string) $p['username'], 0, 64)), $fold(self::sessionKey($p['acctsessionid']))], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)];
                 }
                 $isBlocked = false;
                 foreach ($keys as $k) {

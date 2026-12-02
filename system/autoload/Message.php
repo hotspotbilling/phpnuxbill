@@ -29,7 +29,7 @@ class Message
         // (a notification, not an error: it is not written to the RADIUS REST log, and it is not limited to one in five minutes)
         if (!empty($GLOBALS['radius_request']) && !isset($GLOBALS['radius_alert_budget_ms']) && empty($chat_id) && $topik === ''
             && function_exists('radius_notify')) {
-            radius_notify((string) $txt);
+            radius_notify((string) $txt, $runHook); // sent without the hook later too when the caller turned it off
             return false;
         }
         if (!empty($GLOBALS['radius_request']) && !isset($GLOBALS['radius_alert_budget_ms'])) {
@@ -310,8 +310,21 @@ class Message
 
     public static function sendPackageNotification($customer, $package, $price, $message, $via)
     {
-        self::$lastDelivered = false;
-        self::$lastNothingToSend = false;
+        // the outcome is kept in this call's own variables and published (both flags together) only when it ends, whatever way it
+        // ends: a send_sms hook (or any other) that sends a package notification of its own cannot leave its flags behind for this one
+        $delivered = false;
+        $nothingToSend = false;
+        try {
+            return self::packageNotification($customer, $package, $price, $message, $via, $delivered, $nothingToSend);
+        } finally {
+            self::$lastDelivered = $delivered;
+            self::$lastNothingToSend = $nothingToSend;
+        }
+    }
+
+    /** sendPackageNotification()'s work: $delivered and $nothingToSend are set to what became of the message */
+    private static function packageNotification($customer, $package, $price, $message, $via, &$delivered, &$nothingToSend)
+    {
         global $ds, $config;
         if (empty($message)) {
             return "";
@@ -405,10 +418,10 @@ class Message
                         $r = Message::sendPush($customer['id'], 'Package Expiry Notification', $msg, $url ?? null);
                         // delivered only when something was really sent: no subscriptions (sent 0) or all failed is not delivered
                         $sent = is_array($r) ? (!empty($r['success']) && (int) ($r['sent'] ?? 0) > 0) : (bool) $r;
-                        self::$lastNothingToSend = is_array($r) && !empty($r['success']) && (int) ($r['sent'] ?? 0) === 0 && (int) ($r['failed'] ?? 0) === 0;
+                        $nothingToSend = is_array($r) && !empty($r['success']) && (int) ($r['sent'] ?? 0) === 0 && (int) ($r['failed'] ?? 0) === 0;
                         break;
                 }
-                self::$lastDelivered = $sent !== false && $sent !== null;
+                $delivered = $sent !== false && $sent !== null;
                 return "$via: $msg";
             } catch (Exception $e) {
                 _log('Error sending message: ' . $e->getMessage());

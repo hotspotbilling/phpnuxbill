@@ -226,27 +226,49 @@ class Communicator
      *     subset from the original stream, from its current position to its
      *     end, seeked at its start.
      */
-    public static function iconvStream($inCharset, $outCharset, $stream)
+    public static function iconvStream($inCharset, $outCharset, $stream, $bounded = false)
     {
         $bytes = 0;
-        // PHPNuxBill: held in memory (not php://temp, which can move to disk), so the converted copy is a source a deadline-bound
-        // send may read (Stream::isBoundedSource())
-        $result = fopen('php://memory', 'r+b');
+        // PHPNuxBill: for a send under a deadline ($bounded) the copy is held in memory (not php://temp, which can move to disk),
+        // so it is a source a deadline-bound send may read (Stream::isBoundedSource()); without a deadline php://temp is kept, so a
+        // large conversion can still spill to disk
+        $result = fopen($bounded ? 'php://memory' : 'php://temp', 'r+b');
         $iconvFilter = stream_filter_append(
             $result,
             'convert.iconv.' . $inCharset . '.' . $outCharset,
             STREAM_FILTER_WRITE
         );
 
-        flock($stream, LOCK_SH);
         $reader = new T\Stream($stream, false);
         $writer = new T\Stream($result, false);
         $chunkSize = $reader->getChunk(T\Stream::DIRECTION_RECEIVE);
-        while ($reader->isAvailable() && $reader->isDataAwaiting()) {
-            $bytes += $writer->send(fread($stream, $chunkSize));
+        if (T\Stream::isBoundedSource($stream)) {
+            // PHPNuxBill: a php://memory source cannot be selected on (stream_select() fails on it, so isDataAwaiting() said
+            // there was nothing and the copy came out empty) nor locked: it is read in chunks to its end, then put back where it was
+            $start = ftell($stream);
+            while (!feof($stream)) {
+                $chunk = fread($stream, $chunkSize);
+                if (false === $chunk || '' === $chunk) {
+                    break;
+                }
+                // written straight to the memory copy (its iconv filter applies to fwrite): Stream::send() waits for the
+                // destination with stream_select() between chunks, which a php://memory stream cannot do
+                for ($off = 0, $len = strlen($chunk); $off < $len; $off += $n) {
+                    $n = fwrite($result, substr($chunk, $off));
+                    if (false === $n || 0 === $n) {
+                        throw new SocketException('The stream could not be converted.', SocketException::CODE_REQUEST_SEND_FAIL);
+                    }
+                }
+            }
+            fseek($stream, $start, SEEK_SET);
+        } else {
+            flock($stream, LOCK_SH);
+            while ($reader->isAvailable() && $reader->isDataAwaiting()) {
+                $bytes += $writer->send(fread($stream, $chunkSize));
+            }
+            fseek($stream, -$bytes, SEEK_CUR);
+            flock($stream, LOCK_UN);
         }
-        fseek($stream, -$bytes, SEEK_CUR);
-        flock($stream, LOCK_UN);
 
         stream_filter_remove($iconvFilter);
         rewind($result);
@@ -473,10 +495,12 @@ class Communicator
                 $remoteCharset . '//IGNORE//TRANSLIT',
                 $prefix
             );
+            // PHPNuxBill: told whether a deadline applies, so the copy is kept in memory only when it must be
             $stream = self::iconvStream(
                 $localCharset,
                 $remoteCharset . '//IGNORE//TRANSLIT',
-                $stream
+                $stream,
+                null !== $this->trans->timeLeft()
             );
         }
 

@@ -270,7 +270,13 @@ switch ($do) {
                     _alert(Lang::T('Voucher invalid'), 'danger', "login");
                 }
                 if ($v['status'] == 0) {
-                    if (Package::redeemVoucher($v, 0, null, $voucher)) {
+                    $redeemed = Package::redeemVoucher($v, 0, null, $voucher);
+                    if ($redeemed === Package::REDEEM_PARTIAL) {
+                        // the recharge began and then failed: the voucher is used and cannot be activated again, so this is not a
+                        // failure to retry, nor a full activation; an admin finishes it (logged)
+                        r2(getUrl('login'), 'w', Lang::T('The voucher was used, but part of the activation did not finish. Please contact support.'));
+                    }
+                    if ($redeemed) {
                         $v->status = "1";
                         $v->save();
                         $tur = ORM::for_table('tbl_user_recharges')->where('username', $voucher)->find_one();
@@ -377,9 +383,13 @@ switch ($do) {
                     // a refusal that ends the request (a disabled plan or an inactive customer redirects with r2()/_alert(), which exits and
                     // runs no catch or finally): the new account is dropped at shutdown, unless redemption went through or began to write
                     $cleanupPending = $createdHere;
+                    // true once redeemVoucher() has returned or thrown: whether THIS redemption wrote is then known from its result
+                    // (false or a throw: nothing written), so Package::rechargeWrote(), which may still hold an earlier recharge of this
+                    // request (a hook), is not asked. Before that, a request ended inside the redemption's own recharge, which reset it
+                    $redeemDone = false;
                     if ($createdHere) {
-                        register_shutdown_function(function () use (&$cleanupPending, $dropNewAccount, $user) {
-                            if ($cleanupPending && !Package::rechargeWrote()) {
+                        register_shutdown_function(function () use (&$cleanupPending, &$redeemDone, $dropNewAccount, $user) {
+                            if ($cleanupPending && ($redeemDone || !Package::rechargeWrote())) {
                                 try {
                                     if (!$dropNewAccount()) {
                                         _log('Voucher login: the account made for ' . $user['username'] . ' could not be removed (it is locked by another request): check it', 'Voucher');
@@ -392,10 +402,12 @@ switch ($do) {
                     try {
                         $redeemed = Package::redeemVoucher($v1, $user['id'], $user['username'], $voucher);
                     } catch (Throwable $e) {
-                        // refused before anything was written: the new account is not left holding an unused voucher as its password.
+                        // refused before anything was written (redeemVoucher() throws only then; once it wrote it returns
+                        // REDEEM_PARTIAL): the new account is not left holding an unused voucher as its password.
                         // A clean-up that fails is logged and left to the shutdown step (still pending); the redemption's own error goes on
+                        $redeemDone = true;
                         $cleanupPending = false;
-                        if ($createdHere && !Package::rechargeWrote()) {
+                        if ($createdHere) {
                             try {
                                 $cleanupPending = !$dropNewAccount(); // not got in time: left to the shutdown step
                             } catch (Throwable $cleanupErr) {
@@ -408,9 +420,28 @@ switch ($do) {
                         }
                         throw $e;
                     }
-                    // a recharge that began to write and then reported failure left rows for this account: it is kept
-                    // settled here (kept, or dropped): nothing is left for the shutdown step, unless the drop could not get the lock
-                    $cleanupPending = !$redeemed && $createdHere && !Package::rechargeWrote() && !$dropNewAccount();
+                    $redeemDone = true;
+                    // a recharge that began to write and then failed is REDEEM_PARTIAL (truthy), so the account is kept; false means
+                    // this redemption wrote nothing (whatever Package::rechargeWrote() says about an earlier recharge of this request)
+                    // settled here (kept, or dropped): nothing is left for the shutdown step, unless the drop could not get the lock.
+                    // A clean-up that throws is logged and left to the shutdown step: the refusal below is still sent
+                    $cleanupPending = false;
+                    if (!$redeemed && $createdHere) {
+                        try {
+                            $cleanupPending = !$dropNewAccount();
+                        } catch (Throwable $cleanupErr) {
+                            $cleanupPending = true;
+                            try {
+                                _log('Voucher login: the account made for ' . $user['username'] . ' could not be removed after a refused redemption: ' . $cleanupErr->getMessage(), 'Voucher');
+                            } catch (Throwable $ignored) {
+                            }
+                        }
+                    }
+                    if ($redeemed === Package::REDEEM_PARTIAL) {
+                        // the recharge began and then failed: the voucher is used and cannot be activated again, so this is not a
+                        // failure to retry, nor a full activation; an admin finishes it (logged)
+                        r2(getUrl('login'), 'w', Lang::T('The voucher was used, but part of the activation did not finish. Please contact support.'));
+                    }
                     if ($redeemed) {
                         $v1->status = "1";
                         $v1->used_date = date('Y-m-d H:i:s');

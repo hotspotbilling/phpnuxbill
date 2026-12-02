@@ -654,6 +654,8 @@
             live[id].vis = (live[id].vis || 0) + 1;
             live[id].prev = Object.create(null);
             live[id].gap = true;
+            // the speed shown came from that baseline: drawn again without it (the graph keeps its history) until two new readings
+            if (data[id]) draw(id);
         });
     });
 

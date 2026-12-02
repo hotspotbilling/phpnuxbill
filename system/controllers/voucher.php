@@ -58,7 +58,7 @@ switch ($action) {
 
     case 'activation-post':
         $code = alphanumeric(_post('code'), "-_.,");
-        $v1 = ORM::for_table('tbl_voucher')->whereRaw("BINARY code = '$code'")->where('status', 0)->find_one();
+        $v1 = ORM::for_table('tbl_voucher')->whereRaw("BINARY code = ?", [$code])->where('status', 0)->find_one();
         run_hook('customer_activate_voucher'); #HOOK
         if ($v1) {
             $redeemed = Package::redeemVoucher($v1, $user['id'], $user['username'], $code);

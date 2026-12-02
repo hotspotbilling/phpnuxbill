@@ -19,6 +19,10 @@ class MikrotikHotspot
     // can tell a lookup that failed (nothing renamed) from a write whose answer was lost, and undo only that very record
     public $renameWrite = null;
 
+    // update_plan() / add_plan(): the router's .id of the profile this call renamed or made, set before the rename is sent (and from
+    // the add's answer), null when none. services.php keeps it in its rename note, so a retry updates that very profile and no other
+    public $planWrite = null;
+
     // show Description
     function description()
     {
@@ -158,7 +162,7 @@ class MikrotikHotspot
                     $p = clone $p;
                     $p->routers = (string) $plan['routers'];
                 }
-                $this->add_customer($customer, $p);
+                $this->applyExpiredPlan($client, $customer, $p);
                 // the expired profile is on: a session that could not be ended keeps the paid one until it does, so it is a partial
                 // result (207), as below (no session left is nothing to do)
                 try {
@@ -178,6 +182,52 @@ class MikrotikHotspot
             $this->removeHotspotActiveUser($client, $customer['username'], true);
         } catch (Exception $e) {
             throw new Exception(Lang::T('The account was removed, but its session could not be disconnected') . ': ' . $e->getMessage(), 207, $e);
+        }
+    }
+
+    /**
+     * remove_customer(): the account moved to the expired plan's profile on this router without being removed first. The profile is
+     * made there when it is missing (a refusal is thrown before the account is touched); an existing user is changed in place (its
+     * profile and the plan's limits, its counters reset as a new user's would be), a missing one is added. Every refusal is thrown,
+     * so the sessions are only ended once the account is on the expired plan.
+     */
+    private function applyExpiredPlan($client, $customer, $p)
+    {
+        $this->assertLimitType($p);
+        $find = function ($command, $name) use ($client) {
+            $q = new RouterOS\Request($command);
+            $q->setArgument('.proplist', '.id');
+            $q->setQuery(RouterOS\Query::where('name', $name));
+            $r = $client->sendSync($q);
+            if (($err = RouterApi::error($r)) !== null) {
+                throw new Exception(Lang::T('The router refused the command') . ': ' . $err);
+            }
+            $r->rewind();
+            return (string) RouterApi::text($r->getProperty('.id'));
+        };
+        if ($find('/ip/hotspot/user/profile/print', $p['name_plan']) === '') {
+            $this->add_plan($p, true);
+        }
+        $id = $find('/ip/hotspot/user/print', $customer['username']);
+        if ($id === '') {
+            $this->addHotspotUserChecked($client, $p, $customer);
+            return;
+        }
+        $set = new RouterOS\Request('/ip/hotspot/user/set');
+        $set->setArgument('numbers', $id);
+        $set->setArgument('profile', $p['name_plan']);
+        $set->setArgument('password', $customer['password']); // the saved password, as a user added in the branch above gets
+        foreach ($this->planLimits($p) as $k => $v) {
+            $set->setArgument($k, $v);
+        }
+        if (($err = RouterApi::error($client->sendSync($set))) !== null) {
+            throw new Exception(Lang::T('The router refused the command') . ': ' . $err);
+        }
+        // the paid period's usage does not count against the expired plan's limits (a re-added user started from zero too)
+        $reset = new RouterOS\Request('/ip/hotspot/user/reset-counters');
+        $reset->setArgument('numbers', $id);
+        if (($err = RouterApi::error($client->sendSync($reset))) !== null) {
+            throw new Exception(Lang::T('The router refused the command') . ': ' . $err);
         }
     }
 
@@ -282,10 +332,22 @@ class MikrotikHotspot
                 ->setArgument('name', $plan['name_plan'])
                 ->setArgument('shared-users', $plan['shared_users'])
                 ->setArgument('rate-limit', $rate)
+                ->setArgument('on-login', (string) $plan['on_login']) // as update_plan() sets them on an existing profile
+                ->setArgument('on-logout', (string) $plan['on_logout'])
         );
         // an update that had to create the profile must not read as done when the router refused it (a plain add stays silent: Sync re-adds existing profiles)
         if ($checked && ($err = RouterApi::error($res)) !== null) {
             throw new Exception(Lang::T('The router refused the command') . ': ' . $err);
+        }
+        if ($checked) {
+            // the new profile's .id (the add's answer), so a later save can prove it is the one this plan made
+            try {
+                $ret = RouterApi::text($res->end()->getProperty('ret'));
+                $this->planWrite = ($ret !== null && $ret !== '') ? (string) $ret : null;
+                $res->rewind();
+            } catch (Throwable $ignored) {
+                // no id read: the profile is made, but cannot be proven ours later
+            }
         }
     }
 
@@ -334,6 +396,7 @@ class MikrotikHotspot
 
     function update_plan($old_plan, $new_plan)
     {
+        $this->planWrite = null;
         $mikrotik = $this->info($new_plan['routers']);
         $client = $this->getClient($mikrotik['ip_address'], $mikrotik['username'], $mikrotik['password']);
 
@@ -360,7 +423,8 @@ class MikrotikHotspot
             $profileID = $resNew->getProperty('.id');
             // a profile already under the new name is ours only when an earlier save of this plan failed after the rename (the note that
             // services.php keeps, plan_rename_pending_<id>): otherwise it is someone else's, and is reported, never overwritten
-            if (!empty($profileID) && !Package::renameAuthorized($new_plan)) {
+            // (proven by the router's .id the note recorded when that rename or creation was sent)
+            if (!empty($profileID) && !Package::renameAuthorized($new_plan, $profileID)) {
                 throw new Exception(Lang::T('A profile named') . ' "' . $new_plan['name_plan'] . '" ' . Lang::T('already exists on the router and was not made by this plan, so nothing was changed. Rename or remove it there, or choose another plan name.'), 409);
             }
         }
@@ -385,6 +449,26 @@ class MikrotikHotspot
 			if ($bw['rate_up'] == '0' || $bw['rate_down'] == '0') {
 				$rate = '';
 			}
+            // a rename onto a name another profile holds is reported (409), never sent: the plan's new name is then not published
+            $nameTaken = function () use ($client, $new_plan, $profileID) {
+                $q = new RouterOS\Request('/ip hotspot user profile print .proplist=.id', RouterOS\Query::where('name', $new_plan['name_plan']));
+                $r = $client->sendSync($q);
+                if (RouterApi::error($r) !== null) {
+                    return false; // not known: the router's own answer to the rename decides
+                }
+                $r->rewind();
+                $other = (string) RouterApi::text($r->getProperty('.id'));
+                return $other !== '' && $other !== (string) $profileID;
+            };
+            $renaming = (string) $old_plan['name_plan'] !== (string) $new_plan['name_plan'];
+            $taken409 = function () use ($new_plan) {
+                return new Exception(Lang::T('A profile named') . ' "' . $new_plan['name_plan'] . '" ' . Lang::T('already exists on the router and was not made by this plan, so nothing was changed. Rename or remove it there, or choose another plan name.'), 409);
+            };
+            if ($renaming && $nameTaken()) {
+                throw $taken409();
+            }
+            // recorded before it is sent: an answer lost after the router took the rename still names the profile renamed
+            $this->planWrite = (string) $profileID;
             $setRequest = new RouterOS\Request('/ip/hotspot/user/profile/set');
             $setRes = $client->sendSync(
                 $setRequest
@@ -397,6 +481,9 @@ class MikrotikHotspot
             );
             // a refusal is thrown, so the caller keeps its recovery note instead of treating the update as done
             if (($err = RouterApi::error($setRes)) !== null) {
+                if ($renaming && $nameTaken()) {
+                    throw $taken409(); // taken meanwhile: the router refused the rename for that
+                }
                 throw new Exception(Lang::T('The router refused the command') . ': ' . $err);
             }
         }
@@ -429,8 +516,13 @@ class MikrotikHotspot
         if ($_app_stage == 'Demo') {
             return null;
         }
-        [$host, $saved] = RouterAddress::split($ip); // "host:port", or "[IPv6]:port"
-        $p = ($port) ? $port : $saved; // an explicit port, else the saved one, else null (the default API port)
+        if ($port) {
+            // an explicit port: only the host is taken from the saved address, so a port saved there that is not valid does not stop it
+            $host = RouterAddress::host($ip);
+            $p = $port;
+        } else {
+            [$host, $p] = RouterAddress::split($ip); // "host:port", or "[IPv6]:port"; null port is the default API port
+        }
         // $timeout holds for the connection and for each command's answer (the read limit would otherwise be 30 seconds)
         return RouterApi::deviceClient($host, $user, $pass, $p, $timeout, $timeout);
     }

@@ -71,9 +71,23 @@ class App{
         }
         unset($_SESSION['app_voucher_marks'][(string) $token]);
         $_SESSION['app_voucher_marks'][(string) $token] = $value;
-        // bounded: the oldest marks go first
+        // Bounded, but only marks whose link can no longer be used are let go (oldest first): one made for a token getToken() no
+        // longer holds (it keeps one an hour). Such a link is refused before its mark is looked at (plan/extend wants a token this
+        // session still holds, plan/deposit checkToken() and its consumed token), so dropping the mark lets nothing run twice. A mark
+        // whose token is still live is kept, so a link done minutes ago is never done again because many others were done since.
         if (count($_SESSION['app_voucher_marks']) > 200) {
-            $_SESSION['app_voucher_marks'] = array_slice($_SESSION['app_voucher_marks'], -150, null, true);
+            $issued = (isset($_SESSION['app_tokens']) && is_array($_SESSION['app_tokens'])) ? $_SESSION['app_tokens'] : [];
+            foreach (array_keys($_SESSION['app_voucher_marks']) as $k) {
+                if (count($_SESSION['app_voucher_marks']) <= 150) {
+                    break;
+                }
+                // the token is the first 32 characters (plan/extend adds "_" and the row it was for)
+                if (!isset($issued[substr((string) $k, 0, 32)])) {
+                    unset($_SESSION['app_voucher_marks'][$k]);
+                }
+            }
+            // no hard limit past this: dropping a mark whose token is still live would let its link run again. What is left is bounded
+            // anyway: getToken() keeps at most 100 live tokens, each with one mark per row of the page it was given out on
         }
     }
 
@@ -89,7 +103,19 @@ class App{
         if(empty($key) || !is_scalar($key)){
             return "";
         }
-        return $_SESSION['app_voucher_marks'][(string) $key] ?? "";
+        $key = (string) $key;
+        if (isset($_SESSION['app_voucher_marks'][$key])) {
+            return $_SESSION['app_voucher_marks'][$key];
+        }
+        // A mark made before the marks had their own list: setVoucher() wrote it straight to $_SESSION[$token]. Still read, so a
+        // form or link done just before the upgrade is not done again in the same session. Only for a key of the shape setVoucher()
+        // was given (a 32-character token, or plan/extend's token + "_" + 12 characters), so a request value never reads other
+        // session state, and only a plain value (setToken()'s marks of a voucher batch are arrays). A token setToken() consumed for
+        // another form reads as done here too: that only ever refuses a second action, never allows one.
+        if (preg_match('/^[0-9a-f]{32}(_[0-9a-f]{12})?$/', $key) && isset($_SESSION[$key]) && is_scalar($_SESSION[$key])) {
+            return $_SESSION[$key];
+        }
+        return "";
     }
 
 }

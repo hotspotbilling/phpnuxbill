@@ -71,7 +71,10 @@ class RouterClient extends PEAR2\Net\RouterOS\Client
         if (!$this->fatal) {
             return null;
         }
-        $words = array_filter(array_map('trim', array_map('strval', $this->fatal->getUnrecognizedWords())), 'strlen');
+        // a word can arrive as a stream (when the library streams replies): read through RouterApi::text(), not cast to "Resource id #"
+        $words = array_filter(array_map(function ($w) {
+            return trim((string) RouterApi::text($w));
+        }, $this->fatal->getUnrecognizedWords()), 'strlen');
         return $words ? implode(' ', $words) : 'closed';
     }
 

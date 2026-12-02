@@ -163,12 +163,36 @@ class RouterApi
                 // one reply at a time, and this request's replies collected after each: the library's loop() runs until every
                 // pending request is done (a /listen on the same client never is), so this wait ends as soon as this request is
                 // done (or the deadline passes), and replies to other requests stay buffered (or go to their callbacks)
-                $next = \Closure::bind(function ($s, $us) {
+                // set when a listener callback (of another request) threw: whatever it threw, even an UnexpectedValueException or
+                // a socket error of its own, is then the callback's failure, not a failed read of this request's reply
+                $cbThrew = false;
+                $next = \Closure::bind(function ($s, $us) use (&$cbThrew) {
+                    // each callback is wrapped for this one dispatch, so a throw from it is marked; the originals are put back after
+                    // (only where the wrapper is still the one registered: a callback may have cancelled or replaced its own)
+                    $orig = $this->callbacks;
+                    $wrapped = [];
+                    foreach ($orig as $t => $cb) {
+                        $wrapped[$t] = function (...$a) use ($cb, &$cbThrew) {
+                            try {
+                                return $cb(...$a);
+                            } catch (\Throwable $e) {
+                                $cbThrew = true;
+                                throw $e;
+                            }
+                        };
+                    }
+                    $this->callbacks = $wrapped;
                     try {
                         $this->dispatchNextResponse($s, $us);
                     } catch (\PEAR2\Net\RouterOS\SocketException $e) {
-                        if ($e->getCode() !== \PEAR2\Net\RouterOS\SocketException::CODE_NO_DATA) {
+                        if ($cbThrew || $e->getCode() !== \PEAR2\Net\RouterOS\SocketException::CODE_NO_DATA) {
                             throw $e; // (no reply within the time is not an error here: the deadline is checked below)
+                        }
+                    } finally {
+                        foreach ($wrapped as $t => $w) {
+                            if (isset($this->callbacks[$t]) && $this->callbacks[$t] === $w) {
+                                $this->callbacks[$t] = $orig[$t];
+                            }
                         }
                     }
                 }, $c, \PEAR2\Net\RouterOS\Client::class);
@@ -185,26 +209,29 @@ class RouterApi
                         break; // done, or nothing is pending any more (the connection ended): no reply can still come
                     }
                 }
-            } catch (\PEAR2\Net\Transmitter\Exception | \PEAR2\Net\RouterOS\SocketException | \UnexpectedValueException $e) {
-                // (a reply the library could not parse is the same: the connection is dropped below, no more is read from it)
-                // the reply is incomplete: a read that ran out of time, or the connection closed mid-reply (told apart below)
-                $recvErr = $e;
-                // told now: putting an outer deadline back below starts the time-out record again
-                $recvTimedOut = method_exists($c, 'readTimedOut') ? $c->readTimedOut() : null;
             } catch (\Throwable $cbErr) {
-                // anything else (a callback of another request threw): this request is retired before the error goes on. Its closing
-                // reply is collected if it came; otherwise replies could still arrive for a tag nobody reads, so the connection is
-                // dropped (abort() keeps the completed replies of other requests)
-                try {
-                    if ($c->isRequestActive($tag)) {
-                        array_push($got, ...$c->extractNewResponses($tag)->toArray());
+                if (!$cbThrew && ($cbErr instanceof \PEAR2\Net\Transmitter\Exception || $cbErr instanceof \PEAR2\Net\RouterOS\SocketException || $cbErr instanceof \UnexpectedValueException)) {
+                    // (a reply the library could not parse is the same: the connection is dropped below, no more is read from it)
+                    // the reply is incomplete: a read that ran out of time, or the connection closed mid-reply (told apart below)
+                    $recvErr = $cbErr;
+                    // told now: putting an outer deadline back below starts the time-out record again
+                    $recvTimedOut = method_exists($c, 'readTimedOut') ? $c->readTimedOut() : null;
+                } else {
+                    // anything else, or anything a callback of another request threw (marked by $cbThrew, whatever its type): this
+                    // request is retired before the error goes on. Its closing reply is collected if it came; otherwise replies could
+                    // still arrive for a tag nobody reads, so the connection is dropped (abort() keeps the completed replies of other
+                    // requests)
+                    try {
+                        if ($c->isRequestActive($tag)) {
+                            array_push($got, ...$c->extractNewResponses($tag)->toArray());
+                        }
+                        if (!$closes($got)) {
+                            method_exists($c, 'abort') ? $c->abort() : $c->close();
+                        }
+                    } catch (\Throwable $ignored) {
                     }
-                    if (!$closes($got)) {
-                        method_exists($c, 'abort') ? $c->abort() : $c->close();
-                    }
-                } catch (\Throwable $ignored) {
+                    throw $cbErr;
                 }
-                throw $cbErr;
             } finally {
                 if (method_exists($c, 'readDeadline')) {
                     $c->readDeadline($prior); // (null for a top-level request: the ordinary time limit)
@@ -249,6 +276,15 @@ class RouterApi
             // a client without the deadline support would send and then wait for the reply with no limit: not used
             throw new Exception(Lang::T('The router connection cannot be time-limited, so nothing was sent'), 500);
         }
+        // every stream in the request (argument values and query operands) must be one a deadline-bound send may read: checked
+        // here, before the library's verify() (which seeks a stream to measure it) and before any word is written, so the
+        // connection stays usable. Communicator::sendWordFromStream() keeps the same check as a backstop
+        if (!self::streamsBounded($req)) {
+            throw new \PEAR2\Net\RouterOS\InvalidArgumentException(
+                'A deadline needs an in-memory source stream.',
+                \PEAR2\Net\RouterOS\InvalidArgumentException::CODE_SEEKABLE_REQUIRED
+            );
+        }
         $fail = function ($e = null) use ($c, $t, $deadline) {
             // out of time: the deadline passed, or a write ran past the socket's own time limit (which the deadline narrowed)
             $timedOut = self::now() >= $deadline || $t->timedOut() || \Closure::bind(function () {
@@ -288,6 +324,31 @@ class RouterApi
         } finally {
             $c->readDeadline($prior);
         }
+    }
+
+    /** Whether every stream resource among a request's argument values and query operands is held in memory (Stream::isBoundedSource()) */
+    private static function streamsBounded($req)
+    {
+        $values = [];
+        foreach ($req->getIterator() as $v) {
+            $values[] = $v;
+        }
+        $q = $req->getQuery();
+        if ($q instanceof \PEAR2\Net\RouterOS\Query) {
+            // the query keeps its words out of reach: each is [predicate, value]
+            $words = \Closure::bind(function () {
+                return $this->words;
+            }, $q, \PEAR2\Net\RouterOS\Query::class)();
+            foreach ((array) $words as $w) {
+                $values[] = is_array($w) ? ($w[1] ?? null) : null;
+            }
+        }
+        foreach ($values as $v) {
+            if (is_resource($v) && !\PEAR2\Net\Transmitter\Stream::isBoundedSource($v)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** The connection's transmitter (the library keeps it out of reach), or null for a client that is not a RouterClient */
@@ -525,7 +586,22 @@ class RouterApi
             // which files nightly backups made on each router (under backupKey()): kept from day to day, unlike the progress
             $made = is_array($state['made'] ?? null) ? $state['made'] : [];
             if (!is_array($state) || ($state['date'] ?? '') !== $today || !is_array($state['routers'] ?? null)) {
-                $state = ['date' => $today, 'routers' => []];
+                // a new day: each router's completion and tries start again, but a save that was tried or acknowledged and never
+                // confirmed ('attempt', 'pending') is carried over, so the file it may have left is still reported for removal by hand
+                $carried = [];
+                foreach ((is_array($state) && is_array($state['routers'] ?? null) ? $state['routers'] : []) as $k => $old) {
+                    if (!is_array($old)) {
+                        continue;
+                    }
+                    $open = array_filter([
+                        'attempt' => is_string($old['attempt'] ?? null) ? $old['attempt'] : '',
+                        'pending' => is_string($old['pending'] ?? null) ? $old['pending'] : '',
+                    ], 'strlen');
+                    if ($open) {
+                        $carried[$k] = $open;
+                    }
+                }
+                $state = ['date' => $today, 'routers' => $carried];
             }
             $state['made'] = $made;
             // each router's progress, under backupKey(): ['tries' => failures, 'saved' => today's save confirmed, 'ok' => done,
@@ -623,8 +699,7 @@ class RouterApi
                     // removed and replaced by another of the same name is not
                     $isOurs = function ($f) use (&$records) {
                         $m = $records[(string) $f['name']] ?? null;
-                        $now = self::fileIdentity($f);
-                        return is_array($m) && $now !== null && is_string($m['id'] ?? null) && $m['id'] === $now;
+                        return is_array($m) && is_string($m['id'] ?? null) && self::sameFile($m['id'], $f);
                     };
                     $find = function ($path) use (&$auto) {
                         foreach ($auto as $f) {
@@ -717,8 +792,8 @@ class RouterApi
                     }));
                     $foreign = count($auto) - count($ours);
                     foreach (array_slice($older, $keep - 1) as $old) {
-                        // listed again right before the removal: a file written over the listed one since (same name, other times,
-                        // size or ID) is not ours any more and is left alone; an unchanged one is removed by its current ID
+                        // listed again right before the removal: a file written over the listed one since (same name, other times
+                        // or size) is not ours any more and is left alone; an unchanged one is removed by its current ID
                         $current = null;
                         $todays = null;
                         $fresh = $autoFiles($c);
@@ -789,16 +864,43 @@ class RouterApi
         return $log;
     }
 
-    /** What identifies a file the router lists (its times and size): another file later saved under the same name differs */
+    /**
+     * What identifies a file the router lists (its times and size): another file later saved under the same name differs. The
+     * router's own ID of a file (.id, "*1A") is a number it hands out when it lists its files, and is not kept across a reboot, so it
+     * is not part of the identity (a backup would otherwise stop being recognised, and never be removed, after every reboot); it
+     * must still be listed (with none there is no identity, null, so nothing is recorded as made or removed on it). The "v2|"
+     * prefix keeps this form apart from the three-part form of records saved before the ID was required, which never match.
+     */
     private static function fileIdentity(array $f)
     {
-        // the router's own ID of the file comes first: with none there is no identity (null), so nothing is recorded as made or
-        // removed on it. A record saved before the ID was kept holds the three-part form, which never equals this four-part one
-        $rid = trim((string) ($f['.id'] ?? ''));
-        if ($rid === '') {
+        if (trim((string) ($f['.id'] ?? '')) === '') {
             return null;
         }
-        return $rid . '|' . (string) ($f['creation-time'] ?? '') . '|' . (string) ($f['last-modified'] ?? '') . '|' . (string) ($f['size'] ?? '');
+        // the size alone does not tell one file from another of the same name: at least one of the times must be listed
+        if (trim((string) ($f['creation-time'] ?? '')) === '' && trim((string) ($f['last-modified'] ?? '')) === '') {
+            return null;
+        }
+        return 'v2|' . (string) ($f['creation-time'] ?? '') . '|' . (string) ($f['last-modified'] ?? '') . '|' . (string) ($f['size'] ?? '');
+    }
+
+    /**
+     * Whether a listed file is still the one recorded with identity $recorded. A record in the earlier four-part form
+     * ("id|creation-time|last-modified|size") is compared on its times and size, as the ID may have changed with a reboot.
+     */
+    private static function sameFile($recorded, array $f)
+    {
+        $now = self::fileIdentity($f);
+        if ($now === null || !is_string($recorded)) {
+            return false;
+        }
+        if (strpos($recorded, 'v2|') === 0) {
+            return hash_equals($recorded, $now);
+        }
+        $parts = explode('|', $recorded);
+        if (count($parts) === 4 && trim($parts[0]) !== '') {
+            return hash_equals('v2|' . $parts[1] . '|' . $parts[2] . '|' . $parts[3], $now);
+        }
+        return false; // (the three-part form saved before the ID was required: never matched, as before)
     }
 
     /** A nightly backup file name as a key that sorts by its date, then by its -2 to -9 suffix (yyyymmddnn), or "" */

@@ -137,6 +137,32 @@ if (isset($_GET['sync']) && !empty($_GET['sync'])) {
                                 continue;
                             }
                             try {
+                                // the recharge and its plan as they are now (syncHold read the row again but does not hand it back): a
+                                // recharge moved to another plan since the list was read is not sent with the old plan
+                                $turNow = ORM::for_table('tbl_user_recharges')->find_one((int) $tur['id']);
+                                $pNow = $turNow ? ORM::for_table('tbl_plans')->findOne($turNow['plan_id']) : null;
+                                if (!$pNow || (int) $turNow['plan_id'] !== (int) $p['id'] || (int) $turNow['customer_id'] !== (int) $tur['customer_id']) {
+                                    $log .= "SKIPPED (plan changed) : $tur[namebp], $tur[type], $tur[routers]<br>";
+                                    continue;
+                                }
+                                $p = $pNow;
+                                $dvc = Package::getDevice($p);
+                                // a Voucher plan has no account to send: its add_customer() issues a new voucher code, never on a Sync
+                                if ((string) $p['device'] === 'Voucher') {
+                                    $log .= "SKIPPED : $tur[namebp], $tur[type], $tur[routers]<br>";
+                                    continue;
+                                }
+                                // the account is on the router this recharge was made for: that router decides, whatever the plan's is now
+                                $p = Package::onRechargeRouter($p, $turNow);
+                                if (Package::routerOff($p)) {
+                                    $log .= "SKIPPED (router disabled) : $tur[namebp], $tur[type], $tur[routers]<br>";
+                                    continue;
+                                }
+                                if (!file_exists($dvc)) {
+                                    $log .= "DEVICES NOT FOUND : $tur[namebp], $tur[type], $tur[routers]<br>";
+                                    continue;
+                                }
+                                require_once $dvc;
                                 $c = ORM::for_table('tbl_customers')->findOne($tur['customer_id']) ?: $c; // as it is now
                                 if (method_exists($p['device'], 'sync_customer')) {
                                     $syncRes = (new $p['device'])->sync_customer($c, $p);
@@ -302,7 +328,12 @@ if (isset($_GET['recharge']) && !empty($_GET['recharge'])) {
             if (file_exists($dvc)) {
                 require_once $dvc;
                 try {
-                    $r = (new $p['device'])->remove_customer($user, $p);
+                    // a username change still waiting for this plan's device: the account there has the old name, so it is renamed
+                    // first and the removal below finds the account that still has access (a refused rename throws, and the plan stays
+                    // on). The account is on the router this recharge was made for (Package::onRechargeRouter), as customers.php does
+                    $rp = Package::onRechargeRouter($p, $bill);
+                    Package::replayPendingRenames($rp, (int) $user['id']);
+                    $r = (new $p['device'])->remove_customer($user, $rp);
                     if (is_string($r) && $r !== '') {
                         // MikrotikPppoe returns what it could not finish (the expired profile is on, an address clear is pending): the
                         // plan is not marked off until it has, as the admin's deactivation does, and the admins are told in the log
@@ -321,8 +352,9 @@ if (isset($_GET['recharge']) && !empty($_GET['recharge'])) {
                 } catch (Exception $e) {
                     // code 207: the plan was taken off but a later step was refused (a fixed IP not cleared, a port forward left): the
                     // deactivation stands, and the admins are told in the log; any other error stops as before
-                    // (MikrotikStatic raises it when the Expired-list block failed: access is not stopped there, so it stops as well)
-                    if ($e->getCode() !== 207 || $p['device'] === 'MikrotikStatic') {
+                    // (MikrotikStatic raises it when the address could not be put on the Expired list: as for the cron and the admin
+                    // pages, the recharge stays on, expiring now, and the cron repeats the removal until it is done)
+                    if ($e->getCode() !== 207) {
                         throw $e;
                     }
                     try {

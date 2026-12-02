@@ -29,7 +29,7 @@ class Rtl
     const OWN_RTL = ['sweetalert2', 'select2'];
 
     /** Bumped when the mirroring changes, so the copies already made are made again */
-    const VERSION = 12;
+    const VERSION = 14;
 
     /**
      * Put on what has been mirrored already. Smarty runs the filter on fetch() as well as display(), so a part fetched and then
@@ -987,6 +987,11 @@ class Rtl
             }
             if ($t && preg_match('/^(-?[\d.]+)%$/', $t[0], $m) && count($t) <= 2) {
                 $t[0] = (100 - (float) $m[1]) . '%';
+                $layers[$i] = self::lead($layer) . implode(' ', $t) . self::trail($layer);
+            } elseif ($t && count($t) <= 2 && preg_match('/^((?:\x01\d+[nc]\x01)*)[+-]?(?:0+(?:\.0+)?|\.0+)(?:e[+-]?\d+)?((?:\x01\d+[nc]\x01)*)$/i', $t[0], $z)) {
+                // a zero with no unit (0, +0, 0.0, 0e0) is the left edge: the right one when mirrored; the vertical value is kept, and
+                // a comment tokens() attached to the value stays around it
+                $t[0] = $z[1] . '100%' . $z[2];
                 $layers[$i] = self::lead($layer) . implode(' ', $t) . self::trail($layer);
             } elseif ($t && count($t) <= 2 && preg_match('/^[+-]?(?:\d*\.)?\d+(?:px|em|rem|ch|ex|vw|vh|vmin|vmax|cm|mm|in|pt|pc)$/i', $t[0])) {
                 // a length from the left edge is the same length from the right; the vertical value is kept

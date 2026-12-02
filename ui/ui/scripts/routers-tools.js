@@ -14,7 +14,14 @@
     var t = cfg.t;
     var LIMIT = 30000; // ms a tab may take to load
 
-    var esc = window.RtChart.esc; // the chart pieces shared with the Live graphs (routers-chart.js)
+    // the chart pieces shared with the Live graphs (routers-chart.js). Without that script only History (its graphs) is out:
+    // escaping is done here too, so the other tabs still work
+    var RC = window.RtChart || null;
+    var esc = RC ? RC.esc : function (s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    };
     function size(b) {
         if (b == null) return '';
         var u = ['B', 'KB', 'MB', 'GB', 'TB'], i = 0;
@@ -113,9 +120,10 @@
     /* ---------- users online ---------- */
     // a session as listed: its ID with the user, address and MAC / caller ID, as the router can give an ended session's ID to
     // another one (the server checks the same before it disconnects), so an answer about one never marks its replacement
-    function dropKey(cfg, kind, sid, user, address, mac) {
+    // (and the router's own session ID, where it gives one: PPP does, so a new session under a reused ID is told apart)
+    function dropKey(cfg, kind, sid, user, address, mac, session) {
         var v = function (x) { return x == null ? '' : String(x); };
-        return (cfg || '') + ' ' + JSON.stringify([v(kind), v(sid), v(user), v(address), v(mac)]);
+        return (cfg || '') + ' ' + JSON.stringify([v(kind), v(sid), v(user), v(address), v(mac), v(session)]);
     }
     // and the same session, not a new one the router gave the same ID, user, address and MAC: it began when the listed one did
     // (to a few seconds: each list works the start out from an uptime read at its own moment). Unknown on either side matches
@@ -145,7 +153,7 @@
             Object.keys(pane._drops || {}).forEach(function (k) {
                 var s = pane._drops[k];
                 var same = rows.filter(function (x) {
-                    return dropKey(d.cfg, x.kind, x.sid, x.user, x.address, x.mac) === k;
+                    return dropKey(d.cfg, x.kind, x.sid, x.user, x.address, x.mac, x.session) === k;
                 });
                 var r = same.filter(function (x) { return knownSame(x.started, (pane._dropStart || {})[k]); })[0];
                 if (!r) {
@@ -200,7 +208,7 @@
                         + '<td class="ls-dim">' + (r.kind === 'hotspot' ? '&darr; ' + esc(size(r.out)) + ' &middot; &uarr; ' + esc(size(r['in'])) : '') + '</td>'
                         + '<td class="rt-mini__end">' + (r.gone ? '<span class="ls-dim">' + esc(t.dropped) + '</span>'
                             : '<button type="button" class="ls-btn ls-btn--sm ls-btn--danger" data-rt-drop="' + esc(r.kind) + '" data-sid="' + esc(r.sid) + '" data-user="' + esc(r.user)
-                            + '" data-address="' + esc(r.address) + '" data-mac="' + esc(r.mac) + '" data-started="' + esc(r.started == null ? '' : r.started) + '"' + (r.pending || r.err === t.dropRefresh ? ' disabled' : '') + '><i class="fa ' + (r.pending ? 'fa-spinner fa-spin' : 'fa-sign-out') + '" aria-hidden="true"></i> ' + esc(t.drop) + '</button>'
+                            + '" data-address="' + esc(r.address) + '" data-mac="' + esc(r.mac) + '" data-started="' + esc(r.started == null ? '' : r.started) + '" data-session="' + esc(r.session == null ? '' : r.session) + '"' + (r.pending || r.err === t.dropRefresh ? ' disabled' : '') + '><i class="fa ' + (r.pending ? 'fa-spinner fa-spin' : 'fa-sign-out') + '" aria-hidden="true"></i> ' + esc(t.drop) + '</button>'
                             + (r.err ? '<small class="rt-err">' + esc(r.err) + '</small>' : '')) + '</td></tr>';
                 }
             });
@@ -328,13 +336,13 @@
     }
 
     /* ---------- history (readings kept by the cron) ---------- */
-    var bps = window.RtChart.bps;
+    var bps = RC ? RC.bps : null;
     function stamp(at, long) {
         var d = new Date(at * 1000);
         var hm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
         return long ? d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ' ' + hm : hm;
     }
-    var niceMax = window.RtChart.niceMax;
+    var niceMax = RC ? RC.niceMax : null;
     // one y axis, 2px lines, a crosshair and tooltip; series: [{ label, cls, points: [[at, v]] }]; gaps (null) break the line
     // empty: the text shown when no series has a value; title: the chart's name, for the keyboard and screen readers
     function lineChart(series, fmt, max, from, to, long, empty, title) {
@@ -344,7 +352,7 @@
         var top = max != null ? max : niceMax(Math.max.apply(null, vals.concat([0])) * 1.1);
         function X(at) { return padL + (at - from) / (to - from) * (W - padL - padR); }
         function Y(v) { return padT + (1 - Math.min(v, top) / top) * (H - padT - padB); }
-        var svg = window.RtChart.svg(series, { W: W, H: H, padL: padL, padR: padR, padT: padT, padB: padB, top: top, X: X, Y: Y });
+        var svg = RC.svg(series, { W: W, H: H, padL: padL, padR: padR, padT: padT, padB: padB, top: top, X: X, Y: Y });
         // with readings, the plot takes the keyboard focus: the arrow keys move the crosshair from reading to reading, and each
         // one is also said in a hidden live region for screen readers (the drawing itself is hidden from them)
         var html = '<div class="rt-chart__plot" data-from="' + from + '" data-to="' + to + '"'
@@ -426,6 +434,10 @@
         return series.map(function (s) { return '<span class="rt-legend__item"><i class="rt-key ' + s.cls + '"></i>' + esc(s.label) + '</span>'; }).join('');
     }
     function loadHistory(id, pane, range) {
+        if (!RC) { // routers-chart.js did not load: no graphs can be drawn
+            pane.innerHTML = head(t.history) + fail({ error: t.noCharts || t.fail });
+            return Promise.resolve();
+        }
         range = range || pane.getAttribute('data-range') || '24h';
         pane.setAttribute('data-range', range);
         var seq = pane._hseq = (pane._hseq || 0) + 1; // only the latest range asked for is drawn
@@ -642,8 +654,8 @@
             var dKind = drop.getAttribute('data-rt-drop'), dSid = drop.getAttribute('data-sid'), dUser = drop.getAttribute('data-user');
             // the session as listed: the server disconnects it only while its address and MAC / caller ID are still these
             var dAddr = drop.getAttribute('data-address') || '', dMac = drop.getAttribute('data-mac') || '';
-            var dStarted = drop.getAttribute('data-started') || '';
-            var dCfg = dModel ? dModel.opts.cfg || '' : '', dKey = dropKey(dCfg, dKind, dSid, dUser, dAddr, dMac);
+            var dStarted = drop.getAttribute('data-started') || '', dSession = drop.getAttribute('data-session') || '';
+            var dCfg = dModel ? dModel.opts.cfg || '' : '', dKey = dropKey(dCfg, dKind, dSid, dUser, dAddr, dMac, dSession);
             // a retry after a failed disconnect goes with the start of the session as it was first listed, not a later list's
             var dPrev = dPane._drops && dPane._drops[dKey];
             if (dPrev && dPrev.err) {
@@ -665,7 +677,7 @@
                     // no start to tell this session from a replacement that got the same ID: not tried again from here
                     dPane._drops[dKey] = { err: t.dropRefresh, user: dUser };
                     var dRow0 = dModel && dModel.opts.rows.filter(function (r) {
-                        return dropKey(dCfg, r.kind, r.sid, r.user, r.address, r.mac) === dKey;
+                        return dropKey(dCfg, r.kind, r.sid, r.user, r.address, r.mac, r.session) === dKey;
                     })[0];
                     if (dRow0) { dRow0.err = t.dropRefresh; listRender(dPane); }
                     return;
@@ -674,14 +686,14 @@
             }
             var find = function (model) { // the row for this session (as listed: see dropKey()) in a list read with the same router settings
                 return model && (model.opts.cfg || '') === dCfg ? model.opts.rows.filter(function (r) {
-                    return dropKey(dCfg, r.kind, r.sid, r.user, r.address, r.mac) === dKey && sameStart(r.started, dStarted);
+                    return dropKey(dCfg, r.kind, r.sid, r.user, r.address, r.mac, r.session) === dKey && sameStart(r.started, dStarted);
                 })[0] : null;
             };
             // the row an answer is carried to afterwards: the dispatched one, or a refreshed one only when both starts are known
             // and equal (a refreshed row with no start is not shown as the session that was disconnected)
             var findStrict = function (model) {
                 return model && (model.opts.cfg || '') === dCfg ? model.opts.rows.filter(function (r) {
-                    return dropKey(dCfg, r.kind, r.sid, r.user, r.address, r.mac) === dKey && (r === dRow || knownSame(r.started, dStarted));
+                    return dropKey(dCfg, r.kind, r.sid, r.user, r.address, r.mac, r.session) === dKey && (r === dRow || knownSame(r.started, dStarted));
                 })[0] : null;
             };
             var dRow = find(dModel);
@@ -715,7 +727,7 @@
                         parked = document.activeElement === dPane;
                     }
                 }
-                request('drop', rid, { kind: dKind, sid: dSid, user: dUser, address: dAddr, mac: dMac, started: dStarted, cfg: dCfg }).then(function (d) {
+                request('drop', rid, { kind: dKind, sid: dSid, user: dUser, address: dAddr, mac: dMac, started: dStarted, session: dSession, cfg: dCfg }).then(function (d) {
                     // kept on the pane, not only on the row: a Refresh meanwhile replaces the rows, and the result must survive it
                     // (a disconnect of a newer session with the same key has been sent since: the state, the rows and any notice
                     // are that one's to set, so this answer changes nothing)
@@ -733,11 +745,11 @@
                     if (cur) {
                         // a control that had the keyboard (this session's retry, or another session's Disconnect) keeps it
                         var fe2 = document.activeElement, keep = fe2 && fe2 !== dPane && dPane.contains(fe2) && fe2.hasAttribute('data-rt-drop') ? fe2 : null;
-                        var kk = keep ? ['data-rt-drop', 'data-sid', 'data-user', 'data-address', 'data-mac', 'data-started'].map(function (a) { return keep.getAttribute(a) || ''; }) : null;
+                        var kk = keep ? ['data-rt-drop', 'data-sid', 'data-user', 'data-address', 'data-mac', 'data-session', 'data-started'].map(function (a) { return keep.getAttribute(a) || ''; }) : null;
                         listRender(dPane);
                         if (kk) {
                             var again = Array.prototype.filter.call(dPane.querySelectorAll('[data-rt-drop]'), function (b) {
-                                return !b.disabled && ['data-rt-drop', 'data-sid', 'data-user', 'data-address', 'data-mac', 'data-started'].every(function (a, i) { return (b.getAttribute(a) || '') === kk[i]; });
+                                return !b.disabled && ['data-rt-drop', 'data-sid', 'data-user', 'data-address', 'data-mac', 'data-session', 'data-started'].every(function (a, i) { return (b.getAttribute(a) || '') === kk[i]; });
                             })[0];
                             if (again) again.focus();
                         }
@@ -745,7 +757,7 @@
                             var retry = Array.prototype.filter.call(dPane.querySelectorAll('[data-rt-drop]'), function (b) {
                                 return b.getAttribute('data-rt-drop') === dKind && b.getAttribute('data-sid') === dSid && b.getAttribute('data-user') === dUser
                                     && (b.getAttribute('data-address') || '') === dAddr && (b.getAttribute('data-mac') || '') === dMac
-                                    && sameStart(b.getAttribute('data-started') || '', dStarted);
+                                    && (b.getAttribute('data-session') || '') === dSession && sameStart(b.getAttribute('data-started') || '', dStarted);
                             })[0];
                             if (retry) retry.focus();
                         }

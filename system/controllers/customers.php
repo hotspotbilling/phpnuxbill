@@ -266,8 +266,11 @@ switch ($action) {
                         try {
                             // a username change still waiting for this plan's device: the account there has the old name, so it is
                             // renamed first and the removal below finds it (a refused rename stops here, and the plan stays on)
-                            Package::replayPendingRenames($p, $id_customer);
-                            $r = (new $p['device'])->remove_customer($c, $p);
+                            // the account is on the router this recharge was made for, not one the plan was moved to since
+                            // (Package::onRechargeRouter, as Package::sendPassword does)
+                            $rp = Package::onRechargeRouter($p, $b);
+                            Package::replayPendingRenames($rp, $id_customer);
+                            $r = (new $p['device'])->remove_customer($c, $rp);
                             if (is_string($r) && $r !== '') {
                                 $partial = $r; // MikrotikPppoe returns its partial result
                             }
@@ -284,6 +287,13 @@ switch ($action) {
                                 _log('[' . $c['username'] . '] deactivate incomplete: ' . $partial, 'Router');
                             } catch (Throwable $logErr) { // the warning below must reach the admin whatever the log does
                             }
+                            // kept on and expiring now, as the customer's own deactivation does (home.php): the cron (which takes every
+                            // recharge on and past its expiry) repeats the removal until it is done, and the changed expiry tells a
+                            // later Extend that the access it may have provisioned before is gone (plan.php's provisioning marker)
+                            $b->status = 'on';
+                            $b->expiration = date('Y-m-d');
+                            $b->time = date('H:i:s');
+                            $b->save();
                             r2(getUrl('customers/view/') . $id_customer, 'w', Lang::T('The router did not finish taking the access off, so the plan was not marked as expired') . ': ' . htmlspecialchars($partial, ENT_QUOTES));
                         }
                     } else {
@@ -338,45 +348,96 @@ switch ($action) {
                     continue; // a voucher plan has no account on a device: add_customer() would issue a new voucher
                 }
                 if ($p) {
-                    $dvc = Package::getDevice($p);
+                    // the account is on the router this recharge was made for: a plan moved since is checked and sent there
+                    $dvc = Package::getDevice($p); // first: a legacy plan's device is filled in, which the router choice below reads
+                    $p = Package::onRechargeRouter($p, $b);
                     $planPartial = false; // this plan's device did not finish: it is not counted as synced
                     if (Package::routerOff($p)) {
                         // a disabled router is not used: nothing is replayed or sent to it, and the plan is said as skipped
                         $partialSync[] = $p['name_plan'] . ': ' . Lang::T('The router is disabled: nothing was sent to it. Use Sync customers once it is enabled again.');
                         continue;
                     }
-                    if (strcasecmp((string) $_app_stage, 'demo') !== 0) {
-                        if (file_exists($dvc)) {
-                            require_once $dvc;
-                            try {
-                                // a username change that could not be sent to this plan's device (no driver then): done first, so the old
-                                // account is renamed and not left beside a new one
-                                Package::replayPendingRenames($p, $id_customer);
-                                if (method_exists($p['device'], 'sync_customer')) {
-                                    $syncRes = (new $p['device'])->sync_customer($c, $p);
-                                } else {
-                                    $syncRes = (new $p['device'])->add_customer($c, $p);
-                                }
-                                if (is_string($syncRes) && $syncRes !== '') {
-                                    $partialSync[] = $p['name_plan'] . ': ' . $syncRes;
-                                    $planPartial = true;
-                                }
-                            } catch (Exception $e) {
-                                // code 207: saved on the router, a later step refused; 409: the recharge was replaced meanwhile (nothing was
-                                // sent for it, and its replacement's expiry is not used): said for this plan, and the others still go
-                                if (!in_array($e->getCode(), [207, 409], true)) {
-                                    throw $e;
-                                }
-                                $partialSync[] = $p['name_plan'] . ': ' . $e->getMessage();
-                                $planPartial = true;
-                            }
-                        } else {
-                            $failedSync[] = $b['routers']; // no driver file: not synced, and not reported as done
+                    // each recharge under the customer lock (Package::syncHold: taken again, counted, when held above), read again
+                    // under it with the customer: one deleted, switched off, expired or being deleted meanwhile is not sent. On every
+                    // database: only a VPN device, whose own GET_LOCKs would free it where locks do not nest (MikrotikVpn::nestedLocks()
+                    // false), has it let go after the check, before the device is called
+                    $why = '';
+                    if (!Package::syncHold($b, $why)) {
+                        if ($why === 'busy') {
+                            $partialSync[] = $p['name_plan'] . ': ' . Lang::T('This customer is being changed by another request. Try again in a moment.');
+                        }
+                        continue;
+                    }
+                    $bHeld = true;
+                    try {
+                        $cNow = ORM::for_table('tbl_customers')->find_one($id_customer);
+                        if (!$cNow) {
+                            continue; // deleted meanwhile: nothing is sent for it
+                        }
+                        $c = $cNow;
+                        // the recharge as it is now, under the hold: one moved to another plan or router since $p was built for it is
+                        // left to its next sync (syncHold() checked its status, expiry and pending removal, not these)
+                        $bNow = ORM::for_table('tbl_user_recharges')->find_one((int) $b['id']);
+                        if (!$bNow || (int) $bNow['plan_id'] !== (int) $b['plan_id'] || (string) $bNow['routers'] !== (string) $b['routers']) {
+                            $partialSync[] = $p['name_plan'] . ': ' . Lang::T('This customer is being changed by another request. Try again in a moment.');
                             continue;
                         }
-                    }
-                    if (!$planPartial) {
-                        $routers[] = $b['routers']; // only once the driver has finished: an incomplete one is reported apart (partialSync)
+                        // the plan as it is now, under the hold: the drivers write the plan they are given (profile name, rate), so a plan
+                        // edited since $p was read (same id) is sent as it is saved now, never with its earlier settings. One that changed
+                        // device (or became a voucher, or whose router is now disabled) is left to its next sync
+                        $pNow = ORM::for_table('tbl_plans')->find_one((int) $bNow['plan_id']);
+                        $dvcNow = $pNow ? Package::getDevice($pNow) : null;
+                        if (!$pNow || $pNow['device'] === 'Voucher' || $dvcNow !== $dvc) {
+                            $partialSync[] = $p['name_plan'] . ': ' . Lang::T('This customer is being changed by another request. Try again in a moment.');
+                            continue;
+                        }
+                        $pNow = Package::onRechargeRouter($pNow, $bNow);
+                        if (Package::routerOff($pNow)) {
+                            $partialSync[] = $pNow['name_plan'] . ': ' . Lang::T('The router is disabled: nothing was sent to it. Use Sync customers once it is enabled again.');
+                            continue;
+                        }
+                        $p = $pNow;
+                        if ($p['device'] === 'MikrotikVpn' && !$syncHold) {
+                            Package::syncRelease($b);
+                            $bHeld = false;
+                        }
+                        if (strcasecmp((string) $_app_stage, 'demo') !== 0) {
+                            if (file_exists($dvc)) {
+                                require_once $dvc;
+                                try {
+                                    // a username change that could not be sent to this plan's device (no driver then): done first, so the old
+                                    // account is renamed and not left beside a new one
+                                    Package::replayPendingRenames($p, $id_customer);
+                                    if (method_exists($p['device'], 'sync_customer')) {
+                                        $syncRes = (new $p['device'])->sync_customer($c, $p);
+                                    } else {
+                                        $syncRes = (new $p['device'])->add_customer($c, $p);
+                                    }
+                                    if (is_string($syncRes) && $syncRes !== '') {
+                                        $partialSync[] = $p['name_plan'] . ': ' . $syncRes;
+                                        $planPartial = true;
+                                    }
+                                } catch (Exception $e) {
+                                    // code 207: saved on the router, a later step refused; 409: the recharge was replaced meanwhile (nothing was
+                                    // sent for it, and its replacement's expiry is not used): said for this plan, and the others still go
+                                    if (!in_array($e->getCode(), [207, 409], true)) {
+                                        throw $e;
+                                    }
+                                    $partialSync[] = $p['name_plan'] . ': ' . $e->getMessage();
+                                    $planPartial = true;
+                                }
+                            } else {
+                                $failedSync[] = $b['routers']; // no driver file: not synced, and not reported as done
+                                continue;
+                            }
+                        }
+                        if (!$planPartial) {
+                            $routers[] = $b['routers']; // only once the driver has finished: an incomplete one is reported apart (partialSync)
+                        }
+                    } finally {
+                        if ($bHeld) {
+                            Package::syncRelease($b);
+                        }
                     }
                 }
             }
@@ -571,8 +632,10 @@ switch ($action) {
                             try {
                                 // a username change still waiting for this device is sent first, so the account removed is the
                                 // one under the current name (a refusal stops the delete: the recharge and the pending entry stay)
-                                Package::replayPendingRenames($p, $c['id']);
-                                $r = (new $p['device'])->remove_customer($c, $p);
+                                // on the router this recharge was made for, not one the plan was moved to since (as Package::sendPassword)
+                                $rp = Package::onRechargeRouter($p, $tur);
+                                Package::replayPendingRenames($rp, $c['id']);
+                                $r = (new $p['device'])->remove_customer($c, $rp);
                                 if (is_string($r) && $r !== '') {
                                     $partial = $r;
                                 }
@@ -1091,14 +1154,20 @@ switch ($action) {
                 $turs = ORM::for_table('tbl_user_recharges')->where('customer_id', $c['id'])->findMany();
                 foreach ($turs as $tur) {
                     $p = ORM::for_table('tbl_plans')->find_one($tur['plan_id']);
-                    $dvc = Package::getDevice($p);
+                    // the router this recharge's account is on (a plan moved since keeps its accounts on the old router): the same
+                    // resolved plan goes through the router-off check, the renames, their undo and the provisioning below
+                    $dvc = Package::getDevice($p); // first: a legacy plan's device is filled in, which the router choice reads
+                    $p = Package::onRechargeRouter($p, $tur);
                     // a recharge past its expiry (the cron has not switched it off yet) is renamed on its device but not given its access
                     // back: add_customer() below would enable it again
                     $expiredTur = strtotime($tur['expiration'] . ' ' . $tur['time']) <= time();
                     if (strcasecmp((string) $_app_stage, 'demo') !== 0) {
                         // if has active package (a Voucher plan has no account on a device: its add_customer() would issue a new voucher)
                         if ($tur['status'] == 'on' && $p['device'] !== 'Voucher') {
-                            if (file_exists($dvc)) {
+                            // a plan on a disabled router (Network > Routers) is not sent anything: neither the rename nor the new
+                            // credentials. Its renames are kept for Sync, as for a plan without a driver file below
+                            $routerOff = Package::routerOff($p);
+                            if (!$routerOff && file_exists($dvc)) {
                                 require_once $dvc;
                                 $attempting = null; // the rename on its way: its answer may be lost after the router took it
                                 try {
@@ -1136,7 +1205,9 @@ switch ($action) {
                                             $renamed[] = [$p, $from, $to, $rdev->renameWrite ?? null];
                                         }
                                     }
-                                } catch (Exception $e) {
+                                } catch (Throwable $e) {
+                                    // any failure, an Error or TypeError from a driver too (a router not found gives the client no
+                                    // address), reaches the rollback: the renames earlier plans already made are undone
                                     // no answer (408) or the connection closed (503): the router may have renamed it, so it is undone
                                     // too (a reverse rename of an account not there does nothing), or kept for Sync if that fails
                                     // only once the driver sent the write: a lookup that failed renamed nothing (a driver that does not say
@@ -1161,7 +1232,7 @@ switch ($action) {
                                             // only the record that was renamed ($rid, when the driver says it): another account that has
                                             // the new name is never renamed back to the old one
                                             (new $rp['device'])->change_username($rp, $rto, $rfrom, $rid);
-                                        } catch (Exception $e2) {
+                                        } catch (Throwable $e2) {
                                             $undoBlocked[(int) $rp['id']] = true;
                                             if (!in_array($rp['name_plan'], $undoFailed, true)) {
                                                 $undoFailed[] = $rp['name_plan'];
@@ -1170,7 +1241,7 @@ switch ($action) {
                                             // account is made beside it
                                             try {
                                                 $oldPendRb = json_decode((string) User::getAttribute('Pending Rename ' . $rp['id'], $c['id']), true);
-                                                User::setAttribute('Pending Rename ' . $rp['id'], json_encode(array_merge(is_array($oldPendRb) ? $oldPendRb : [], [$rid !== null ? [$rto, $rfrom, (string) $rid] : [$rto, $rfrom]])), $c['id']);
+                                                User::setAttribute('Pending Rename ' . $rp['id'], json_encode(array_merge(is_array($oldPendRb) ? $oldPendRb : [], [($rid !== null ? [$rto, $rfrom, (string) $rid] : [$rto, $rfrom]) + ['r' => (string) $rp['routers']]])), $c['id']);
                                             } catch (Throwable $ignored) {
                                             }
                                         }
@@ -1236,11 +1307,11 @@ switch ($action) {
                                 // the new credentials go out only after every plan's rename went through (the second loop below): a rename
                                 // refused on a later plan then finds no earlier device already given the new username and password
                                 if (!$expiredTur) {
-                                    $toProvision[] = $p;
+                                    $toProvision[] = [$p, $tur]; // the recharge too: checked again right before its credentials are sent
                                 }
                             } else {
-                                $deviceSkipped = true; // no driver file: no secret was changed, so no address is let go
-                                $skippedPlans[] = $p['name_plan'] . ' (' . Lang::T('Devices Not Found') . ')';
+                                $deviceSkipped = true; // no driver file, or the router is disabled: no secret was changed, so no address is let go
+                                $skippedPlans[] = $p['name_plan'] . ' (' . ($routerOff ? Lang::T('The router is disabled: nothing was sent to it. Use Sync customers once it is enabled again.') : Lang::T('Devices Not Found')) . ')';
                                 // the old account is still on that router under its old name: kept for Sync, which renames it first
                                 $pend = [];
                                 if ($userDiff) {
@@ -1256,6 +1327,11 @@ switch ($action) {
                                     }
                                 }
                                 if ($pend) {
+                                    // each entry names the router it is for (the recharge's): a Sync of the plan on another router
+                                    // neither sends nor removes it
+                                    foreach ($pend as $k => $one) {
+                                        $pend[$k] = $one + ['r' => (string) $p['routers']];
+                                    }
                                     // staged: written only once the whole pass has succeeded, so a rollback leaves no entry for a rename it undid
                                     $stagedPend[$p['id']] = array_merge($stagedPend[$p['id']] ?? [], $pend);
                                 }
@@ -1276,7 +1352,44 @@ switch ($action) {
                 User::setAttribute('Pending Rename ' . $planId, json_encode(array_merge(is_array($oldPend) ? $oldPend : [], $newPend)), $c['id']);
             }
             // every rename is done: the new credentials are sent now
-            foreach ($toProvision as $p) {
+            foreach ($toProvision as [$p, $ptur]) {
+                // under the customer lock (Package::syncHold: taken again, counted, while this edit holds it), the recharge read again:
+                // one deleted, switched off, expired or being deleted (rm_pending_) since the first loop is not given its access back.
+                // A VPN device lets go of it after the check where locks do not nest (MikrotikVpn::nestedLocks() false), as Sync does
+                $why = '';
+                if (!Package::syncHold($ptur, $why)) {
+                    if ($why === 'busy') {
+                        $partialPlans[] = $p['name_plan'] . ' (' . Lang::T('This customer is being changed by another request. Try again in a moment.') . ')';
+                    }
+                    if ($pppoeIpDiff && in_array($ptur['type'], ['PPPOE', 'VPN'], true)) {
+                        $provisionSkipped = true; // not provisioned: its secret may still use the old address
+                    }
+                    continue;
+                }
+                $pHeld = true;
+                // the customer as it is now, read under the lock: a newer edit that changed the login, the passwords or the address
+                // since this one saved is that edit's to send; this stale update is skipped and said as not finished
+                $cNow = ORM::for_table('tbl_customers')->find_one((int) $c['id']);
+                $changed = !$cNow;
+                // and the recharge: one moved to another plan or router since this plan was resolved for it is not sent this one
+                $turNow = ORM::for_table('tbl_user_recharges')->find_one((int) $ptur['id']);
+                $changed = $changed || !$turNow || (int) $turNow['plan_id'] !== (int) $ptur['plan_id'] || (string) $turNow['routers'] !== (string) $ptur['routers'];
+                foreach (['username', 'password', 'pppoe_username', 'pppoe_password', 'pppoe_ip'] as $f) {
+                    $changed = $changed || (string) $cNow[$f] !== (string) $c[$f];
+                }
+                if ($changed) {
+                    Package::syncRelease($ptur);
+                    $partialPlans[] = $p['name_plan'] . ' (' . Lang::T('This customer is being changed by another request. Try again in a moment.') . ')';
+                    if ($pppoeIpDiff && in_array($ptur['type'], ['PPPOE', 'VPN'], true)) {
+                        $provisionSkipped = true;
+                    }
+                    continue;
+                }
+                $c = $cNow;
+                if ($p['device'] === 'MikrotikVpn' && !$holdThrough) {
+                    Package::syncRelease($ptur);
+                    $pHeld = false;
+                }
                 try {
                     (new $p['device'])->add_customer($c, $p);
                 } catch (Exception $e) {
@@ -1299,6 +1412,10 @@ switch ($action) {
                     $partialPlans[] = $p['name_plan'];
                     $heldOld = false; // not confirmed clean: the old address stays held until its time runs out
                     $keepHeld = true;
+                } finally {
+                    if ($pHeld) {
+                        Package::syncRelease($ptur);
+                    }
                 }
             }
             $deviceSkipped = $deviceSkipped || $provisionSkipped; // a recharge not provisioned is not confirmed to have let go of the old address

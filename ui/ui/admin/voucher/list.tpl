@@ -140,7 +140,8 @@
                     {foreachelse}
                     <tr class="ls-none"><td colspan="13">
                         <div class="ls-empty"><b>{Lang::T('No vouchers found')}</b>
-                            {if $made_gone || $made neq '' || $search neq '' || $router neq '' || $batch_name neq '' || $plan neq '' || $status neq '' || $customer neq ''}{Lang::T('Nothing matches your filters.')} <a href="{Text::url('')}plan/voucher/">{Lang::T('Reset Search')}</a>
+                            {if $made_pending}{Lang::T('These vouchers are still being created.')} <a href="{Text::url('plan/voucher&made=', $made_req|escape:'url')}">{Lang::T('Reload')}</a>
+                            {elseif $made_gone || $made neq '' || $search neq '' || $router neq '' || $batch_name neq '' || $plan neq '' || $status neq '' || $customer neq ''}{Lang::T('Nothing matches your filters.')} <a href="{Text::url('')}plan/voucher/">{Lang::T('Reset Search')}</a>
                             {else}<a href="{Text::url('')}plan/add-voucher">{Lang::T('Vouchers')}</a>{/if}
                         </div>
                     </td></tr>

@@ -158,7 +158,8 @@ switch ($action) {
         // read from a file, not a table: the file reader keeps only the page asked for and counts the rest, and Paginator draws the
         // same pager as the other log pages from that count (the small object below stands in for the query it expects)
         $perPage = 25;
-        $page = max(1, (int) _get('p', 1));
+        // a page number far past any real log would overflow the offset below: it is held to a sane maximum (an empty page)
+        $page = min(1000000, max(1, (int) _get('p', 1)));
         $rows = RadiusRestLog::read($perPage, $q, $level, ($page - 1) * $perPage, $total, $busy);
         $ui->assign('busy', $busy);
         $search = array_filter(['q' => $q, 'level' => $level], 'strlen');
@@ -184,7 +185,7 @@ switch ($action) {
         if (RadiusRestLog::clear()) {
             r2(getUrl('logs/radius-rest'), 's', Lang::T('Logs cleared'));
         }
-        r2(getUrl('logs/radius-rest'), 'e', Lang::T('The log file could not be removed. Check that system/cache is writable.'));
+        r2(getUrl('logs/radius-rest'), 'e', Lang::T('The log could not be cleared. Check that the system/cache and system/logs folders are writable.'));
         break;
     case 'radius':
         // the RADIUS database is separate: when it cannot be used, say what is missing instead of the database error

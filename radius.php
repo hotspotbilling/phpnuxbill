@@ -115,8 +115,11 @@ try {
                     $nasKey = RadiusSessions::nasIdKey(_req('nasid')); // the whole identifier, hashed: never cut
                 }
                 // held (shared) while it writes, and the update mark checked once it is held: a database update never runs under it
-                $wl = $nasKey !== '' ? RadiusSessions::writeLock() : null;
+                // taken inside the try: a lock that fails with an exception is queued (or refused 503) like any other failure, never
+                // answered 200 with nothing stored
+                $wl = null;
                 try {
+                    $wl = $nasKey !== '' ? RadiusSessions::writeLock() : null;
                     if ($nasKey !== '' && (!$wl || !RadiusSessions::schemaReady())) {
                         // a database update is running or unfinished: nothing is written to rad_acct meanwhile (queued below)
                         throw new RuntimeException('a database update is running');
@@ -152,7 +155,8 @@ try {
             $acctSessionId = _req('acctSessionId', _req('acctsessionid'));
             $acctStatusType = (string) _req('acctStatusType', _req('acctstatustype'));
             // a REST mapping may send the type in another case ("stop"): the canonical spelling is kept, so a Stop is never dropped
-            $acctStatusType = ['start' => 'Start', 'stop' => 'Stop', 'interim-update' => 'Interim-Update'][strtolower(trim($acctStatusType))] ?? $acctStatusType;
+            // or as its number (RFC 2866: 1 Start, 2 Stop, 3 Interim-Update), as Accounting-On/Off (7, 8) are taken above
+            $acctStatusType = ['start' => 'Start', 'stop' => 'Stop', 'interim-update' => 'Interim-Update', '1' => 'Start', '2' => 'Stop', '3' => 'Interim-Update'][strtolower(trim($acctStatusType))] ?? $acctStatusType;
             // 32-bit octet counters wrap every 4 GiB; the NAS reports the number of wraps in the Gigawords attributes
             $acctInputOctets = intval(_req('acctInputOctets', _req('acctinputoctets', 0)))
                 + intval(_req('acctInputGigawords', _req('acctinputgigawords', 0))) * 4294967296;
@@ -209,9 +213,13 @@ try {
                 $packet['_nasid_unresolved'] = true;
             }
             // held (shared) while it writes, and the update mark checked once it is held (schemaReady()): a database update (Migrator::pause())
-            // waits for this write, or this write sees its mark and queues
-            $wl = RadiusSessions::writeLock();
+            // waits for this write, or this write sees its mark and queues. Taken inside the try (a lock that throws is queued like any
+            // other failure), and the answer is only decided in here: show_radius_result() ends the request, so it is sent after the
+            // finally has let the lock go (a held lock would otherwise last through the shutdown work, alerts included)
+            $wl = null;
+            $reply = null;
             try {
+                $wl = RadiusSessions::writeLock();
                 if ($nasUnresolved) {
                     // the legacy-NAS lookup failed (the database is most likely unreachable): the packet is queued as it is and
                     // resolved when it is replayed, never written now under an address that may be wrong
@@ -220,18 +228,19 @@ try {
                 if (!$wl || !RadiusSessions::schemaReady()) {
                     // a database update is running or did not finish (rad_acct is not in its new shape yet): queued, and written by
                     // the cron once it is. No alert for each packet: the update page says what is left to do
-                    if (RadiusSessions::queueAccounting($packet)) {
-                        show_radius_result(['Reply-Message' => 'Accepted'], 200);
+                    if (!RadiusSessions::queueAccounting($packet)) {
+                        throw new RuntimeException('Accounting is waiting for the database update to finish, and the packet could not be queued');
                     }
-                    throw new RuntimeException('Accounting is waiting for the database update to finish, and the packet could not be queued');
+                    $reply = [['Reply-Message' => 'Accepted'], 200];
+                } else {
+                    RadiusSessions::saveAccounting($packet);
+                    if (($config['radius_rest_log_all'] ?? '0') === '1') {
+                        // Settings > FreeRadius > Log every accounting packet: for finding out what a NAS really sends
+                        RadiusRestLog::write('info', 'Accounting ' . ($packet['acctstatustype'] ?? 'unknown type') . ' stored: ' . $packet['acctsessiontime'] . ' s, in '
+                            . $packet['acctinputoctets'] . ' B, out ' . $packet['acctoutputoctets'] . ' B, address ' . $packet['framedipaddress'], radius_log_context());
+                    }
+                    $reply = [['Reply-Message' => 'Saved'], 200];
                 }
-                RadiusSessions::saveAccounting($packet);
-                if (($config['radius_rest_log_all'] ?? '0') === '1') {
-                    // Settings > FreeRadius > Log every accounting packet: for finding out what a NAS really sends
-                    RadiusRestLog::write('info', 'Accounting ' . ($packet['acctstatustype'] ?? 'unknown type') . ' stored: ' . $packet['acctsessiontime'] . ' s, in '
-                        . $packet['acctinputoctets'] . ' B, out ' . $packet['acctoutputoctets'] . ' B, address ' . $packet['framedipaddress'], radius_log_context());
-                }
-                show_radius_result(['Reply-Message' => 'Saved'], 200);
             } catch (Throwable $e) {
                 // Not written: the packet is queued on disk (the cron writes it later, RadiusSessions::replayAccounting) and
                 // the router is answered 200, since without an Accounting-Response it logs "no response" and resends, which
@@ -243,13 +252,15 @@ try {
                     // kept nowhere else: the whole packet is in the PHP error log, so it can be entered by hand. Only a Stop is
                     // refused (503, below) so the NAS sends it again; any other packet is still answered 200.
                     @error_log('[RADIUS] accounting packet NOT stored: ' . json_encode($packet, JSON_INVALID_UTF8_SUBSTITUTE));
-                    if ($acctStatusType === 'Stop') {
-                        // a Stop carries the session's final usage and is kept nowhere: no Accounting-Response, so the NAS sends it again
-                        show_radius_result(['Reply-Message' => 'Not stored, please resend'], 503);
-                    }
                 }
-                show_radius_result(['Reply-Message' => 'Accepted'], 200);
+                // a Stop carries the session's final usage: kept nowhere, it gets no Accounting-Response, so the NAS sends it again
+                $reply = (!$queued && $acctStatusType === 'Stop')
+                    ? [['Reply-Message' => 'Not stored, please resend'], 503]
+                    : [['Reply-Message' => 'Accepted'], 200];
+            } finally {
+                RadiusSessions::writeUnlock($wl);
             }
+            show_radius_result($reply[0], $reply[1]);
             break;
         case 'post-auth':
             // FreeRADIUS's rest module calls this after every login when post-auth is in its config: nothing to record here.
@@ -261,7 +272,9 @@ try {
             break;
     }
 } catch (Throwable $e) {
-    radius_alert("System Error.\n" . $e->getMessage() . "\n" . $e->getTraceAsString());
+    // the trace without its arguments: getTraceAsString() can carry what a call was given (a voucher code, a password), and
+    // this text goes to the REST log, the PHP error log and Telegram
+    radius_alert("System Error.\n" . $e->getMessage() . "\n" . radius_trace($e));
     // accounting is always accepted (the error is in the logs, see above); a login that failed is refused
     show_radius_result(['Reply-Message' => $action === 'accounting' ? 'Accepted' : 'Command Failed : ' . $action], $action === 'accounting' ? 200 : 401);
 }
@@ -296,12 +309,13 @@ function radius_alert($text)
  * sent once the answer is out (radius_alert_deliver), like an alert, but it is not an error, so it is not written to the RADIUS REST
  * log or the error log, and it is not held to the one alert in five minutes. Never throws.
  */
-function radius_notify($text)
+function radius_notify($text, $runHook = true)
 {
     try {
         $GLOBALS['radius_notify_queue'] = $GLOBALS['radius_notify_queue'] ?? [];
         if (count($GLOBALS['radius_notify_queue']) < 10) {
-            $GLOBALS['radius_notify_queue'][] = mb_substr((string) $text, 0, 3000);
+            // $runHook false (Http's failure notice, say): sent later without the send_telegram hook, as its caller asked
+            $GLOBALS['radius_notify_queue'][] = [mb_substr((string) $text, 0, 3000), (bool) $runHook];
         }
         if (empty($GLOBALS['radius_alert_registered'])) {
             $GLOBALS['radius_alert_registered'] = true;
@@ -397,10 +411,14 @@ function radius_alert_deliver()
             return $left >= 500 ? $left : 0;
         };
         if ($text !== '') {
-            $budget = $timeLeft();
-            if ($budget > 0 && radius_alert_reserve()) {
-                $GLOBALS['radius_alert_budget_ms'] = $budget;
-                Message::sendTelegram($text);
+            if ($timeLeft() > 0 && radius_alert_reserve()) {
+                // measured again once the slot is taken (the reservation can wait on the disk): the send gets only what is left,
+                // and none starts with under 0.5 s left
+                $budget = $timeLeft();
+                if ($budget > 0) {
+                    $GLOBALS['radius_alert_budget_ms'] = $budget;
+                    Message::sendTelegram($text);
+                }
             }
         }
         // the notifications (not errors), after the alert: each with the time still allowed, none once it has run out
@@ -413,7 +431,8 @@ function radius_alert_deliver()
             }
             $GLOBALS['radius_alert_budget_ms'] = $budget;
             try {
-                Message::sendTelegram($note);
+                [$noteText, $noteHook] = is_array($note) ? $note : [(string) $note, true];
+                Message::sendTelegram($noteText, null, '', 3000, $noteHook);
             } catch (Throwable $e) {
             }
         }
@@ -430,6 +449,17 @@ function radius_alert_deliver()
         }
     } catch (Throwable $e) {
     }
+}
+
+/** An exception's trace as "#0 file(line): function()" lines, without the arguments the calls were given (they can be credentials) */
+function radius_trace(Throwable $e)
+{
+    $out = [];
+    foreach ($e->getTrace() as $i => $f) {
+        $out[] = '#' . $i . ' ' . (isset($f['file']) ? $f['file'] . '(' . ($f['line'] ?? '?') . ')' : '[internal function]') . ': '
+            . ($f['class'] ?? '') . ($f['type'] ?? '') . ($f['function'] ?? '') . '()';
+    }
+    return implode("\n", $out);
 }
 
 function radius_credentials()

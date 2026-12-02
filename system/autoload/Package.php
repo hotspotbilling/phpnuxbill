@@ -27,6 +27,12 @@ class Package
     /** How many rechargeUser() calls have started in this request: tells a recharge whether a hook ran another one meanwhile */
     private static $runs = 0;
 
+    /** The recharge running did not get its access onto the device (an error, a disabled router, no driver file): saved, not provisioned */
+    private static $sendFailed = false;
+
+    /** $sendFailed of the last rechargeUser() call that returned (redeemVoucher reads it to tell a full activation from a partial one) */
+    private static $lastSendFailed = false;
+
     /**
      * redeemVoucher(): the recharge began to write and then failed (an exception, or a refusal after it wrote). The voucher stays used
      * and cannot be redeemed again, so this is not a failed activation: truthy, so a caller that only tests success treats it as
@@ -94,9 +100,25 @@ class Package
                 self::$exitLocks[(int) $id_customer] = true;
             }
         }
+        // this run's "the device was not sent the access" flag, apart from an outer recharge's (a hook can run this one inside it)
+        $outerSendFailed = self::$sendFailed;
+        self::$sendFailed = false;
         try {
+            if (self::$pwState === 'busy') {
+                // the lock was not got in time (a password change for this customer is still running): refused before anything is
+                // read or written, so no recharge, transaction or invoice is made and the caller can try again. A balance purchase
+                // takes the balance only after a success; a payment-gateway callback leaves the payment unpaid (status 1), so its next
+                // status check runs this again without charging again (a paid one, status 2, is never recharged twice)
+                try {
+                    _log('Recharge of customer #' . (int) $id_customer . ' refused: a password change for this customer is in progress, try again', 'Package');
+                } catch (Throwable $ignored) {
+                }
+                return false;
+            }
             return self::rechargeUserRun($id_customer, $router_name, $plan_id, $gateway, $channel, $note, $router_id);
         } finally {
+            self::$lastSendFailed = self::$sendFailed;
+            self::$sendFailed = $outerSendFailed;
             self::$depth--;
             if ($outerState !== null) {
                 foreach ($outerState as $g => $v) {
@@ -146,8 +168,12 @@ class Package
         // given (the voucher's) while the device is sent to the router the plan is on: a plan moved to another router since the
         // voucher was made would split the two. Refused then, before the voucher is claimed, so it stays unused. (A RADIUS plan has
         // no router of its own.)
-        $vp = ORM::for_table('tbl_plans')->select('routers')->find_one((int) $v['id_plan']);
-        if ($vp && (string) $vp['routers'] !== '' && (string) $vp['routers'] !== (string) $v['routers']) {
+        $vp = ORM::for_table('tbl_plans')->select('routers')->select('is_radius')->find_one((int) $v['id_plan']);
+        // a RADIUS plan's codes go to 'radius', whatever router name its legacy routers column still holds: only 'radius' (or that
+        // legacy name, for codes made before) is its destination. A router plan's codes must name the router the plan is on now
+        $radiusOk = $vp && (int) $vp['is_radius'] === 1
+            && in_array((string) $v['routers'], ['radius', (string) $vp['routers']], true);
+        if ($vp && !$radiusOk && (string) $vp['routers'] !== '' && (string) $vp['routers'] !== (string) $v['routers']) {
             try {
                 _log("Voucher #{$v['id']} not redeemed: its plan is now on router " . $vp['routers'] . ', the voucher is for ' . $v['routers'], 'Voucher');
             } catch (Throwable $ignored) {
@@ -194,7 +220,8 @@ class Package
         register_shutdown_function($release);
         self::$claims[] = $mark;
         try {
-            $ok = self::rechargeUser($customerId, $v['routers'], $v['id_plan'], 'Voucher', $code);
+            // a RADIUS plan's recharge is under 'radius' whatever router name a legacy code carries: an unexpired one is extended, never doubled
+            $ok = self::rechargeUser($customerId, ($vp && (int) $vp['is_radius'] === 1) ? 'radius' : $v['routers'], $v['id_plan'], 'Voucher', $code);
         } catch (Throwable $e) {
             // refused before anything was written: given back, so a retry is not turned away by a claim that is kept
             if (!$release() && !$mark->wrote) {
@@ -224,6 +251,12 @@ class Package
             return false;
         }
         $finished = true;
+        if (self::$lastSendFailed) {
+            // the recharge and its invoice are saved (the voucher stays used), but the access did not reach the device: a partial
+            // activation for an admin to sync, not a full success
+            self::redeemPartial($id, 'the access was not sent to the device, sync the customer');
+            return self::REDEEM_PARTIAL;
+        }
         return true;
     }
 
@@ -271,6 +304,14 @@ class Package
         $plan_router_id = ($p && $p['_router_id'] !== null && $p['_router_id'] !== '') ? (int) $p['_router_id'] : null;
         if ($p) {
             unset($p['_router_id']); // not a column of the plan: the object is saved later (getDevice)
+        }
+        // a RADIUS plan uses no router: a physical router name left in its routers column (a legacy plan) joins a router id that
+        // means nothing for it, and the caller's id (read with the same join) neither. Both are ignored, so the plan is never sent
+        // to that router or refused because it moved, and its rows are never moved to that router's name
+        $radiusPlan = $p && !empty($p['is_radius']);
+        if ($radiusPlan) {
+            $plan_router_id = null;
+            $caller_router_id = null;
         }
 
         if (!$isVoucher) {
@@ -364,9 +405,27 @@ class Package
         // the router this recharge is for, by its id: a rename keeps it, so a rename made while this runs can be told from a
         // plan moved to another router (see followRename)
         // (the plan's own router, as read with the plan, is not looked up twice)
+        // a payment-gateway fulfilment passes only the router's name: the payment row names its router by id too (routers_id, saved
+        // with the plan's router when the order was made), so that id is the caller's, and a plan moved to another router since is
+        // refused below instead of being sent to whichever router has the name now
+        if (!$radiusPlan && (int) $caller_router_id <= 0 && $trx && !empty($trx['routers_id']) && (int) $trx['routers_id'] > 0 && isset($trx['plan_id']) && (int) $trx['plan_id'] === (int) $plan_id) {
+            $caller_router_id = (int) $trx['routers_id'];
+        }
+        // without an id the router is found by its name: two routers of one name cannot be told apart, so nothing is sent or saved
+        // (refused before anything is written)
+        if (!$radiusPlan && (int) $caller_router_id <= 0 && (string) $router_name !== '' && (string) $router_name !== 'radius'
+            && ORM::for_table('tbl_routers')->where('name', (string) $router_name)->count() > 1) {
+            try {
+                _log('Recharge of plan #' . (int) $plan_id . ' refused: more than one router is named ' . $router_name, 'Package');
+            } catch (Throwable $ignored) {
+            }
+            return false;
+        }
         // the caller's id first (read with its plan before this ran): a rename between that read and this one leaves $router_name
         // naming no router, or another router that took the name, and a lookup by name would then lose the caller's router
-        if ((int) $caller_router_id > 0) {
+        if ($radiusPlan) {
+            $router_id = null; // a RADIUS plan has no router of its own (see above)
+        } elseif ((int) $caller_router_id > 0) {
             // the plan, read now, names another router than the one the caller read it with: the plan was moved, not the router
             // renamed (a rename keeps the id). Refused before anything is written, so nothing is sent to either router
             if ($plan_router_id !== null && $plan_router_id !== (int) $caller_router_id) {
@@ -376,7 +435,7 @@ class Package
         } else {
             $router_id = ($plan_routers !== null && (string) $router_name === $plan_routers) ? $plan_router_id : self::routerId($router_name);
         }
-        $findActive = function ($routers) use ($p, $isVoucher, $c, $id_customer) {
+        $findActive = function ($routers, $legacyRadius = false) use ($p, $isVoucher, $c, $id_customer) {
             $query = ORM::for_table('tbl_user_recharges')
                 ->select('tbl_user_recharges.id', 'id')
                 ->select('customer_id')
@@ -393,12 +452,18 @@ class Package
                 ->select('tbl_user_recharges.type', 'type')
                 ->select('admin_id')
                 ->select('prepaid')
-                ->where('tbl_user_recharges.routers', $routers)
                 ->where('tbl_user_recharges.Type', $p['type'])
                 # PPPOE or Hotspot only can have 1 per customer prepaid or postpaid
                 # because 1 customer can have 1 PPPOE and 1 Hotspot Plan in mikrotik
                 //->where('prepaid', $p['prepaid'])
                 ->left_outer_join('tbl_plans', array('tbl_plans.id', '=', 'tbl_user_recharges.plan_id'));
+            if ($legacyRadius) {
+                // a recharge of a RADIUS plan saved under a router's name by an older version: only one whose plan is a RADIUS plan
+                // (never a Mikrotik recharge that merely has that router's name); saved below under 'radius', so it is normalised
+                $query->where_not_equal('tbl_user_recharges.routers', 'radius')->where('tbl_plans.is_radius', 1);
+            } else {
+                $query->where('tbl_user_recharges.routers', $routers);
+            }
             if ($isVoucher) {
                 $query->where('username', $c['username']);
             } else {
@@ -411,33 +476,48 @@ class Package
         // second one; and a router that took the old name afterwards is not mistaken for it
         // both reads in one transaction (one snapshot): a rename between them would find no active recharge and make a second one
         // with a fresh expiry. Without a known router id the name is used as given
-        $snapDb = ORM::get_db();
-        $snapOwn = !$snapDb->inTransaction();
-        if ($snapOwn) {
+        $findActiveNow = function () use ($findActive, $router_name, $router_id, $plan_id, $radiusPlan) {
+            $snapDb = ORM::get_db();
+            $snapOwn = !$snapDb->inTransaction();
+            if ($snapOwn) {
+                try {
+                    // the snapshot is taken by the first read: both reads see the same state
+                    $snapDb->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+                    $snapDb->beginTransaction();
+                } catch (Throwable $e) {
+                    // without one snapshot a rename between the two reads could make a second recharge: stopped before either read
+                    if ($snapDb->inTransaction()) {
+                        try {
+                            $snapDb->rollBack();
+                        } catch (Throwable $ignored) {
+                        }
+                    }
+                    throw new Exception(Lang::T('The recharge could not be checked against the router safely, nothing was saved. Try again.'), 0, $e);
+                }
+            }
             try {
-                // the snapshot is taken by the first read: both reads see the same state
-                $snapDb->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
-                $snapDb->beginTransaction();
-            } catch (Throwable $e) {
-                $snapOwn = false;
+                $renamed = self::renamedTo($router_name, $router_id, $plan_id);
+                $found = $findActive($renamed !== null ? $renamed : $router_name);
+                if (!$found && $radiusPlan && (string) $router_name === 'radius') {
+                    $found = $findActive(null, true); // the canonical 'radius' recharge first, then a legacy one of this customer
+                }
+                return $found;
+            } finally {
+                if ($snapOwn && $snapDb->inTransaction()) {
+                    $snapDb->commit();
+                }
             }
-        }
-        try {
-            $renamed = self::renamedTo($router_name, $router_id, $plan_id);
-            $b = $findActive($renamed !== null ? $renamed : $router_name);
-        } finally {
-            if ($snapOwn && $snapDb->inTransaction()) {
-                $snapDb->commit();
-            }
-        }
+        };
+        $b = $findActiveNow();
 
         $markWrote(); // the hook below may write
         $runsBefore = self::$runs;
         run_hook("recharge_user");
         if (self::$runs !== $runsBefore) {
             // a recharge the hook ran may have renewed (or made) this customer's recharge of this kind: read again, so its new expiry
-            // is the one extended here, never the one read before it
-            $b = $findActive($renamed !== null ? $renamed : $router_name);
+            // is the one extended here, never the one read before it. The router's name is looked up again by its id in the same
+            // snapshot as the recharge: a rename made while the hook ran is followed, not the name read before it
+            $b = $findActiveNow();
         }
 
         if ($p['validity_unit'] == 'Months') {
@@ -526,6 +606,7 @@ class Package
 
             //if ($b['status'] == 'on') {
             $dvc = Package::getDevice($p);
+            $sent = false; // the device took the renewal (dispatchCustomer returned): see the rm_pending_ marker below
             if ($_app_stage != 'Demo') {
                 try {
                     if (file_exists($dvc)) {
@@ -535,10 +616,13 @@ class Package
                         // milliseconds between that and the device's own lookup makes the lookup miss, and the failure is sent
                         // as the alert below to sync by hand. The rows saved below follow a rename through followRename().
                         self::dispatchCustomer($dvc, $p, $c, $plan_router_id, $id_customer);
+                        $sent = true;
                     } else {
+                        self::$sendFailed = true; // no driver file: nothing was sent
                         new Exception(Lang::T("Devices Not Found"));
                     }
                 } catch (Throwable $e) {
+                    self::$sendFailed = true;
                     Message::sendTelegram(
                         "System Error. When activate Package. You need to sync manually\n" .
                             "Router: $router_name\n" .
@@ -548,6 +632,7 @@ class Package
                             $e->getTraceAsString()
                     );
                 } catch (Exception $e) {
+                    self::$sendFailed = true;
                     Message::sendTelegram(
                         "System Error. When activate Package. You need to sync manually\n" .
                             "Router: $router_name\n" .
@@ -580,9 +665,12 @@ class Package
                     $b->admin_id = '0';
                 }
                 $b->save();
-                // renewed in place (the access was sent again above): an unfinished delete's marker no longer applies, or every Sync
-                // would go on skipping the renewed recharge as "being deleted"
-                ORM::for_table('tbl_appconfig')->where('setting', 'rm_pending_' . (int) $b->id())->delete_many();
+                // renewed in place and the device took the access again above: an unfinished delete's marker no longer applies, or
+                // every Sync would go on skipping the renewed recharge as "being deleted". Kept when nothing reached the device (a
+                // disabled router, the lock busy, an error, no driver, the demo stage): the pending removal still stands there
+                if ($sent) {
+                    ORM::for_table('tbl_appconfig')->where('setting', 'rm_pending_' . (int) $b->id())->delete_many();
+                }
                 self::followRename('tbl_user_recharges', $b->id(), $router_name, $plan_id, $router_id);
             }
 
@@ -660,10 +748,13 @@ class Package
                         // milliseconds between that and the device's own lookup makes the lookup miss, and the failure is sent
                         // as the alert below to sync by hand. The rows saved below follow a rename through followRename().
                         self::dispatchCustomer($dvc, $p, $c, $plan_router_id, $id_customer);
+                        $sent = true;
                     } else {
+                        self::$sendFailed = true; // no driver file: nothing was sent
                         new Exception(Lang::T("Devices Not Found"));
                     }
                 } catch (Throwable $e) {
+                    self::$sendFailed = true;
                     Message::sendTelegram(
                         "System Error. When activate Package. You need to sync manually\n" .
                             "Router: $router_name\n" .
@@ -673,6 +764,7 @@ class Package
                             $e->getTraceAsString()
                     );
                 } catch (Exception $e) {
+                    self::$sendFailed = true;
                     Message::sendTelegram(
                         "System Error. When activate Package. You need to sync manually\n" .
                             "Router: $router_name\n" .
@@ -849,9 +941,13 @@ class Package
         return $inv;
     }
 
-    public static function rechargeBalance($customer, $plan, $gateway, $channel, $note = '')
+    /**
+     * Credits a balance plan and saves its invoice. The customer's receipt is sent here unless $notify is false: a caller that runs
+     * this inside a transaction passes false and calls sendBalanceReceipt() once it has committed, so a rollback sends nothing.
+     */
+    public static function rechargeBalance($customer, $plan, $gateway, $channel, $note = '', $notify = true)
     {
-        global $admin, $config;
+        global $admin;
         // insert table transactions
         $t = ORM::for_table('tbl_transactions')->create();
         $t->invoice = $inv = "INV-" . Package::_raid();
@@ -875,9 +971,26 @@ class Package
         $t->save();
 
         $balance_before = $customer['balance'];
-        Balance::plus($customer['id'], $plan['price']);
-        $balance = $customer['balance'] + $plan['price'];
+        // a credit that was not saved stops here (thrown), and the invoice saved for it is taken back (a gateway payment runs this
+        // with no transaction around it): the payment stays unpaid, and its next status check credits it once, with an invoice of its own
+        if (Balance::plus($customer['id'], $plan['price']) === false) {
+            try {
+                $t->delete();
+            } catch (Throwable $ignored) {
+            }
+            throw new Exception(Lang::T('The balance could not be credited.'));
+        }
+        if ($notify) {
+            self::sendBalanceReceipt($customer, $plan, $inv, $gateway, $channel, $balance_before);
+        }
+        return $t->id();
+    }
 
+    /** The customer's receipt for a balance credit ($balanceBefore: the balance before it), by the channel set in Settings */
+    public static function sendBalanceReceipt($customer, $plan, $inv, $gateway, $channel, $balanceBefore)
+    {
+        global $config;
+        $balance = $balanceBefore + $plan['price'];
         $textInvoice = Lang::getNotifText('invoice_balance');
         $textInvoice = str_replace('[[company_name]]', $config['CompanyName'], $textInvoice);
         $textInvoice = str_replace('[[address]]', $config['address'], $textInvoice);
@@ -894,7 +1007,7 @@ class Package
         $textInvoice = str_replace('[[user_name]]', $customer['username'], $textInvoice);
         $textInvoice = str_replace('[[user_password]]', $customer['password'], $textInvoice);
         $textInvoice = str_replace('[[footer]]', $config['note'], $textInvoice);
-        $textInvoice = str_replace('[[balance_before]]', Lang::moneyFormat($balance_before), $textInvoice);
+        $textInvoice = str_replace('[[balance_before]]', Lang::moneyFormat($balanceBefore), $textInvoice);
         $textInvoice = str_replace('[[balance]]', Lang::moneyFormat($balance), $textInvoice);
 
         if ($config['user_notification_payment'] == 'sms') {
@@ -904,7 +1017,6 @@ class Package
         } else if ($config['user_notification_payment'] == 'email') {
             Message::sendEmail($customer['email'], '[' . $config['CompanyName'] . '] ' . Lang::T("Invoice") . ' ' . $inv, $textInvoice);
         }
-        return $t->id();
     }
 
     public static function rechargeCustomBalance($customer, $plan, $gateway, $channel, $note = '')
@@ -941,7 +1053,15 @@ class Package
         $t->save();
 
         $balance_before = $customer['balance'];
-        Balance::plus($customer['id'], $plan['price']);
+        // a credit that was not saved stops here (thrown), and the invoice saved for it is taken back (no caller wraps this in a
+        // transaction): the payment stays unpaid, and its next status check credits it once, with an invoice of its own
+        if (Balance::plus($customer['id'], $plan['price']) === false) {
+            try {
+                $t->delete();
+            } catch (Throwable $ignored) {
+            }
+            throw new Exception(Lang::T('The balance could not be credited.'));
+        }
         $balance = $customer['balance'] + $plan['price'];
 
         $textInvoice = Lang::getNotifText('invoice_balance');
@@ -1178,6 +1298,21 @@ class Package
     }
 
     /**
+     * The plan as a Mikrotik device must be given it to reach a recharge's account: the account is on the router the recharge was
+     * made for, so a plan moved to another router since is given (as a copy, never saved) the recharge's router, as sendPassword
+     * does. Any other plan is returned as it is.
+     */
+    public static function onRechargeRouter($plan, $tur)
+    {
+        if (is_object($plan) && stripos((string) $plan['device'], 'Mikrotik') === 0 && (string) $tur['routers'] !== ''
+            && (string) $tur['routers'] !== (string) $plan['routers'] && !in_array((string) $tur['routers'], ['radius', 'balance', 'Custom Balance'], true)) {
+            $plan = clone $plan;
+            $plan->routers = (string) $tur['routers'];
+        }
+        return $plan;
+    }
+
+    /**
      * Sends a recharge's customer to its plan's device (add_customer), the router named as it is now (onRouterNow), under the
      * customer credential lock rechargeUser() holds. MikrotikVpn::add_customer takes its own GET_LOCKs: on a database that
      * releases the lock it holds when it takes another (MikrotikVpn::nestedLocks() false) that would silently free this one, so
@@ -1202,7 +1337,11 @@ class Package
             self::passwordLock($customer_id, false);
             self::$pwState = 'released';
         }
-        (new $plan['device'])->add_customer($customer, $dp);
+        $res = (new $plan['device'])->add_customer($customer, $dp);
+        // a device that reports a failure (false) or a step left over (a non-empty string) instead of throwing: not sent in full
+        if ($res === false || (is_string($res) && $res !== '')) {
+            throw new Exception(Lang::T('The device did not finish the activation') . ($res !== false ? ': ' . $res : ''));
+        }
     }
 
     /**
@@ -1221,19 +1360,41 @@ class Package
             || in_array($router_name, ['radius', 'balance', 'Custom Balance'], true)) {
             return;
         }
-        $args = [$plan_id, $router_name, (int) $router_id];
+        // a RADIUS plan uses no router: an id joined from a physical router name left in its routers column (a legacy plan) is not
+        // its router, and its rows are never moved to that router's name
+        try {
+            $rp = ORM::for_table('tbl_plans')->select('is_radius')->find_one((int) $plan_id);
+            if ($rp && !empty($rp['is_radius'])) {
+                return;
+            }
+        } catch (Throwable $e) {
+            // not known whether the plan is RADIUS: the row is left under the name it was saved with, never moved on a guess, and a
+            // repair is queued for the cron (repairRenames), which reads the plan again and moves nothing for a RADIUS one
+            try {
+                $row = ORM::for_table('tbl_appconfig')->create();
+                $row->setting = 'router_rename_repair_' . bin2hex(random_bytes(8));
+                $row->value = json_encode(['table' => $table, 'ids' => $ids, 'name' => (string) $router_name, 'router' => (int) $router_id, 'plan' => (int) $plan_id]);
+                $row->save();
+            } catch (Throwable $ignored) {
+            }
+            return;
+        }
+        // a payment row also names its router by id (routers_id): only one made for this router is moved, as repairRenames() does,
+        // so a row another request saved meanwhile for another router that had this name is never moved to this router's name
+        $pg = $table === 'tbl_payment_gateway';
+        $sql = "UPDATE `$table` t JOIN `tbl_routers` r2 ON r2.id = ? SET t.routers = r2.name
+                WHERE t.id IN (" . implode(',', $ids) . ") AND t.routers = ? AND r2.name <> t.routers" . ($pg ? ' AND t.routers_id = ?' : '');
+        $args = array_merge([(int) $router_id, $router_name], $pg ? [(int) $router_id] : []);
         try {
             // the row follows the router it was made for, by its id, to the name that router has now: not to wherever the plan
             // points today (the plan may have moved to another router since)
-            ORM::raw_execute("UPDATE `$table` t JOIN `tbl_routers` r2 ON r2.id = ? SET t.routers = r2.name
-                WHERE t.id IN (" . implode(',', $ids) . ") AND t.routers = ? AND r2.name <> t.routers", [(int) $router_id, $router_name]);
+            ORM::raw_execute($sql, $args);
         } catch (Throwable $e) {
             // the recharge itself is saved. A failed move is tried once more (a lock wait or a dropped connection is usually brief),
             // so a rename that committed meanwhile does not leave the row on the old name; still failing, it keeps the saved row
             try {
                 usleep(200000);
-                ORM::raw_execute("UPDATE `$table` t JOIN `tbl_routers` r2 ON r2.id = ? SET t.routers = r2.name
-                    WHERE t.id IN (" . implode(',', $ids) . ") AND t.routers = ? AND r2.name <> t.routers", [(int) $router_id, $router_name]);
+                ORM::raw_execute($sql, $args);
             } catch (Throwable $e2) {
                 try {
                     _log('Router rename not followed by ' . $table . ' ' . implode(',', $ids) . ': ' . $e2->getMessage(), 'Package');
@@ -1245,7 +1406,7 @@ class Package
                 try {
                     $row = ORM::for_table('tbl_appconfig')->create();
                     $row->setting = 'router_rename_repair_' . bin2hex(random_bytes(8));
-                    $row->value = json_encode(['table' => $table, 'ids' => $ids, 'name' => (string) $router_name, 'router' => (int) $router_id]);
+                    $row->value = json_encode(['table' => $table, 'ids' => $ids, 'name' => (string) $router_name, 'router' => (int) $router_id, 'plan' => (int) $plan_id]);
                     $row->save();
                 } catch (Throwable $e3) {
                     // the log line above is all that is left of it
@@ -1274,10 +1435,21 @@ class Package
                     continue; // not an entry this can act on
                 }
                 try {
+                    // a RADIUS plan uses no router (as followRename()): its rows are never moved to the name of a router a legacy
+                    // routers column happened to name. The entry's plan, read now (a lookup that fails keeps the entry for the next run);
+                    // an entry saved before the plan was recorded is checked per row in the update below, by the row's own plan column
+                    if (!empty($e['plan'])) {
+                        $rp = ORM::for_table('tbl_plans')->select('is_radius')->find_one((int) $e['plan']);
+                        if ($rp && !empty($rp['is_radius'])) {
+                            continue; // nothing to move: the entry is dropped
+                        }
+                    }
+                    $planCol = ['tbl_user_recharges' => 'plan_id', 'tbl_payment_gateway' => 'plan_id', 'tbl_voucher' => 'id_plan'][$e['table']] ?? null;
+                    $notRadius = $planCol ? " AND NOT EXISTS (SELECT 1 FROM `tbl_plans` rp WHERE rp.id = t.`$planCol` AND rp.is_radius = 1)" : '';
                     // a payment row also names its router by id: only one made for the queued router is moved
                     $pg = $e['table'] === 'tbl_payment_gateway';
                     ORM::raw_execute("UPDATE `{$e['table']}` t JOIN `tbl_routers` r2 ON r2.id = ? SET t.routers = r2.name
-                        WHERE t.id IN (" . implode(',', $ids) . ") AND t.routers = ? AND r2.name <> t.routers" . ($pg ? ' AND t.routers_id = ?' : ''),
+                        WHERE t.id IN (" . implode(',', $ids) . ") AND t.routers = ? AND r2.name <> t.routers" . ($pg ? ' AND t.routers_id = ?' : '') . $notRadius,
                         array_merge([(int) $e['router'], (string) $e['name']], $pg ? [(int) $e['router']] : []));
                     $done++;
                 } catch (Throwable $x) {
@@ -1309,6 +1481,14 @@ class Package
         $key = 'Pending Rename ' . $plan['id'];
         $pend = json_decode((string) User::getAttribute($key, $customerId), true);
         if (!is_array($pend) || !$pend) {
+            return;
+        }
+        // only the entries for the router this plan's account is on ('r', see customers.php); an older entry names none and is sent
+        // as before. Entries for another router stay in the list for that router's Sync
+        $pend = array_values(array_filter($pend, function ($pr) use ($plan) {
+            return is_array($pr) && (!isset($pr['r']) || (string) $pr['r'] === (string) $plan['routers']);
+        }));
+        if (!$pend) {
             return;
         }
         foreach ($pend as $pr) {
@@ -1373,6 +1553,11 @@ class Package
         foreach (ORM::for_table('tbl_user_recharges')->where('customer_id', $customer['id'])->where('status', 'on')->find_many() as $tur) {
             $p = ORM::for_table('tbl_plans')->where('id', $tur['plan_id'])->find_one();
             if (!$p) {
+                continue;
+            }
+            // a recharge whose delete did not finish taking the access off (rm_pending_): sendPassword sends it nothing, so it takes
+            // no part in what is shared either (as sendPassword's own scan)
+            if (ORM::for_table('tbl_appconfig')->where('setting', 'rm_pending_' . (int) $tur['id'])->find_one()) {
                 continue;
             }
             $type = strtoupper((string) $p['type']);
@@ -1542,6 +1727,20 @@ class Package
                     return $cur && $cur['status'] === 'on'
                         && !ORM::for_table('tbl_appconfig')->where('setting', 'rm_pending_' . (int) $tur['id'])->find_one();
                 };
+                if ($eligible[$tur['id']] && in_array($p['device'], ['MikrotikHotspot', 'MikrotikPppoe', 'MikrotikVpn'], true)) {
+                    // a username change still waiting for this device (customers.php edit, 'Pending Rename'): the account there has the
+                    // old name, so the lookup below would miss it and make a second one under the new name. Renamed first, under the
+                    // customer lock (taken again here: counted when the caller holds it); a refused rename is this plan's error and
+                    // nothing more is sent for it
+                    if (!self::passwordLock((int) $customer['id'], true, 10)) {
+                        throw new Exception(Lang::T('This customer is being changed by another request. Try again in a moment.'));
+                    }
+                    try {
+                        self::replayPendingRenames($p, (int) $customer['id']);
+                    } finally {
+                        self::passwordLock((int) $customer['id'], false);
+                    }
+                }
                 if ($p['device'] === 'MikrotikHotspot') {
                     self::hotspotPassword($dev, $customer, $p, $mayAdd);
                 } elseif ($p['device'] === 'MikrotikPppoe') {
@@ -1830,21 +2029,33 @@ class Package
     }
 
     /**
-     * True when a plan-rename note (services.php, plan_rename_pending_<id>) exists for this plan AND was made for the profile name the
-     * plan has now: a profile already on the router under that name is then ours to update. A note made for another name (the
-     * admin has since submitted a different one) authorises nothing. A note without a recorded name (older) authorises as before.
+     * True when a plan-rename note (services.php, plan_rename_pending_<id>) exists for this plan, was made for the profile name the
+     * plan has now (__target), AND recorded the router's .id of the profile that save renamed or made (__pid), which must be
+     * $profileId, the .id of the profile found under that name now: only then is it proven to be the plan's own profile, and ours to
+     * update. A note made for another name, one whose write named no profile (the answer was lost before an id was known), or an
+     * older note without a recorded id authorises nothing: the device leaves the profile as it is and reports it (409), so a profile
+     * someone else made under that name in the meantime is never taken over. The admin removes or renames it on the router, or
+     * chooses another name.
      */
-    public static function renameAuthorized($plan)
+    public static function renameAuthorized($plan, $profileId = null)
     {
         $note = ORM::for_table('tbl_appconfig')->where('setting', 'plan_rename_pending_' . (int) $plan['id'])->find_one();
         if (!$note) {
             return false;
         }
         $saved = json_decode((string) $note['value'], true);
-        if (is_array($saved) && isset($saved['__target'])) {
-            return (string) $saved['__target'] === (string) $plan['name_plan'];
+        if (!is_array($saved) || !isset($saved['__target']) || (string) $saved['__target'] !== (string) $plan['name_plan']) {
+            return false;
         }
-        return true;
+        // a profile .id is only unique on one router: the note authorises nothing on another router than the one it was made for
+        // (__router when the note records it, else the router of its source snapshot), so a plan moved since cannot take over a
+        // profile on its new router that merely has the same .id
+        $noteRouter = isset($saved['__router']) ? (string) $saved['__router'] : (isset($saved['routers']) ? (string) $saved['routers'] : null);
+        if ($noteRouter === null || $noteRouter !== (string) $plan['routers']) {
+            return false;
+        }
+        $pid = isset($saved['__pid']) ? (string) $saved['__pid'] : '';
+        return $pid !== '' && $profileId !== null && hash_equals($pid, (string) $profileId);
     }
 
     /**

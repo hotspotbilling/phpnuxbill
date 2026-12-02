@@ -24,23 +24,27 @@ class Voucher
         global $config;
         if (!empty($plan['plan_expired'])) {
             $p = ORM::for_table('tbl_plans')->where('id', $plan['plan_expired'])->find_one();
-			// a RADIUS voucher keeps the router name 'radius': routerId('radius') is null, so Package::followRename() below
-			// returns at once and never swaps in the source plan's router
-			if ($p && $p['is_radius'] == '1') {
-						$router_name = 'radius';
-					} else {
-						$router_name = $plan['routers'];
-						}
             if ($p) {
-                // the router by its id, before the code is written (see Package::followRename), found through the plan the router name was
-                // taken from in one statement: a name given to another router meanwhile is not looked up again afterwards. None (a RADIUS
-                // voucher, or no router has the name): null, and the code keeps the name it was made with, never another router's
+                // the voucher is redeemed on its own plan ($p), so it carries that plan's router: a RADIUS one keeps the name 'radius'
+                // (routerId('radius') is null, so Package::followRename() below returns at once). Any other takes $p's router name and
+                // that router's id from one read (see Package::followRename): a name given to another router meanwhile is never paired
+                // with this one's id. No router has the name: null, and the code keeps the name it was made with, never another router's
+                $router_name = 'radius';
                 $router_id = null;
-                if ($router_name !== 'radius') {
-                    $rs = ORM::getDb()->prepare('SELECT r.id FROM tbl_plans p JOIN tbl_routers r ON r.name = p.routers WHERE p.id = ? AND p.routers = ?');
-                    $rs->execute([(int) $plan['id'], (string) $router_name]);
-                    $rids = $rs->fetchAll(PDO::FETCH_COLUMN);
-                    $router_id = count($rids) === 1 ? (int) $rids[0] : null;
+                if ($p['is_radius'] != '1') {
+                    $rs = ORM::getDb()->prepare('SELECT p.routers, r.id FROM tbl_plans p LEFT JOIN tbl_routers r ON r.name = p.routers WHERE p.id = ?');
+                    $rs->execute([(int) $p['id']]);
+                    $rows = $rs->fetchAll(PDO::FETCH_NUM);
+                    if (!$rows) {
+                        r2(U . 'order', 'e', "Plan not found");
+                    }
+                    $router_name = (string) $rows[0][0];
+                    $router_id = (count($rows) === 1 && $rows[0][1] !== null) ? (int) $rows[0][1] : null;
+                    if ($router_name === '') {
+                        // a legacy plan with no router named: the plan sold's router, as before, not followed by id
+                        $router_name = (string) $plan['routers'];
+                        $router_id = null;
+                    }
                 }
                 repeat:
                 if ($config['voucher_format'] == 'numbers') {
@@ -54,7 +58,7 @@ class Voucher
                     }
                 }
                 $code = 'GC'.$customer['id'] . 'C' . $code;
-                if (ORM::for_table('tbl_voucher')->whereRaw("BINARY `code` = '$code'")->find_one()) {
+                if (ORM::for_table('tbl_voucher')->whereRaw('BINARY `code` = ?', [$code])->find_one()) {
                     // if exist, generate another code
                     goto repeat;
                 }
@@ -68,10 +72,10 @@ class Voucher
                 $d->generated_by = $customer['id'];
                 if ($d->save()) {
                     // a router renamed while this was written: the code follows to the new name (see Package). Followed by
-                    // $plan, the plan the router name was taken from (the voucher's plan $p can be on another router)
+                    // $p, the plan the router name was taken from
                     // best effort: the code is saved, and a failed follow must not keep the customer from being given it below
                     try {
-                        Package::followRename('tbl_voucher', $d->id(), $router_name, $plan['id'], $router_id);
+                        Package::followRename('tbl_voucher', $d->id(), $router_name, $p['id'], $router_id);
                     } catch (Throwable $ignored) {
                     }
                     $v = ORM::for_table('tbl_customers_inbox')->create();
@@ -100,7 +104,7 @@ class Voucher
     }
 
     // customer change username
-    public function change_username($from, $to)
+    public function change_username($plan, $from, $to)
     {
     }
 

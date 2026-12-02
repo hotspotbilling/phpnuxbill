@@ -289,6 +289,11 @@ class Migrator
         $queue = dirname($this->updatesFile) . DIRECTORY_SEPARATOR . 'cache' . DIRECTORY_SEPARATOR . 'radius_acct_retry.jsonl';
         foreach (['.run', '.write'] as $suffix) {
             $fh = @fopen($queue . $suffix, 'c');
+            if (!$fh && is_file($queue . $suffix)) {
+                // made by another user (the cron's, when it is not the web server's) and not writable for this one: a lock needs no
+                // write access, so it is opened for reading, and the update waits for the writers all the same
+                $fh = @fopen($queue . $suffix, 'r');
+            }
             $got = false;
             if ($fh) {
                 $until = microtime(true) + 60;

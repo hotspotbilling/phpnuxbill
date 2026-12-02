@@ -241,12 +241,13 @@
             online: '{Lang::T('online')|escape:'javascript'}', all: '{Lang::T('All')|escape:'javascript'}', interfaces: '{Lang::T('interfaces')|escape:'javascript'}',
             noIfaces: '{Lang::T('No interfaces found')|escape:'javascript'}', readErr: '{Lang::T('Could not read')|escape:'javascript'}',
             showDynamic: '{Lang::T('Show dynamic')|escape:'javascript'}', capped: '{Lang::T('Only the first %s are listed.')|escape:'javascript'}',
-            downloadHow: '{Lang::T('To keep a copy elsewhere, download it from Files in Winbox or WebFig.')|escape:'javascript'}'
+            downloadHow: '{Lang::T('To keep a copy elsewhere, download it from Files in Winbox or WebFig.')|escape:'javascript'}',
+            noCharts: '{Lang::T('The graphs could not be loaded. Reload the page to try again.')|escape:'javascript'}'
         }
     };
 </script>
 <script src="{$app_url}/ui/ui/scripts/routers-chart.js?2026.11.25.2"></script>
-<script src="{$app_url}/ui/ui/scripts/routers-tools.js?2026.11.27"></script>
+<script src="{$app_url}/ui/ui/scripts/routers-tools.js?2026.12.01.1"></script>
 <script>
     // routers-tools.js did not load: its tabs cannot work. They are switched off and each details row says so; the Live tab is
     // left to routers-health.js, which works without it
@@ -308,7 +309,7 @@
         });
     };
 </script>
-<script src="{$app_url}/ui/ui/scripts/routers-health.js?2026.11.27.1" onerror="window.rtHealthFailed()"></script>
+<script src="{$app_url}/ui/ui/scripts/routers-health.js?2026.12.01" onerror="window.rtHealthFailed()"></script>
 <script>
     // loaded but did not start (an error while it ran): the Health cells say so too, instead of loading for ever
     window.addEventListener('load', function () {

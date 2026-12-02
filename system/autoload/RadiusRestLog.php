@@ -44,15 +44,16 @@ class RadiusRestLog
     }
 
     /**
-     * The lock every change to the log (append, rotate, clear) is made under: a file of its own, never rotated. $waitMs: how long to
-     * wait for it at most (null: as long as it takes). Null when it is not held.
+     * The lock every change to the log (append, rotate, clear) and every read of the files is made under: a file of its own, never
+     * rotated. Always in the cache folder, whichever folder holds the log: every process (the web server, the cron) must take the
+     * same lock, and only the cache folder is writable for all of them (a logs folder one of them cannot write would otherwise send
+     * it to another lock). The cache clean-up (dashboard refresh) deletes only *.temp files, so the lock is not removed under a
+     * writer. $waitMs: how long to wait for it at most (null: as long as it takes). Null when it is not held.
      */
     private static function lockHandle(?int $waitMs = null)
     {
-        global $CACHE_PATH, $root_path;
-        $logs = rtrim((string) $root_path, '/\\') . DIRECTORY_SEPARATOR . 'system' . DIRECTORY_SEPARATOR . 'logs';
-        $dir = (is_dir($logs) && is_writable($logs)) ? $logs : rtrim((string) $CACHE_PATH, '/\\');
-        $h = @fopen($dir . DIRECTORY_SEPARATOR . 'radius_rest.lock', 'c');
+        global $CACHE_PATH;
+        $h = @fopen(rtrim((string) $CACHE_PATH, '/\\') . DIRECTORY_SEPARATOR . 'radius_rest.lock', 'c');
         if (!$h) {
             return null;
         }
@@ -146,15 +147,31 @@ class RadiusRestLog
                     @error_log('[RADIUS] REST log ' . basename($file) . ' is over ' . self::MAX_BYTES . ' bytes and could not be rotated: line not written: ' . mb_substr($message, 0, 300));
                     return;
                 }
-                $fh = @fopen($file, 'ab');
+                // a+ (writes still always go to the end): the last byte can be read, to see that the file ends with a whole line
+                // (a file this process may write but not read is still appended to, without that check)
+                $canRead = true;
+                $fh = @fopen($file, 'a+b');
+                if (!$fh) {
+                    $canRead = false;
+                    $fh = @fopen($file, 'ab');
+                }
                 if (!$fh) {
                     return;
                 }
                 $before = (int) (fstat($fh)['size'] ?? 0);
                 $line .= "\n";
+                if ($canRead && $before > 0 && fseek($fh, -1, SEEK_END) === 0 && fread($fh, 1) !== "\n") {
+                    // the tail of an earlier write that could not be taken back (or was cut off): ended here first, so it stays one
+                    // unreadable line of its own (skipped when read) and this record starts on a line of its own
+                    $line = "\n" . $line;
+                }
                 if (@fwrite($fh, $line) !== strlen($line)) {
-                    // a partial record would corrupt the next line: back to what was there (not appended to if that fails)
-                    @ftruncate($fh, $before);
+                    // a partial record would corrupt the next line: back to what was there. If that fails, the partial record is
+                    // ended with a line break now, still under the lock (and if that fails too, the next append ends it, above)
+                    if (!@ftruncate($fh, $before)) {
+                        @fwrite($fh, "\n");
+                    }
+                    fflush($fh);
                 } else {
                     fflush($fh);
                 }

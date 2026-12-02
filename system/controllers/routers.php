@@ -535,7 +535,7 @@ switch ($action) {
         $pre = trim((string) _get('address'));
         if (preg_match('/^[A-Za-z0-9.-]{1,120}:\d{1,5}$/', $pre)) {
             [$preHost, $prePort] = $splitAddress($pre);
-            $ui->assign('d', ['ip_address' => $pre, 'name' => mb_substr(trim((string) _get('name')), 0, 32)]);
+            $ui->assign('d', ['ip_address' => $pre, 'name' => mb_substr(trim((string) _get('name')), 0, 30)]);
             $ui->assign('nf_host', $preHost);
             $ui->assign('nf_port', $prePort);
         }
@@ -835,8 +835,11 @@ switch ($action) {
                     } catch (Throwable $e) {
                         if ($e->getCode() === 207) { // the Mikrotik drivers' "saved, but a follow-up step failed" (MikrotikPppoe::PARTIAL)
                             $partial[] = $tur['username'];
-                        } elseif ($e->getCode() === 409) {
-                            // no active recharge of this plan on this router any more: nothing was sent, and nothing failed
+                        } elseif ($e->getCode() === 409 && !ORM::for_table('tbl_user_recharges')->where('username', $tur['username'])->where('plan_id', $p['id'])
+                            ->where('status', 'on')->where_raw("CONCAT(expiration, ' ', time) > ?", [date('Y-m-d H:i:s')])->find_one()) {
+                            // no active recharge of this plan any more: nothing was sent, and nothing failed. The drivers also
+                            // answer 409 for a secret or profile on the router that is not this customer's or plan's: with the
+                            // recharge still active (read again here) that is such a conflict, and it is counted as not sent
                         } else {
                             $failed[] = $tur['username'];
                         }
@@ -970,10 +973,11 @@ switch ($action) {
                     }
                     $removed += count($chunk);
                 }
-                _log($who . 'Hotspot users disconnected on ' . $d['name'] . ': ' . $removed . ' of ' . count($ids) . ($unsure ? ', ' . $unsure . ' not confirmed' : ''), $admin['user_type'], $admin['id']);
+                _log($who . 'Hotspot users disconnected on ' . $d['name'] . ': ' . $removed . ' of ' . count($ids) . ($unsure ? ', ' . $unsure . ' not confirmed' : '') . ($notSent ? ', ' . $notSent . ' not sent' : ''), $admin['user_type'], $admin['id']);
                 if ($stopped !== null && $unsure) {
                     r2($back, 'e', htmlspecialchars($d['name'] . ': ' . Lang::T('hotspot users disconnected, confirmed by the router') . ': ' . $removed . ' ' . Lang::T('of') . ' ' . count($ids) . '. '
-                        . Lang::T('The router did not answer for the last') . ' ' . $unsure . ', ' . Lang::T('so they may or may not have been disconnected') . '. ' . $stopped));
+                        . Lang::T('The router did not answer for the last') . ' ' . $unsure . ', ' . Lang::T('so they may or may not have been disconnected') . '. ' . $stopped
+                        . ($notSent ? ' (' . $notSent . ' ' . Lang::T('not sent') . ')' : '')));
                 }
                 if ($stopped !== null) {
                     r2($back, 'e', htmlspecialchars($d['name'] . ': ' . Lang::T('hotspot users disconnected') . ': ' . $removed . ' ' . Lang::T('of') . ' ' . count($ids) . '. ' . $stopped
@@ -1074,7 +1078,7 @@ switch ($action) {
                 $read = ['hotspot' => true, 'pppoe' => true]; // whether each list was read (a missing package counts: nobody there)
                 try {
                     $hsFrom = microtime(true);
-                    [$hs, $totalHs] = $rowsCapped($c, '/ip/hotspot/active/print', ['.id', 'user', 'address', 'mac-address', 'uptime', 'bytes-in', 'bytes-out', 'server'], $until, 5000);
+                    [$hs, $totalHs] = $rowsCapped($c, '/ip/hotspot/active/print', ['.id', 'session-id', 'user', 'address', 'mac-address', 'uptime', 'bytes-in', 'bytes-out', 'server'], $until, 5000);
                     $hsAt = (int) round(($hsFrom + microtime(true)) / 2);
                 } catch (Throwable $e) {
                     if (in_array($e->getCode(), [408, 503], true)) { // the connection is gone (no answer, or closed)
@@ -1088,7 +1092,7 @@ switch ($action) {
                 try {
                     $ppFrom = microtime(true);
                     // PPPoE only: L2TP, SSTP and the other tunnels are not customers
-                    [$pp, $totalPp] = $rowsCapped($c, '/ppp/active/print', ['.id', 'name', 'service', 'caller-id', 'address', 'uptime'], $until, 5000, ['service' => 'pppoe']);
+                    [$pp, $totalPp] = $rowsCapped($c, '/ppp/active/print', ['.id', 'session-id', 'name', 'service', 'caller-id', 'address', 'uptime'], $until, 5000, ['service' => 'pppoe']);
                     $ppAt = (int) round(($ppFrom + microtime(true)) / 2);
                 } catch (Throwable $e) {
                     if (in_array($e->getCode(), [408, 503], true)) { // the connection is gone (no answer, or closed)
@@ -1147,12 +1151,15 @@ switch ($action) {
                 $out = ['ok' => true, 'hotspot' => [], 'pppoe' => [], 'total_hotspot' => $totalHs, 'total_pppoe' => $totalPp, 'customer_url' => getUrl('customers/view/'),
                     'read_errors' => $readErrors, 'read' => $read, 'cfg' => $listedFrom];
                 foreach ($hs as $h) {
-                    $out['hotspot'][] = ['sid' => $h['.id'], 'user' => $h['user'], 'address' => $h['address'], 'mac' => $h['mac-address'], 'uptime' => $rosUptime($h['uptime']),
+                    // sid: the entry's ID in the router's active list (*1A), which the router can give again once the session ends
+                    // (from *1 again after a restart); session: the router's own ID for the session where it has one (PPP's
+                    // session-id; hotspot sessions have none on most RouterOS versions, so it is empty there)
+                    $out['hotspot'][] = ['sid' => $h['.id'], 'session' => (string) $h['session-id'], 'user' => $h['user'], 'address' => $h['address'], 'mac' => $h['mac-address'], 'uptime' => $rosUptime($h['uptime']),
                         'started' => $startedAt($h['uptime'], $hsAt),
                         'in' => (float) $h['bytes-in'], 'out' => (float) $h['bytes-out'], 'server' => $h['server'], 'customer' => $whoHs[$h['user']] ?? null];
                 }
                 foreach ($pp as $h) {
-                    $out['pppoe'][] = ['sid' => $h['.id'], 'user' => $h['name'], 'address' => $h['address'], 'mac' => $h['caller-id'], 'uptime' => $rosUptime($h['uptime']),
+                    $out['pppoe'][] = ['sid' => $h['.id'], 'session' => (string) $h['session-id'], 'user' => $h['name'], 'address' => $h['address'], 'mac' => $h['caller-id'], 'uptime' => $rosUptime($h['uptime']),
                         'started' => $startedAt($h['uptime'], $ppAt),
                         'service' => $h['service'], 'customer' => $whoPp[$h['name']] ?? null];
                 }
@@ -1176,12 +1183,12 @@ switch ($action) {
                 };
                 if ($kind === 'pppoe') {
                     $liveFrom = microtime(true);
-                    $live = RouterApi::rows($c, '/ppp/active/print', ['.id', 'name', 'service', 'address', 'caller-id', 'uptime'], $until, [], ['.id' => $sid]);
+                    $live = RouterApi::rows($c, '/ppp/active/print', ['.id', 'session-id', 'name', 'service', 'address', 'caller-id', 'uptime'], $until, [], ['.id' => $sid]);
                     $same = count($live) === 1 && (string) $live[0]['name'] === (string) _post('user') && (string) $live[0]['service'] === 'pppoe'
                         && $match($live[0]['address'], _post('address')) && $match($live[0]['caller-id'], _post('mac'));
                 } else {
                     $liveFrom = microtime(true);
-                    $live = RouterApi::rows($c, '/ip/hotspot/active/print', ['.id', 'user', 'address', 'mac-address', 'uptime'], $until, [], ['.id' => $sid]);
+                    $live = RouterApi::rows($c, '/ip/hotspot/active/print', ['.id', 'session-id', 'user', 'address', 'mac-address', 'uptime'], $until, [], ['.id' => $sid]);
                     $same = count($live) === 1 && (string) $live[0]['user'] === (string) _post('user')
                         && $match($live[0]['address'], _post('address')) && $match($live[0]['mac-address'], _post('mac'));
                 }
@@ -1189,6 +1196,15 @@ switch ($action) {
                 // a different moment). Without a start on both sides (the list's, and the live session's) nothing proves it is the
                 // same session, so it is not removed
                 $listedStart = trim((string) _post('started'));
+                // the router's own session ID is what tells a session apart from a new one under a reused entry ID: when the list
+                // had one it must be the live one's. With none listed, a live one that has one means the list is from before
+                // session IDs were read (a page open since the update): refreshed first. Neither side with one (a router or menu
+                // that gives none, such as most hotspots) keeps the checks above and the start below
+                $listedSession = trim((string) _post('session'));
+                if ($same) {
+                    $liveSession = trim((string) $live[0]['session-id']);
+                    $same = $listedSession !== '' ? $liveSession === $listedSession : $liveSession === '';
+                }
                 if ($same) {
                     $liveSecs = RouterMonitor::seconds($live[0]['uptime']);
                     $liveAt = (int) round(($liveFrom + microtime(true)) / 2);
@@ -1387,6 +1403,7 @@ switch ($action) {
                         }
                         $ipRule = '';
                         $ipUnsure = false;
+                        $ipUnread = null;
                         if ($found === false) {
                             // no web rule: an IP walled garden accept rule that surely covers the site (its host, and no other
                             // condition this check cannot judge) is what lets customers open it; with none, the warning stays
@@ -1437,6 +1454,9 @@ switch ($action) {
                                 if (in_array($e->getCode(), [408, 503], true)) { // the connection is gone (no answer, or closed)
                                     throw $e;
                                 }
+                                // the IP list could not be read (the API user may lack the right to read it): said as such below,
+                                // not as "no rule found", which only a list that was read can show
+                                $ipUnread = $e->getMessage();
                             }
                         }
                         if ($found === true) {
@@ -1513,6 +1533,9 @@ switch ($action) {
                                 . '. ' . Lang::T('Check both in Winbox, IP > Hotspot > Walled Garden.'));
                         } elseif ($found === null) {
                             $add('warn', Lang::T('Could not tell whether the billing site is in the walled garden'), Lang::T('A walled garden rule for') . ' ' . $site . ' ' . Lang::T('has conditions this check cannot judge. Check it in Winbox, IP > Hotspot > Walled Garden.'));
+                        } elseif ($found === false && $ipUnread !== null) {
+                            $add('warn', Lang::T('No walled garden rule for the billing site was found'), Lang::T('No web walled garden rule allows') . ' ' . $site . ', '
+                                . Lang::T('and the IP walled garden list could not be read, so a rule there that allows it could not be looked for. Check that the router API user may read it, or check it in Winbox, IP > Hotspot > Walled Garden.') . ' (' . $ipUnread . ')');
                         } else {
                             // (when no web rule was found, an IP walled garden rule may still let the site through)
                             $add($found ? 'ok' : 'warn', $found ? Lang::T('The billing site is in the walled garden') : Lang::T('No walled garden rule for the billing site was found'),
@@ -1884,7 +1907,9 @@ switch ($action) {
             $msg .= Lang::T('The address is too long (128 characters at most)') . '<br>';
             $addrOk = false;
         }
-        if (Validator::Length($name, 30, 1) == false) {
+        // counted in characters, 30 included: the same limit as the form field and the prefilled name (Validator::Length counts
+        // bytes and leaves out both ends, so it turned away a 30-character name and most non-Latin ones)
+        if (mb_strlen($name) < 1 || mb_strlen($name) > 30) {
             $msg .= 'Name should be between 1 to 30 characters' . '<br>';
         }
         if (!$endpointLock()) { // held until the router is saved (or the request ends with the error)
@@ -1965,8 +1990,9 @@ switch ($action) {
             $msg .= Lang::T('The address is too long (128 characters at most)') . '<br>';
             $addrOk = false;
         }
-        if (Validator::Length($name, 30, 4) == false) {
-            $msg .= 'Name should be between 5 to 30 characters' . '<br>';
+        // in characters, both ends included (as the add form): a 30-character name saved there can be saved again here
+        if (mb_strlen($name) < 1 || mb_strlen($name) > 30) {
+            $msg .= 'Name should be between 1 to 30 characters' . '<br>';
         }
         if($enabled || _post("testIt")){
             if ($ip_address == '' or $username == '') {

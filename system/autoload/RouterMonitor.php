@@ -591,7 +591,11 @@ class RouterMonitor
         $lastUp = ORM::for_table('tbl_router_samples')->where('router_id', $id)->where('online', 1)->where_not_null('uptime')
             ->where_lt('id', $sampleId);
         $lastUp = self::sinceMove($lastUp, $since)->order_by_desc('id')->find_one();
-        if ($lastUp && self::restarted(self::ts('s', $lastUp), $lastUp['uptime'], $now, $s['uptime'])) {
+        // an uptime that went down since that (earlier) reading is a restart too, as History counts it, even when the start time
+        // moved less than BOOT_SLACK (30 seconds up, then 2): a reading with no uptime is no sign of one
+        $wentDown = $lastUp && $lastUp['uptime'] !== null && $s['uptime'] !== null && self::ts('s', $lastUp) <= $now
+            && (int) $s['uptime'] < (int) $lastUp['uptime'];
+        if ($lastUp && ($wentDown || self::restarted(self::ts('s', $lastUp), $lastUp['uptime'], $now, $s['uptime']))) {
             self::event($r, 'reboot', '', Lang::T('router restarted') . ' (' . Lang::T('up for') . ' ' . self::duration((int) round($s['uptime'] / 60)) . ')', $now);
         }
         // high load: two readings in a row over the line to alert, and well under it to say it is fine again

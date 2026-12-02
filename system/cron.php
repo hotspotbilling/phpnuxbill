@@ -284,6 +284,10 @@ foreach ($d as $ds) {
                     echo "Plan not found for ID {$u['plan_id']}: recharge marked off\n";
                     continue;
                 }
+                // the access is on the router the recharge was made for: a plan moved to another router since is taken off (and its
+                // clean-up retried) there, never on the plan's new router
+                Package::getDevice($p); // a legacy plan's device filled in first: the router choice reads it
+                $p = Package::onRechargeRouter($p, $u);
 
                 // A fixed-IP clear (or an address-list entry) the router refused leaves the recharge on, so the next run tries
                 // again; the customer is told once (a marker in tbl_appconfig), and the recharge goes off when it succeeds.
@@ -305,6 +309,27 @@ foreach ($d as $ds) {
                     $u->save();
                     _log("Router '{$p['routers']}' no longer exists: recharge of {$u['username']} ({$u['namebp']}) was marked off without contacting a router.", 'Router');
                     echo "Router '" . ($isCli ? $p['routers'] : htmlspecialchars($p['routers'], ENT_QUOTES)) . "' not found: recharge marked off\n";
+                    continue;
+                }
+
+                // the notice retry marker before the access is taken off: once the recharge is off the expiry loop never reads it
+                // again, so a notice that fails below would never be retried without it. Not saved: the access is left as it is
+                // for this run (the recharge stays on and is tried again next run). It is removed by sendReminderNotifications() once
+                // every channel has delivered (or none is set); the retry pass leaves it alone while the recharge is still on
+                try {
+                    $retryKey = 'exp_retry_' . (int) $u['id'];
+                    $retryRow = ORM::for_table('tbl_appconfig')->where('setting', $retryKey)->find_one();
+                    if (!$retryRow) {
+                        $retryRow = ORM::for_table('tbl_appconfig')->create();
+                        $retryRow->setting = $retryKey;
+                    }
+                    if ((string) $retryRow['value'] !== $pendingVal) {
+                        $retryRow->value = $pendingVal; // this expiry's stamp, as the retry pass compares it
+                        $retryRow->save();
+                    }
+                } catch (Throwable $e) {
+                    _log('Expiry of ' . $u['username'] . ' postponed: the notice retry marker could not be saved: ' . $e->getMessage(), 'Error');
+                    echo "Notice retry marker not saved, retried next run\n";
                     continue;
                 }
 
@@ -344,19 +369,7 @@ foreach ($d as $ds) {
                             $pendingRow->save();
                         }
                     } else {
-                        // the retry marker before the recharge goes off: once it is off the expiry loop never reads it again, so a
-                        // notice that fails below (or a marker that could not be written after it) would never be retried. It is
-                        // removed by sendReminderNotifications() once every channel has delivered (or none is set)
-                        $retryKey = 'exp_retry_' . (int) $u['id'];
-                        $retryRow = ORM::for_table('tbl_appconfig')->where('setting', $retryKey)->find_one();
-                        if (!$retryRow) {
-                            $retryRow = ORM::for_table('tbl_appconfig')->create();
-                            $retryRow->setting = $retryKey;
-                        }
-                        if ((string) $retryRow['value'] !== $pendingVal) {
-                            $retryRow->value = $pendingVal; // this expiry's stamp, as the retry pass compares it
-                            $retryRow->save();
-                        }
+                        // the access is off (the notice retry marker was saved before it was taken off): recorded before any notice
                         $u->status = 'off';
                         $u->save();
                         if ($pendingRow) {
@@ -476,6 +489,7 @@ try {
     $keepDays = (int) ($config['frrest_keep_days'] ?? 0);
     if ($keepDays > 0) {
         $before = date('Y-m-d H:i:s', time() - $keepDays * 86400);
+        $beforeStale = date('Y-m-d H:i:s', time() - max($keepDays, 30) * 86400); // a reopenable Stale row is kept longer (below)
         $removed = 0;
         // A Stop row is deleted only while no accounting packet waits in the retry queue (one could recreate its session), and the
         // check and the deletes happen under the queue's lock: radius.php appends under it, so nothing queues in between.
@@ -505,15 +519,20 @@ try {
                         $pruneStopped = true;
                         break;
                     }
+                    // A Stale row (closed by the stale cleanup or an Accounting-On/Off) can still be reopened by the NAS's next
+                    // update, which keeps its start date (dateAdded only moves earlier). Deleted, a late update would insert the session
+                    // again starting now, so its usage would land in the wrong period: a Stale row is kept for at least 30 days of
+                    // silence (or the retention set, when longer) before it is removed; a Stop row is final and goes at the cutoff
                     ORM::raw_execute(
                         "DELETE FROM rad_acct
-                          WHERE acctstatustype IN ('Stop', 'Stale') AND COALESCE(dateUpdated, dateAdded) < ?
+                          WHERE ((acctstatustype = 'Stop' AND COALESCE(dateUpdated, dateAdded) < ?)
+                              OR (acctstatustype = 'Stale' AND COALESCE(dateUpdated, dateAdded) < ?))
                             AND NOT EXISTS (SELECT 1 FROM tbl_user_recharges r
                                  WHERE r.username = rad_acct.username AND r.status = 'on'
                                    AND rad_acct.dateAdded >= TIMESTAMP(r.recharged_on, r.recharged_time)
                                    AND rad_acct.dateAdded <= TIMESTAMP(r.expiration, r.time))
                           LIMIT 1000",
-                        [$before]
+                        [$before, $beforeStale]
                     );
                     $n = ORM::get_last_statement()->rowCount();
                 } finally {
