@@ -1537,9 +1537,9 @@ switch ($action) {
                 fputcsv($fp, $headers, ";");
                 $h = true;
             }
-            // the matching customers' ids first, in the export's order (ids only: small), then their rows 1000 at a time in that
+            // the matching customers' ids first, in the export's order (ids only), then their rows 1000 at a time in that
             // order: paging the query itself by offset would skip a row each time a customer is deleted while it runs
-            $exportIds = array_column((clone $query)->select('id')->find_array(), 'id');
+            $exportIds = QueryIds::of((clone $query)->select('id')); // a flat list of numbers: about 16 bytes a customer
             foreach (array_chunk($exportIds, 1000) as $idChunk) {
                 $byId = [];
                 foreach (ORM::for_table('tbl_customers')

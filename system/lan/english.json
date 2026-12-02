@@ -6083,5 +6083,18 @@
     "Phone_WhatsApp": "Phone WhatsApp",
     "Failed_to_send_": "Failed to send.",
     "Voucher_sent_by_SMS_": "Voucher sent by SMS.",
-    "Voucher_sent_by_WhatsApp_": "Voucher sent by WhatsApp."
+    "Voucher_sent_by_WhatsApp_": "Voucher sent by WhatsApp.",
+    "Master_Merchant": "Master Merchant",
+    "Assigned_Parent_Merchant": "Assigned Parent Merchant",
+    "___Select_a_master_merchant___": "-- Select a master merchant --",
+    "Select_the_master_merchant_who_manages_and_distributes_balance_to_this_agent_": "Select the master merchant who manages and distributes balance to this agent.",
+    "Required__a_agent_is_always_under_a_master__whose_wholesale_margin_pays_their_commission_": "Required: a agent is always under a master, whose wholesale margin pays their commission.",
+    "Allow_this_merchant_to_recruit_and_manage_agents": "Allow this merchant to recruit and manage agents",
+    "Merchant_receives_a_percentage_cut_on_every_voucher_generated__Example__10__on_a__10_plan_earns__1_00_": "Merchant receives a percentage cut on every voucher generated. Example: 10% on a $10 plan earns $1.00.",
+    "Assigned_Plans": "Assigned Plans",
+    "The_plans_this_partner_can_sell__on_the_routers_above__A_disabled_plan_is_never_sold__Their_agents_can_only_be_given_plans_from_this_list_": "The plans this partner can sell, on the routers above. A disabled plan is never sold. Their agents can only be given plans from this list.",
+    "including_plans_added_later": "including plans added later",
+    "Merchant_receives_a_fixed_flat_earning_per_voucher_regardless_of_plan_price_": "Merchant receives a fixed flat earning per voucher regardless of plan price.",
+    "Merchant_updated_successfully_": "Merchant updated successfully!",
+    "No_plans_on_the_ticked_routers__Tick_a_router_to_see_its_plans_": "No plans on the ticked routers. Tick a router to see its plans."
 }
