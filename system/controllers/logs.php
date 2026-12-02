@@ -32,16 +32,33 @@ $keepDays = function ($back) {
     return (int) $raw;
 };
 
+// the rows of an ID-ordered query a chunk at a time, for the CSV exports: a large log table is streamed out instead of being
+// loaded whole into memory (same rows, same order)
+$inChunks = function ($query, $size = 1000) {
+    $last = null;
+    do {
+        $q = clone $query;
+        if ($last !== null) {
+            $q->where_gt('id', $last);
+        }
+        $rows = $q->limit($size)->find_array();
+        foreach ($rows as $row) {
+            $last = $row['id'];
+            yield $row;
+        }
+    } while (count($rows) === $size);
+};
+
 switch ($action) {
     case 'list-csv':
-        $logs = ORM::for_table('tbl_logs')
+        $logs = $inChunks(ORM::for_table('tbl_logs')
             ->select('id')
             ->select('date')
             ->select('type')
             ->select('description')
             ->select('userid')
             ->select('ip')
-            ->order_by_asc('id')->find_array();
+            ->order_by_asc('id'));
         $h = false;
         set_time_limit(-1);
         header('Pragma: public');
@@ -65,13 +82,13 @@ switch ($action) {
         }
         break;
     case 'radius-csv':
-        $logs = ORM::for_table('radpostauth')
+        $logs = $inChunks(ORM::for_table('radpostauth')
             ->select('id')
             ->select('username')
             ->select('pass')
             ->select('reply')
             ->select('authdate')
-            ->order_by_asc('id')->find_array();
+            ->order_by_asc('id'));
         $h = false;
         set_time_limit(-1);
         header('Pragma: public');
@@ -96,7 +113,7 @@ switch ($action) {
         break;
 
     case 'message-csv':
-        $logs = ORM::for_table('tbl_message_logs')
+        $logs = $inChunks(ORM::for_table('tbl_message_logs')
             ->select('id')
             ->select('message_type')
             ->select('recipient')
@@ -104,7 +121,7 @@ switch ($action) {
             ->select('status')
             ->select('error_message')
             ->select('sent_at')
-            ->order_by_asc('id')->find_array();
+            ->order_by_asc('id'));
         $h = false;
         set_time_limit(-1);
         header('Pragma: public');

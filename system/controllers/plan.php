@@ -964,7 +964,14 @@ switch ($action) {
             $query->where_raw('1 = 0');
         }
 
-        if (!empty($_COOKIE['voucher_per_page']) && $_COOKIE['voucher_per_page'] != $config['voucher_per_page']) {
+        // only a size the page offers (the list's own choices): any other cookie value is dropped, not saved or used as a page size,
+        // and a saved setting that is not one of them is not used as the fallback either (the default, 10, is)
+        $perPageChoices = ['10', '25', '50', '100', '200', '500', '1000'];
+        if (isset($_COOKIE['voucher_per_page']) && !in_array((string) $_COOKIE['voucher_per_page'], $perPageChoices, true)) {
+            unset($_COOKIE['voucher_per_page']);
+        }
+        $configPerPage = in_array((string) ($config['voucher_per_page'] ?? ''), $perPageChoices, true) ? (string) $config['voucher_per_page'] : '';
+        if (!empty($_COOKIE['voucher_per_page']) && $_COOKIE['voucher_per_page'] != $configPerPage) {
             $d = ORM::for_table('tbl_appconfig')->where('setting', 'voucher_per_page')->find_one();
             if ($d) {
                 $d->value = $_COOKIE['voucher_per_page'];
@@ -976,14 +983,14 @@ switch ($action) {
                 $d->save();
             }
         }
-        if (!empty($config['voucher_per_page']) && empty($_COOKIE['voucher_per_page'])) {
-            $_COOKIE['voucher_per_page'] = $config['voucher_per_page'];
-            setcookie('voucher_per_page', $config['voucher_per_page'], time() + (86400 * 30), "/");
+        if ($configPerPage !== '' && empty($_COOKIE['voucher_per_page'])) {
+            $_COOKIE['voucher_per_page'] = $configPerPage;
+            setcookie('voucher_per_page', $configPerPage, time() + (86400 * 30), "/");
         }
 
-        $ui->assign('cookie', $_COOKIE['voucher_per_page']);
+        $ui->assign('cookie', $_COOKIE['voucher_per_page'] ?? '10');
 
-        $per_page = !empty($_COOKIE['voucher_per_page']) ? $_COOKIE['voucher_per_page'] : (!empty($config['voucher_per_page']) ? $config['voucher_per_page'] : '10');
+        $per_page = !empty($_COOKIE['voucher_per_page']) ? $_COOKIE['voucher_per_page'] : ($configPerPage !== '' ? $configPerPage : '10');
 
         $append_url = "&search=" . urlencode($search) . "&router=" . urlencode($router) . "&customer=" . urlencode($customer) . "&plan=" . urlencode($plan) . "&status=" . urlencode($status) . "&batch_name=" . urlencode($batch_name) . ($made !== '' ? "&made=$made" : '');
 
@@ -1068,8 +1075,7 @@ switch ($action) {
             _alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
         }
         $ui->assign('_title', Lang::T('Add Vouchers'));
-        $c = ORM::for_table('tbl_customers')->find_many();
-        $ui->assign('c', $c);
+        // (every customer was read here for a 'c' the voucher form never used: on a large site that ran out of memory)
         $p = ORM::for_table('tbl_plans')->where('enabled', '1')->find_many();
         $ui->assign('p', $p);
         $r = ORM::for_table('tbl_routers')->where('enabled', '1')->find_many();

@@ -63,7 +63,7 @@ switch ($action) {
         $query = ORM::for_table('tbl_customers_inbox')->where('customer_id', $user['id'])->order_by_desc('date_created');
         $query->limit($limit)->offset($offset);
         if (!empty($q)) {
-            $query->whereRaw("(subject like '%$q%' or body like '%$q%')");
+            $query->whereRaw("(subject like ? or body like ?)", ['%' . $q . '%', '%' . $q . '%']); // bound: $q is the visitor's own text
         }
         $mails = $query->find_array();
         usort($mails, fn($a, $b) => ($a['date_read'] === null) ? -1 : (($b['date_read'] === null) ? 1 : 0));

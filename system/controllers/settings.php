@@ -1158,11 +1158,41 @@ switch ($action) {
         header('Content-Type: application/download');
         header('Content-Disposition: attachment;filename="phpnuxbill_' . count($tables) . '_tables_' . date('Y-m-d_H_i') . '.json"');
         header('Content-Transfer-Encoding: binary');
-        $array = [];
-        foreach ($tables as $table) {
-            $array[$table] = ORM::for_table($table)->find_array();
+        // the same JSON as json_encode() of every table's rows, written out a row at a time: a large table (logs, transactions)
+        // is not held in memory whole. MySQL hands the rows over unbuffered, so they are not all fetched into PHP first either
+        $db = ORM::get_db();
+        $unbuffered = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql';
+        if ($unbuffered) {
+            $wasBuffered = $db->getAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY);
+            $db->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
         }
-        echo json_encode($array);
+        try {
+            echo '{';
+            foreach ($tables as $i => $table) {
+                echo ($i ? ',' : '') . json_encode((string) $table) . ':[';
+                $st = $db->prepare('SELECT * FROM `' . str_replace('`', '``', $table) . '`');
+                $st->execute();
+                $n = 0;
+                while (($row = $st->fetch(PDO::FETCH_ASSOC)) !== false) {
+                    // encoded before anything is written: a row that cannot be (text that is not valid UTF-8) stops the backup here,
+                    // left unfinished on purpose so a restore refuses the file instead of loading part of it
+                    $json = json_encode($row);
+                    if ($json === false) {
+                        $st->closeCursor();
+                        _log('Database backup stopped: a row of ' . $table . ' could not be written (' . json_last_error_msg() . ')', 'Error');
+                        exit;
+                    }
+                    echo ($n++ ? ',' : '') . $json;
+                }
+                $st->closeCursor();
+                echo ']';
+            }
+            echo '}';
+        } finally {
+            if ($unbuffered) {
+                $db->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, $wasBuffered);
+            }
+        }
         break;
     case 'dbrestore':
         if ($_app_stage == 'Demo') {

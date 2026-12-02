@@ -634,6 +634,7 @@ function process_radiust_rest($tur)
     }
     // Count User Onlines
     $USRon = ORM::for_table('rad_acct')
+        ->select('macaddr') // only the count and the MAC are used: don't pull whole accounting rows on every authorize
         ->where_raw(
             "username = ? AND BINARY username = ? AND (acctStatusType = 'Start' OR acctStatusType = 'Interim-Update' OR acctStatusType IS NULL)",
             [$tur['username'], $tur['username']]

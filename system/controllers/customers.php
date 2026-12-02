@@ -39,8 +39,8 @@ switch ($action) {
             ->select('email')
             ->select('balance')
             ->select('service_type')
-            ->order_by_asc('tbl_customers.id')
-            ->find_array();
+            ->order_by_asc('tbl_customers.id');
+        // read in ID-ordered chunks below and streamed out, not loaded whole (a large customer table runs out of memory)
 
         $h = false;
         set_time_limit(-1);
@@ -67,19 +67,24 @@ switch ($action) {
             $h = true;
         }
 
-        foreach ($cs as $c) {
-            $row = [
-                $c['id'],
-                $c['username'],
-                $c['fullname'],
-                $c['address'],
-                $c['phonenumber'],
-                $c['email'],
-                $c['balance'],
-                $c['service_type'],
-            ];
-            echo '"' . implode('","', $row) . "\"\n";
-        }
+        $last = 0;
+        do {
+            $chunk = (clone $cs)->where_gt('tbl_customers.id', $last)->limit(1000)->find_array();
+            foreach ($chunk as $c) {
+                $row = [
+                    $c['id'],
+                    $c['username'],
+                    $c['fullname'],
+                    $c['address'],
+                    $c['phonenumber'],
+                    $c['email'],
+                    $c['balance'],
+                    $c['service_type'],
+                ];
+                echo '"' . implode('","', $row) . "\"\n";
+                $last = (int) $c['id'];
+            }
+        } while (count($chunk) === 1000);
         break;
         //case csv-prepaid can be moved later to (plan.php)  php file dealing with prepaid users
     case 'csv-prepaid':
@@ -101,8 +106,8 @@ switch ($action) {
             ->select('status')
             ->select('method', 'Payment')
             ->left_outer_join('tbl_user_recharges', array('tbl_customers.id', '=', 'tbl_user_recharges.customer_id'))
-            ->order_by_asc('tbl_customers.id')
-            ->find_array();
+            ->order_by_asc('tbl_customers.id');
+        // read below a chunk of customer IDs at a time (every recharge row of a customer in the same chunk) and streamed out
 
         $h = false;
         set_time_limit(-1);
@@ -133,23 +138,32 @@ switch ($action) {
             $h = true;
         }
 
-        foreach ($cs as $c) {
-            $row = [
-                $c['id'],
-                $c['username'],
-                $c['fullname'],
-                $c['address'],
-                $c['phonenumber'],
-                $c['email'],
-                $c['balance'],
-                $c['service_type'],
-                $c['namebp'],
-                $c['routers'],
-                $c['status'],
-                $c['Payment']
-            ];
-            echo '"' . implode('","', $row) . "\"\n";
-        }
+        $last = 0;
+        do {
+            $ids = ORM::for_table('tbl_customers')->select('id')->where_gt('id', $last)->order_by_asc('id')->limit(1000)->find_array();
+            if (!$ids) {
+                break;
+            }
+            $upTo = (int) end($ids)['id'];
+            foreach ((clone $cs)->where_gt('tbl_customers.id', $last)->where_lte('tbl_customers.id', $upTo)->find_array() as $c) {
+                $row = [
+                    $c['id'],
+                    $c['username'],
+                    $c['fullname'],
+                    $c['address'],
+                    $c['phonenumber'],
+                    $c['email'],
+                    $c['balance'],
+                    $c['service_type'],
+                    $c['namebp'],
+                    $c['routers'],
+                    $c['status'],
+                    $c['Payment']
+                ];
+                echo '"' . implode('","', $row) . "\"\n";
+            }
+            $last = $upTo;
+        } while (count($ids) === 1000);
         break;
     case 'add':
         if (!in_array($admin['user_type'], ['SuperAdmin', 'Admin', 'Agent', 'Sales'])) {
@@ -1497,7 +1511,8 @@ switch ($action) {
             if (!Csrf::check($csrf_token)) {
                 r2(getUrl('customers'), 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
             }
-            $d = $query->findMany();
+            // read in chunks below and streamed out, not loaded whole; the ID breaks ties so the chunks neither repeat nor skip a row
+            $query->order_by_asc('id');
             $h = false;
             set_time_limit(-1);
             header('Pragma: public');
@@ -1522,18 +1537,33 @@ switch ($action) {
                 fputcsv($fp, $headers, ";");
                 $h = true;
             }
-            foreach ($d as $c) {
-                $row = [
-                    $c['id'],
-                    $c['username'],
-                    $c['fullname'],
-                    str_replace("\n", " ", $c['address']),
-                    $c['phonenumber'],
-                    $c['email'],
-                    $c['balance'],
-                    $c['service_type'],
-                ];
-                fputcsv($fp, $row, ";");
+            // the matching customers' ids first, in the export's order (ids only: small), then their rows 1000 at a time in that
+            // order: paging the query itself by offset would skip a row each time a customer is deleted while it runs
+            $exportIds = array_column((clone $query)->select('id')->find_array(), 'id');
+            foreach (array_chunk($exportIds, 1000) as $idChunk) {
+                $byId = [];
+                foreach (ORM::for_table('tbl_customers')
+                    ->select_many('id', 'username', 'fullname', 'address', 'phonenumber', 'email', 'balance', 'service_type')
+                    ->where_in('id', $idChunk)->find_array() as $r) {
+                    $byId[$r['id']] = $r;
+                }
+                foreach ($idChunk as $cid) {
+                    if (!isset($byId[$cid])) {
+                        continue; // deleted since the ids were read
+                    }
+                    $c = $byId[$cid];
+                    $row = [
+                        $c['id'],
+                        $c['username'],
+                        $c['fullname'],
+                        str_replace("\n", " ", $c['address']),
+                        $c['phonenumber'],
+                        $c['email'],
+                        $c['balance'],
+                        $c['service_type'],
+                    ];
+                    fputcsv($fp, $row, ";");
+                }
             }
             fclose($fp);
             die();

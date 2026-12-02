@@ -81,9 +81,35 @@ class Message
 
 
     /** Returns the gateway's answer (or true) when the message was handed over, false when it was not. $timeout: seconds for an HTTP gateway */
+    /**
+     * Why the last sendSMS() returned false, in words a person can act on ('' when it did not fail): the gateway's own message when it
+     * sent one (Routely answers 409 "No SMS gateway is online..."), else the HTTP status or the connection error
+     */
+    public static $lastSmsError = '';
+
+    /** The reason a gateway gave in its answer: error.message / message / error of a JSON body, else a short plain-text body */
+    private static function gatewayReason($body, $fallback)
+    {
+        $body = is_string($body) ? trim($body) : '';
+        if ($body !== '') {
+            $j = json_decode($body, true);
+            if (is_array($j)) {
+                foreach ([$j['error']['message'] ?? null, $j['message'] ?? null, is_string($j['error'] ?? null) ? $j['error'] : null] as $m) {
+                    if (is_string($m) && trim($m) !== '') {
+                        return trim($m);
+                    }
+                }
+            } elseif (strlen($body) <= 200 && strip_tags($body) === $body) {
+                return $body;
+            }
+        }
+        return $fallback;
+    }
+
     public static function sendSMS($phone, $txt, $timeout = null)
     {
         global $config;
+        self::$lastSmsError = '';
         // the default depends on the transport: 30 seconds for a router (MikrotikSendSMS's own), 3000 ms for an HTTP gateway
         $routerSms = !empty($config['sms_url']) && strlen($config['sms_url']) > 4 && substr($config['sms_url'], 0, 4) != "http";
         if ($timeout === null) {
@@ -94,6 +120,7 @@ class Message
         }
         run_hook('send_sms', [$phone, $txt]); #HOOK
         if (empty($config['sms_url'])) {
+            self::$lastSmsError = Lang::T('No SMS gateway is set up: add its address in Settings > SMS.');
             return false;
         }
         if (strlen($config['sms_url']) > 4 && substr($config['sms_url'], 0, 4) != "http") {
@@ -116,6 +143,7 @@ class Message
                 // 408: the router did not answer in time; the message may have been sent, so it is never retried here
                 $unknown = $e->getCode() === 408 ? ' (' . Lang::T('delivery unknown, not resent') . ')' : '';
                 self::logMessage('MikroTikSMS', $phone, $txt, 'Error', $e->getMessage() . $unknown);
+                self::$lastSmsError = $e->getMessage() . $unknown;
                 return false;
             }
             // confirmed by the router: delivered, even if the success line cannot be logged
@@ -128,15 +156,21 @@ class Message
             $ms = ['ms' => Http::timeoutMs($timeout)]; // converted once; passed on as milliseconds
             $response = Http::getData($smsurl, [], $ms, $ms, $httpError, $httpStatus, false); // failures are logged below
             if ($httpError === '' && ($httpStatus < 200 || $httpStatus > 299)) {
-                $httpError = 'HTTP ' . $httpStatus; // the gateway did not accept the message: any status but 2xx (an empty 204 is fine)
+                // the gateway answered but did not accept the message (any status but 2xx; an empty 204 is fine): its answer says why
+                $reason = self::gatewayReason($response, 'HTTP ' . $httpStatus);
+                self::logMessage('SMS HTTP Request', $phone, $txt, 'Error', 'HTTP ' . $httpStatus . ($reason !== 'HTTP ' . $httpStatus ? ': ' . $reason : ''));
+                self::$lastSmsError = $reason;
+                return false;
             }
             if ($httpError !== '') {
                 // the gateway was not reached or did not answer in time: the text is cURL's error, not the gateway's answer
                 self::logMessage('SMS HTTP Request', $phone, $txt, 'Error', $httpError);
+                self::$lastSmsError = Lang::T('The SMS gateway could not be reached') . ': ' . $httpError;
                 return false;
             }
         } catch (Throwable $e) {
             self::logMessage('SMS HTTP Request', $phone, $txt, 'Error', $e->getMessage());
+            self::$lastSmsError = $e->getMessage();
             return false;
         }
         // accepted by the gateway: delivered, even if the success line cannot be logged
@@ -202,9 +236,13 @@ class Message
     }
 
     /** Returns the gateway's answer (or true) when the message was handed over, false when it was not. $timeout: seconds for the gateway */
+    /** Why the last sendWhatsapp() returned false, as $lastSmsError is for SMS ('' when it did not fail) */
+    public static $lastWhatsappError = '';
+
     public static function sendWhatsapp($phone, $txt, $timeout = 3000)
     {
         global $config;
+        self::$lastWhatsappError = '';
         if (empty($txt)) {
             return false;
         }
@@ -212,6 +250,7 @@ class Message
         run_hook('send_whatsapp', [$phone, $txt]); // HOOK
 
         if (empty($config['wa_url'])) {
+            self::$lastWhatsappError = Lang::T('No WhatsApp gateway is set up: add its address in Settings > WhatsApp.');
             return false;
         }
         $waurl = str_replace('[number]', urlencode(Lang::phoneFormat($phone)), $config['wa_url']);
@@ -221,15 +260,21 @@ class Message
             $ms = ['ms' => Http::timeoutMs($timeout)]; // converted once; passed on as milliseconds
             $response = Http::getData($waurl, [], $ms, $ms, $httpError, $httpStatus, false); // failures are logged below
             if ($httpError === '' && ($httpStatus < 200 || $httpStatus > 299)) {
-                $httpError = 'HTTP ' . $httpStatus; // the gateway did not accept the message: any status but 2xx (an empty 204 is fine)
+                // the gateway answered but did not accept the message (any status but 2xx; an empty 204 is fine): its answer says why
+                $reason = self::gatewayReason($response, 'HTTP ' . $httpStatus);
+                self::logMessage('WhatsApp HTTP Request', $phone, $txt, 'Error', 'HTTP ' . $httpStatus . ($reason !== 'HTTP ' . $httpStatus ? ': ' . $reason : ''));
+                self::$lastWhatsappError = $reason;
+                return false;
             }
             if ($httpError !== '') {
                 // the gateway was not reached or did not answer in time: the text is cURL's error, not the gateway's answer
                 self::logMessage('WhatsApp HTTP Request', $phone, $txt, 'Error', $httpError);
+                self::$lastWhatsappError = Lang::T('The WhatsApp gateway could not be reached') . ': ' . $httpError;
                 return false;
             }
         } catch (Throwable $e) {
             self::logMessage('WhatsApp HTTP Request', $phone, $txt, 'Error', $e->getMessage());
+            self::$lastWhatsappError = $e->getMessage();
             return false;
         }
         // accepted by the gateway: delivered, even if the success line cannot be logged

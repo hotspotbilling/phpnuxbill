@@ -25,7 +25,14 @@ if (!$isCli) {
     }
 }
 
-$d = ORM::for_table('tbl_user_recharges')->where('status', 'on')->whereNotEqual('customer_id', '0')->find_many();
+$day7 = date('Y-m-d', strtotime("+7 day"));
+$day3 = date('Y-m-d', strtotime("+3 day"));
+$day1 = date('Y-m-d', strtotime("+1 day"));
+
+// only the recharges that expire on a reminder day: the loop below skips every other one, so loading every active recharge
+// of the site (as this did) only cost memory
+$d = ORM::for_table('tbl_user_recharges')->where('status', 'on')->whereNotEqual('customer_id', '0')
+    ->where_in('expiration', [$day1, $day3, $day7])->find_many();
 
 run_hook('cronjob_reminder'); #HOOK
 
@@ -39,9 +46,6 @@ while ($row = $statement->fetch(PDO::FETCH_ASSOC)) {
 }
 
 
-$day7 = date('Y-m-d', strtotime("+7 day"));
-$day3 = date('Y-m-d', strtotime("+3 day"));
-$day1 = date('Y-m-d', strtotime("+1 day"));
 print_r([$day1, $day3, $day7]);
 
 
