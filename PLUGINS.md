@@ -190,8 +190,13 @@ An array of declarations. Each entry is a string (an `admin` route) or an object
 
 | Key | Required | Notes |
 |---|---|---|
-| `function` | **yes** | A plain PHP function name that needs no arguments and is defined under `system/plugin/` |
+| `function` | **yes** | A plain PHP function name that needs no arguments and is defined under `system/plugin/`, or a path under one, such as `acme/portal` |
 | `access` | no, default `admin` | `admin`, `customer` or `public` (see *Declaring what a URL may call*) |
+
+A path gives one section of a function its own access. `acme` is a staff menu, so every `plugin/acme/...` address needs a
+staff sign-in; declaring `{"function": "acme/portal", "access": "public"}` lets `plugin/acme/portal/...` through to `acme()`
+without one, for a portal with its own sign-in. The longest declared path that an address starts with decides, and every page
+under a `public` path must check its own sign-in.
 
 ### `menus` (or `register_menu()` / `register_submenu()` in PHP)
 

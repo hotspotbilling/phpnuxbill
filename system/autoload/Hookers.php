@@ -98,7 +98,10 @@ function license_has($slug, $feature, $type = 'plugin')
  * Declare a function a plugin page, webhook or API entry point: ?_route=plugin/<function> may run it.
  * Menu functions (register_menu / register_submenu, or "menus" in plugin.json) are allowed without this.
  *
- * @param string $function PHP function name, no arguments required
+ * @param string $function PHP function name, no arguments required; or a path under a function, "fn/section", to give
+ *                         the pages of that section their own access (the longest declared path that the address starts
+ *                         with decides, before the function's own access): a menu function whose staff pages are 'admin'
+ *                         can open "fn/portal" to its own sign-in with 'public'
  * @param string $access   who may call it, checked by the core before the function runs:
  *                         'admin'    a signed-in staff member (_admin())
  *                         'customer' a signed-in customer (_auth())
@@ -111,12 +114,24 @@ function register_route($function, $access = 'admin')
 {
     global $route_registered;
     $function = (string) $function;
-    if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $function)) {
+    if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*(\/[A-Za-z0-9_-]+)*$/', $function)) {
         return;
     }
-    // PHP function names are case-insensitive (plugin/ADMIN_ACTION runs admin_action()), so the registry is too
-    $function = strtolower($function);
+    // PHP function names are case-insensitive (plugin/ADMIN_ACTION runs admin_action()), so the function part of the registry is
+    // too. A path's sections keep their case: the plugin reads them as typed, and matching "fn/Portal" to a public "fn/portal"
+    // would open a page its handler may not treat as the portal
+    $function = plugin_route_key($function);
     $route_registered[$function] = in_array($access, ['admin', 'customer', 'public'], true) ? $access : 'admin';
+}
+
+/**
+ * A route as the registry keys it: the function name in lower case (PHP's own rule for names), the sections after it as given.
+ */
+function plugin_route_key($path)
+{
+    $parts = explode('/', (string) $path, 2);
+    $parts[0] = strtolower($parts[0]);
+    return implode('/', $parts);
 }
 
 /**
@@ -138,6 +153,41 @@ function plugin_route_access($function)
         }
     }
     return null;
+}
+
+/**
+ * How the address plugin/<path> may be reached when a path route (register_route('fn/section', ...)) covers it: the
+ * longest declared path that $path is, or starts with followed by "/". Null when no path route covers it (the function's
+ * own access then decides, see plugin_route_access()). $path is the function and the address's segments as they came,
+ * joined by "/": an empty segment ("fn/portal//x") matches no path route (nor does "fn/portal//"), a single trailing "/" is ignored. The function name is matched in any case, the
+ * sections exactly.
+ */
+function plugin_route_access_path($path)
+{
+    global $route_registered;
+    // sections compared as typed (see register_route): an address that differs only in case is not under the path route, and
+    // gets the function's own access
+    // a trailing "/" (plugin/acme/portal/) is the same page; an empty segment inside the path is not under any path route
+    $path = plugin_route_key($path);
+    if (strpos($path, '//') !== false) { // looked for before trimming: "fn/portal//" has an empty segment
+        return null;
+    }
+    $path = preg_replace('#/$#', '', $path);
+    if ($path === '') {
+        return null;
+    }
+    $best = null;
+    $bestLen = -1;
+    foreach ((array) $route_registered as $declared => $access) {
+        if (strpos($declared, '/') === false || strlen($declared) <= $bestLen) {
+            continue;
+        }
+        if ($path === $declared || strpos($path, $declared . '/') === 0) {
+            $best = $access;
+            $bestLen = strlen($declared);
+        }
+    }
+    return $best;
 }
 
 /**

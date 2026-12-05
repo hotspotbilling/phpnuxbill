@@ -26,8 +26,16 @@ if ($pluginFunction !== '' && function_exists($pluginFunction)) {
         && $reflection->getNumberOfRequiredParameters() === 0;
 }
 if ($pluginRunnable) {
-    $routeAccess = plugin_route_access($pluginFunction);
-    if ($routeAccess === null) {
+    // a path route ("fn/section", see register_route) decides for the pages under it; otherwise the function's own access
+    $routePath = implode('/', array_merge([$pluginFunction], array_slice((array) $routes, 2)));
+    // an empty segment inside the address (plugin/acme/admin//export) matches no path route, and would otherwise get the
+    // function's own access, which may be looser than the section's: such an address is refused, never run (a trailing "/"
+    // is the same page and stays allowed)
+    $emptySegment = strpos($routePath, '//') !== false; // looked for before any trimming: "fn/admin//" is refused too
+    $routeAccess = $emptySegment ? null : (plugin_route_access_path($routePath) ?? plugin_route_access($pluginFunction));
+    if ($emptySegment) {
+        $pluginRunnable = false;
+    } elseif ($routeAccess === null) {
         if (($config['plugin_routes_mode'] ?? 'warn') === 'enforce') {
             $pluginRunnable = false;
             if ($_app_stage != 'Live') {
