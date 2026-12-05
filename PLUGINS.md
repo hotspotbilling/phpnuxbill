@@ -216,6 +216,7 @@ An array of menu entries. The core registers them in order, **after** your main 
 | `badge` | no | string | none | A function of the plugin that gives the badge each time the menu is drawn, in place of `label` and `color`: a label (`3`), `[label, colour]`, or a list of those for several badges (an array of exactly two plain values is one `[label, colour]`, so two badges without a colour are `[['3'], ['7']]`). Return `''` for none. It is called only when the menu is shown to the signed-in user, on every page, so keep it quick (cache a count) |
 | `auth` | no | array of roles | everyone | `SuperAdmin`, `Admin`, `Report`, `Agent`, `Sales`, `Asset`, `Support`. Empty means all |
 | `feature` | no | string | none | Show this entry only when the plugin's licence unlocks that feature (see *Licence tiers*) |
+| `active` | no | array of paths | none | Other pages that highlight this entry, for a section whose pages are not under its `function`: `["acme/reports", "acme/export"]` highlights it on `plugin/acme/reports/...` too. Only the highlight: it gives no access |
 
 ### What can move into PHP
 

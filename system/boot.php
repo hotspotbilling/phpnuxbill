@@ -354,7 +354,15 @@ try {
             if (count($menu['auth']) > 0 && !in_array($admin['user_type'], $menu['auth'])) {
                 continue;
             }
-            $menu['_active'] = ($routePath == $menu['function']) || ('plugin/' . $menu['function'] == $routePath) || (strpos($routePath, 'plugin/' . $menu['function'] . '/') === 0) || ($routes[1] == $menu['function']) || ($routes[0] == $menu['function']) || (
+            // "active" (plugin.json): other plugin paths whose pages highlight this entry too
+            $alsoActive = false;
+            foreach ((array) ($menu['active'] ?? []) as $activePath) {
+                if ($routePath === 'plugin/' . $activePath || strpos($routePath, 'plugin/' . $activePath . '/') === 0) {
+                    $alsoActive = true;
+                    break;
+                }
+            }
+            $menu['_active'] = $alsoActive || ($routePath == $menu['function']) || ('plugin/' . $menu['function'] == $routePath) || (strpos($routePath, 'plugin/' . $menu['function'] . '/') === 0) || ($routes[1] == $menu['function']) || ($routes[0] == $menu['function']) || (
                 in_array($menu['function'], ['hotspot_merchantAdmin']) &&
                 stripos($routes[1], $menu['function']) === 0
             );

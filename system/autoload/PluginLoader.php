@@ -246,6 +246,8 @@ class PluginLoader
                     if (!is_array($auth)) {
                         $auth = [];
                     }
+                    global $menu_registered;
+                    $before = count((array) $menu_registered);
                     if ($type === 'submenu') {
                         $parent = $mi['parent'] ?? '';
                         if ($parent !== '' && $function !== '') {
@@ -255,6 +257,13 @@ class PluginLoader
                         if ($function !== '') {
                             register_menu($name, $admin, $function, $position, $icon, $label, $color, $auth, $badge);
                         }
+                    }
+                    // "active": other pages that highlight this entry in the menu (a section whose pages are not under the
+                    // entry's own path), as plugin paths such as "acme/reports"; only the highlight, not access
+                    if (count((array) $menu_registered) > $before && !empty($mi['active']) && is_array($mi['active'])) {
+                        $menu_registered[$before]['active'] = array_values(array_filter($mi['active'], function ($p) {
+                            return is_string($p) && preg_match('/^[A-Za-z_][A-Za-z0-9_]*(\/[A-Za-z0-9_-]+)*$/', $p);
+                        }));
                     }
                 }
             }

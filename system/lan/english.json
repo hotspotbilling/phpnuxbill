@@ -6255,5 +6255,22 @@
     "Print___Send_Voucher": "Print / Send Voucher",
     "Reprint_Voucher": "Reprint Voucher",
     "Payment_received": "Payment received",
-    "Your_vouchers_are_ready__Go_back_to_the_app_to_see_and_print_them_": "Your vouchers are ready. Go back to the app to see and print them."
+    "Your_vouchers_are_ready__Go_back_to_the_app_to_see_and_print_them_": "Your vouchers are ready. Go back to the app to see and print them.",
+    "Voucher_Sales_Paid_at_Checkout": "Voucher Sales Paid at Checkout",
+    "Search_reference_or_seller___": "Search reference or seller...",
+    "Commission_Kept": "Commission Kept",
+    "Paid_to_You": "Paid to You",
+    "Paid__delivered": "Paid, delivered",
+    "Not_received": "Not received",
+    "Due": "Due",
+    "Awaiting_payment": "Awaiting payment",
+    "Only_when_you_received_this_payment_yourself__Mark_it_paid_and_make_the_vouchers_": "Only when you received this payment yourself. Mark it paid and make the vouchers?",
+    "Mark_as_paid": "Mark as paid",
+    "Mark_paid": "Mark paid",
+    "Enrolled": "Enrolled",
+    "Stamp_Earned": "Stamp Earned",
+    "Search_code__plan_or_ID": "Search code, plan or ID",
+    "Per_page": "Per page",
+    "No_vouchers_yet_": "No vouchers yet.",
+    "Search_PIN__serial__value_or_user": "Search PIN, serial, value or user"
 }
