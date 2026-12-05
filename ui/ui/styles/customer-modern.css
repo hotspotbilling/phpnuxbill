@@ -313,6 +313,7 @@ body.cm-chrome.modern-skin-dark .sidebar-menu > li > a > .pull-right-container {
   align-items: center;
   margin: 0 0 0 auto;
   padding-left: 8px;
+  gap: 4px; /* several badges on one entry */
   right: auto;
   top: auto;
 }
