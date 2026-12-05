@@ -4,7 +4,7 @@
 <head>
     <title>{$_title}</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="shortcut icon" type="image/x-icon" href="{$app_url}/ui/ui/images/favicon.ico">
+    <link rel="icon" href="{$_favicon}">
     <style>
         .ukuran {
             size: A4;
@@ -61,6 +61,8 @@
 <body>
     <page size="A4">
         <form method="post" action="{Text::url('')}plan/print-voucher/" class="no-print">
+            {* one Add Vouchers batch: kept when the print settings are changed, so only that batch is printed again *}
+            {if $made neq ''}<input type="hidden" name="made" value="{$made|escape}">{/if}
             <table width="100%" border="0" cellspacing="0" cellpadding="1" class="btn btn-default btn-sm">
                 <tr>
                     <td>From ID &gt; <input type="text" name="from_id" style="width:40px" value="{$from_id}"> limit

@@ -13,6 +13,22 @@ $action = $routes['1'];
 $ui->assign('_admin', $admin);
 
 $appUrl = APP_URL;
+// the most vouchers made in one go (the form says so, and voucher-post refuses more)
+$voucherMax = 5000;
+// The voucher ids an Add Vouchers form created (voucher-post records them under the form's hash, kept a day), or null when there is
+// no such record or it is older than a day (judged from the record's own time, not left to the cleanup that removes old records)
+$voucherFormIds = function ($hash) {
+    if (!is_string($hash) || !preg_match('/^[0-9a-f]{40}$/', $hash)) {
+        return null;
+    }
+    $rec = ORM::for_table('tbl_appconfig')->where('setting', 'voucher_form_' . $hash)->find_one();
+    $v = $rec ? json_decode((string) $rec['value'], true) : null;
+    if (!is_array($v) || (int) ($v['at'] ?? 0) < time() - 86400 || !is_array($v['ids'] ?? null)) {
+        return null;
+    }
+    $ids = array_values(array_filter(array_map('intval', $v['ids'])));
+    return $ids ?: null;
+};
 
 $select2_customer = <<<EOT
 <script>
@@ -45,22 +61,100 @@ switch ($action) {
         foreach ($turs as $tur) {
             $p = ORM::for_table('tbl_plans')->findOne($tur['plan_id']);
             if ($p) {
-                $c = ORM::for_table('tbl_customers')->findOne($tur['customer_id']);
+                // a voucher-only recharge (customer ID 0, from a voucher redeemed on its own) has no customer row: it is sent as the
+                // voucher code, as it was when redeemed
+                $c = (int) $tur['customer_id'] === 0 ? Package::voucherCustomer($tur) : ORM::for_table('tbl_customers')->findOne($tur['customer_id']);
                 if ($c) {
-                    $dvc = Package::getDevice($p);
-                    if ($_app_stage != 'Demo') {
-                        if (file_exists($dvc)) {
-                            require_once $dvc;
-                            if (method_exists($dvc, 'sync_customer')) {
-                                (new $p['device'])->sync_customer($c, $p);
-                            } else {
-                                (new $p['device'])->add_customer($c, $p);
-                            }
-                        } else {
-                            new Exception(Lang::T("Devices Not Found"));
+                    // each customer on its own: one the router refuses (or that cannot be reached) is listed, and the rest go on
+                    // a switched-off router is not sent anything; its customers stay active and are synced once it is on again
+                    try {
+                        // resolve the device first: a legacy plan has no device until getDevice() fills it in, and the checks read it
+                        // (whether the router is disabled is checked below, on the recharge's own router once it is resolved)
+                        $dvc = $_app_stage != 'Demo' ? Package::getDevice($p) : null;
+                        // as the per-customer Sync: a voucher plan has no account on a device (its add_customer() would issue a new voucher), and
+                        // a recharge past its expiry (the cron has not switched it off yet) is not given its access back
+                        if ((string) $p['device'] === 'Voucher') {
+                            continue;
                         }
+                        if (strtotime($tur['expiration'] . ' ' . $tur['time']) <= time()) {
+                            $log .= "SKIPPED (expired) : $tur[username], $tur[namebp], $tur[type], $tur[routers]<br>";
+                            continue;
+                        }
+                        // a delete that did not finish taking the access off: not given it back (delete it again to finish)
+                        if (ORM::for_table('tbl_appconfig')->where('setting', 'rm_pending_' . (int) $tur['id'])->find_one()) {
+                            $log .= "SKIPPED (being deleted) : $tur[username], $tur[namebp], $tur[type], $tur[routers]<br>";
+                            continue;
+                        }
+                        $syncRes = null;
+                        if ($_app_stage != 'Demo') {
+                            if (!file_exists($dvc)) {
+                                throw new Exception(Lang::T("Devices Not Found"));
+                            }
+                            require_once $dvc;
+                            // under the lock a plan delete holds through its removal, and with the recharge read again: one deleted (or
+                            // being deleted) since the list was read is not given its access back
+                            if (!Package::syncHold($tur, $why)) {
+                                $log .= ($why === 'busy' ? 'SKIPPED (being changed, try again)' : 'SKIPPED (changed meanwhile)') . " : $tur[username], $tur[namebp], $tur[type], $tur[routers]<br>";
+                                continue;
+                            }
+                            try {
+                                // syncHold() checks the recharge is still active, not that it still has the plan read before the lock,
+                                // nor that the plan was not edited since: both are read again here, so the device is sent the plan as
+                                // it is now (a recharge moved to another plan meanwhile is left to its next sync)
+                                $now = ORM::for_table('tbl_user_recharges')->find_one((int) $tur['id']);
+                                if (!$now || (int) $now['plan_id'] !== (int) $tur['plan_id'] || (int) $now['customer_id'] !== (int) $tur['customer_id']) {
+                                    throw new Exception('changed meanwhile', 409);
+                                }
+                                $p = ORM::for_table('tbl_plans')->findOne($tur['plan_id']);
+                                if (!$p) {
+                                    throw new Exception('PLAN NOT FOUND', 409);
+                                }
+                                // the router of the recharge as read under the lock: a plan moved since neither redirects nor skips it
+                                $dvc = Package::getDevice($p); // first: a legacy plan's device is filled in, which the router choice reads
+                                $p = Package::onRechargeRouter($p, $now);
+                                // the recharge's own router (resolved just above): a switched-off one is not sent anything; its
+                                // customers stay active and are synced once it is on again
+                                if (Package::routerOff($p)) {
+                                    throw new Exception('router is disabled', 409);
+                                }
+                                if ((string) $p['device'] === 'Voucher') {
+                                    throw new Exception('the plan was changed meanwhile (voucher plan)', 409);
+                                }
+                                if (!file_exists($dvc)) {
+                                    throw new Exception(Lang::T("Devices Not Found"));
+                                }
+                                require_once $dvc;
+                                // the customer as it is now (read under the lock)
+                                if ((int) $tur['customer_id'] > 0) {
+                                    $c = ORM::for_table('tbl_customers')->findOne($tur['customer_id']);
+                                    if (!$c) {
+                                        throw new Exception('Customer NOT FOUND');
+                                    }
+                                } else {
+                                    $c = Package::voucherCustomer($now); // the voucher as it is now: its code is the account name
+                                }
+                                // a username change still waiting for this device is sent first (as the customer's own Sync does): the
+                                // account there has the old name, and would otherwise be left beside a new one
+                                if ((int) $tur['customer_id'] > 0) {
+                                    Package::replayPendingRenames($p, (int) $tur['customer_id']);
+                                }
+                                $dev = new $p['device'];
+                                $syncRes = method_exists($dev, 'sync_customer') ? $dev->sync_customer($c, $p) : $dev->add_customer($c, $p);
+                            } finally {
+                                Package::syncRelease($tur);
+                            }
+                        }
+                        if (is_string($syncRes) && $syncRes !== '') {
+                            // the device did its main work and reports a step left over (a result string): listed apart, never as DONE
+                            $log .= "PARTIAL : $tur[username], $tur[namebp], $tur[type], $tur[routers]: " . htmlspecialchars($syncRes) . "<br>";
+                            continue;
+                        }
+                        $log .= "DONE : $tur[username], $tur[namebp], $tur[type], $tur[routers]<br>";
+                    } catch (Throwable $e) {
+                        // code 207: the device saved the customer but a cleanup step was refused; listed apart, never retried with add_customer()
+                        $state = $e->getCode() === 207 ? 'PARTIAL' : ($e->getCode() === 409 ? 'SKIPPED' : 'FAILED'); // 409: no matching active recharge
+                        $log .= "$state : $tur[username], $tur[namebp], $tur[type], $tur[routers]: " . htmlspecialchars($e->getMessage()) . "<br>";
                     }
-                    $log .= "DONE : $tur[username], $ptur[namebp], $tur[type], $tur[routers]<br>";
                 } else {
                     $log .= "Customer NOT FOUND : $tur[username], $tur[namebp], $tur[type], $tur[routers]<br>";
                 }
@@ -175,6 +269,9 @@ switch ($action) {
         if (!in_array($admin['user_type'], ['SuperAdmin', 'Admin', 'Agent', 'Sales'])) {
             _alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
         }
+        if (!Csrf::check(_post('csrf_token'))) {
+            r2(getUrl('plan/recharge'), 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
+        }
         $id_customer = _post('id_customer');
         $server = _post('server');
         $planId = _post('plan');
@@ -189,6 +286,11 @@ switch ($action) {
             Package::createInvoice($in);
             $ui->display('admin/plan/invoice.tpl');
             die();
+        }
+        // a form whose one-time value is no longer issued (older than an hour, or never issued): its "done" mark may have been
+        // dropped from the session, so a resend of a recharge already made could not be told apart. Refused: open the form again
+        if (!App::checkToken($svoucher)) {
+            r2(getUrl('plan/recharge'), 'e', Lang::T('This recharge form has expired. Open it again.'));
         }
 
         $msg = '';
@@ -346,18 +448,87 @@ switch ($action) {
         $d = ORM::for_table('tbl_user_recharges')->find_one($id);
         if ($d) {
             run_hook('delete_customer_active_plan'); #HOOK
+            $rmKey = 'rm_pending_' . (int) $d['id'];
+            // the customer's credential lock (the one Sync and a password change take) is held from the pending mark until the recharge
+            // is gone: nothing can send the access back in between. Released when the request ends, whatever path it takes
+            if (!Package::passwordLock((int) $d['customer_id'], true, 10)) {
+                r2(getUrl('plan/list'), 'e', Lang::T('The customer is being changed by another request right now. Try again in a moment.'));
+            }
+            $lockCid = (int) $d['customer_id'];
+            register_shutdown_function(function () use ($lockCid) {
+                Package::passwordLock($lockCid, false);
+            });
+            // read again under the lock: a recharge deleted, or moved to another customer, since it was first read is not removed
+            // from what was read then. Its plan and customer as they are now are what the device is sent
+            $d = ORM::for_table('tbl_user_recharges')->find_one($id);
+            if (!$d || (int) $d['customer_id'] !== $lockCid) {
+                r2(getUrl('plan/list'), 'e', Lang::T('This plan was changed meanwhile. Open the list again.'));
+            }
             $p = ORM::for_table('tbl_plans')->find_one($d['plan_id']);
             $c = User::_info($d['customer_id']);
             $dvc = Package::getDevice($p);
-            if ($_app_stage != 'Demo') {
+            // (a recharge whose plan no longer exists has no device to take it off, as the customer delete does: only the row goes)
+            if ($_app_stage != 'Demo' && $p) {
                 if (file_exists($dvc)) {
                     require_once $dvc;
-                    (new $p['device'])->remove_customer($c, $p);
+                    // marked as being removed before the device is touched: Sync and a password change do not send the access back
+                    // while it is taken off. Not recorded (or not readable back): nothing is removed
+                    try {
+                        if (!ORM::for_table('tbl_appconfig')->where('setting', $rmKey)->find_one()) {
+                            $mk = ORM::for_table('tbl_appconfig')->create();
+                            $mk->setting = $rmKey;
+                            $mk->value = (string) time();
+                            $mk->save();
+                        }
+                        $marked = (bool) ORM::for_table('tbl_appconfig')->where('setting', $rmKey)->find_one();
+                    } catch (Throwable $e) {
+                        $marked = false;
+                    }
+                    if (!$marked) {
+                        r2(getUrl('plan/list'), 'e', Lang::T('The plan was not deleted: its removal could not be recorded. Try again.'));
+                    }
+                    $partial = null;
+                    try {
+                        // the account is on the router this recharge was made for (a plan moved since names another), and a
+                        // username change still waiting for that device is sent first, so the removal finds the account that has
+                        // access (a refused rename throws: nothing is deleted), as the customer's own deactivation does
+                        $rp = Package::onRechargeRouter($p, $d);
+                        if ((int) $d['customer_id'] > 0) {
+                            Package::replayPendingRenames($rp, (int) $d['customer_id']);
+                        }
+                        $r = (new $p['device'])->remove_customer($c, $rp);
+                        if (is_string($r) && $r !== '') {
+                            $partial = $r; // MikrotikPppoe returns what it could not finish
+                        }
+                    } catch (Exception $e) {
+                        // code 207: done on the router except a later step it refused: logged, and the action stands
+                        if ($e->getCode() !== 207) {
+                            throw $e;
+                        }
+                        $partial = $e->getMessage();
+                    }
+                    if ($partial !== null) {
+                        // the access may still be usable (a static address not blocked, a fixed IP not cleared) and nothing else retries
+                        // a deleted recharge: it is kept, so the removal can be tried again
+                        try {
+                            _log('[' . $c['username'] . '] remove incomplete, recharge kept: ' . $partial, 'Router');
+                        } catch (Throwable $ignored) {
+                        }
+                        // the pending mark stays (written above): Sync does not send its access back meanwhile
+                        r2(getUrl('plan/list'), 'w', Lang::T('The router did not finish taking the access off, so the plan was not deleted') . ': ' . htmlspecialchars($partial, ENT_QUOTES));
+                    }
                 } else {
-                    new Exception(Lang::T("Devices Not Found"));
+                    // live mode: the access cannot be taken off without the driver, so nothing is deleted (the recharge is kept for
+                    // an admin to delete again once the device is there)
+                    r2(getUrl('plan/list'), 'e', Lang::T('Devices Not Found') . ': ' . htmlspecialchars((string) $p['device'], ENT_QUOTES) . '. ' . Lang::T('The plan was not deleted.'));
                 }
             }
-            $d->delete();
+            // the mark goes only once the recharge is gone (a failed delete throws and keeps it)
+            if ($d->delete() === false) {
+                r2(getUrl('plan/list'), 'e', Lang::T('The access was taken off, but the plan could not be deleted. Try again.'));
+            }
+            ORM::for_table('tbl_appconfig')->where('setting', $rmKey)->delete_many();
+            Package::passwordLock((int) $d['customer_id'], false);
             _log('[' . $admin['username'] . ']: ' . 'Delete Plan for Customer ' . $c['username'] . '  [' . $in['plan_name'] . '][' . Lang::moneyFormat($in['price']) . ']', $admin['user_type'], $admin['id']);
             r2(getUrl('plan/list'), 's', Lang::T('Data Deleted Successfully'));
         }
@@ -391,6 +562,13 @@ switch ($action) {
         if ($msg == '') {
             run_hook('edit_customer_plan'); // Hook 
 
+            // whether the recharge had access before this edit (on, and not past its expiry): only then is its old plan given back
+            // when the new one is refused. One that was off (or expired) is never provisioned by a rollback
+            // the recharge's own expiry before this edit (not the one submitted for the new plan): checked again against the time
+            // right before a rollback gives the old access back, so access that ran out meanwhile is not restored
+            $oldExpiryAt = strtotime($d['expiration'] . ' ' . $d['time']);
+            $oldEntitled = $d['status'] == 'on' && $oldExpiryAt > time();
+
             $d->expiration = $expiration;
             $d->time = $time;
 
@@ -399,28 +577,192 @@ switch ($action) {
             }
 
             $p = null;
+            $routerMoved = false;
+            // the router the recharge's access is on now, read before $d->routers is changed below: the old account is taken off,
+            // and given back on a rollback, there (not on whatever router the old plan names now)
+            $origTur = ['routers' => (string) $d['routers']];
             if ($oldPlanID != $id_plan) {
                 $d->plan_id = $newPlan['id'];
                 $d->namebp = $newPlan['name_plan'];
+                // the new plan's router by its id, taken before the device is called: a rename meanwhile is followed from this
+                $newRouterId = Package::routerId($newPlan['routers']);
+                // the router the recharge is saved with, active or not (provisioning below is only for an active one); a change
+                // between plans of the same router keeps the value the recharge has
+                if ((string) $newPlan['routers'] !== (string) $d['routers']) {
+                    $d->routers = $newPlan['routers'];
+                    $routerMoved = true;
+                }
 
                 if ($d['status'] == 'on') {
+                    // the new plan's driver found and loaded before anything is taken off the old router: a missing one stops here,
+                    // with the customer's access left as it was
+                    $newDvc = Package::getDevice($newPlan);
+                    if ($_app_stage != 'Demo') {
+                        if (!file_exists($newDvc)) {
+                            throw new Exception(Lang::T("Devices Not Found"));
+                        }
+                        require_once $newDvc;
+                        if (!class_exists((string) $newPlan['device'])) {
+                            throw new Exception(Lang::T("Devices Not Found"));
+                        }
+                    }
+                    // the customer's lock a plan delete holds from its pending mark until the recharge is gone, held from here until
+                    // the recharge is saved: a delete cannot take the access off between the old access going and the new one being
+                    // added, and one that ran before this is seen in the recharge read again under it. Released when the request ends
+                    $editLockCid = (int) $d['customer_id'];
+                    if (!Package::passwordLock($editLockCid, true, 10)) {
+                        r2(getUrl('plan/edit/') . $id, 'e', Lang::T('The customer is being changed by another request right now. Try again in a moment.'));
+                    }
+                    // released once: by the explicit release below, or at shutdown when the request ends before it
+                    $editLockHeld = true;
+                    $editUnlock = function () use ($editLockCid, &$editLockHeld) {
+                        if ($editLockHeld) {
+                            $editLockHeld = false;
+                            Package::passwordLock($editLockCid, false);
+                        }
+                    };
+                    register_shutdown_function($editUnlock);
+                    $turNow = ORM::for_table('tbl_user_recharges')->find_one((int) $d['id']);
+                    if (!$turNow || (int) $turNow['customer_id'] !== $editLockCid || (string) $turNow['plan_id'] !== (string) $oldPlanID
+                        || (string) $turNow['routers'] !== $origTur['routers']
+                        || ORM::for_table('tbl_appconfig')->where('setting', 'rm_pending_' . (int) $d['id'])->find_one()) {
+                        $editUnlock();
+                        r2(getUrl('plan/list'), 'e', Lang::T('This plan was changed meanwhile. Open the list again.'));
+                    }
+                    // an account the customer already has on the new router (another active recharge of the same kind there): a
+                    // refused add is rolled back by sending that recharge's own plan again, never by removing the account. Read before
+                    // the old access is taken off, so a failed lookup leaves the customer's access as it was
+                    $destOther = $routerMoved ? ORM::for_table('tbl_user_recharges')->where('customer_id', $d['customer_id'])
+                        ->where('routers', $newPlan['routers'])->where('type', $newPlan['type'])->where('status', 'on')
+                        ->where_not_equal('id', $d['id'])->find_one() : null;
                     $p = ORM::for_table('tbl_plans')->find_one($oldPlanID);
                     $dvc = Package::getDevice($p);
+                    // the old plan as its device must be given it to reach the account: on the recharge's own router (read above)
+                    $p = Package::onRechargeRouter($p, $origTur);
                     if ($_app_stage != 'Demo') {
                         if (file_exists($dvc)) {
                             require_once $dvc;
                             $p['plan_expired'] = 0;
-                            (new $p['device'])->remove_customer($customer, $p);
+                            $partial = null;
+                            try {
+                                $r = (new $p['device'])->remove_customer($customer, $p);
+                                if (is_string($r) && $r !== '') {
+                                    $partial = $r; // MikrotikPppoe returns what it could not finish
+                                }
+                            } catch (Exception $e) {
+                                // code 207: done on the router except a later step it refused
+                                if ($e->getCode() !== 207) {
+                                    throw $e;
+                                }
+                                $partial = $e->getMessage();
+                            }
+                            if ($partial !== null) {
+                                try {
+                                    _log('[' . $customer['username'] . '] remove: ' . $partial, 'Router');
+                                } catch (Throwable $ignored) {
+                                }
+                                if ($routerMoved) {
+                                    // the access on the old router is not confirmed off (a step is left): the customer is not given the
+                                    // new router on top of it, and the recharge keeps pointing at the old one, as the customer delete does
+                                    r2(getUrl('plan/edit/') . $id, 'e', Lang::T('The old router did not finish taking the access off, so the plan was not moved') . ': ' . htmlspecialchars($partial, ENT_QUOTES));
+                                }
+                            }
                         } else {
                             throw new Exception(Lang::T("Devices Not Found"));
                         }
                     }
 
-                    $dvc = Package::getDevice($newPlan);
+                    $dvc = $newDvc;
                     if ($_app_stage != 'Demo') {
-                        if (file_exists($dvc)) {
-                            require_once $dvc;
-                            (new $newPlan['device'])->add_customer($customer, $newPlan);
+                        // the driver class loaded before anything was taken off (above): not looked for on disk again, so the add
+                        // always runs inside the rollback below
+                        if (class_exists((string) $newPlan['device'])) {
+                            // read again under the customer lock taken above: a recharge removed meanwhile is not given access
+                            if (!ORM::for_table('tbl_user_recharges')->find_one((int) $d['id'])) {
+                                r2(getUrl('plan/list'), 'e', Lang::T('This plan was changed meanwhile. Open the list again.'));
+                            }
+                            try {
+                                (new $newPlan['device'])->add_customer($customer, $newPlan);
+                            } catch (Throwable $e) { // an Error too: the old access is restored the same way
+                                // code 207: saved on the router, one later step refused (a fixed IP not cleared): the change stands, so it is
+                                // saved here too, and logged for the admins; any other error stops as before
+                                if ($e->getCode() !== 207) {
+                                    // the old plan's access was taken off above and the recharge is not saved (it still names the old
+                                    // plan): the old access is given back. If that fails too, the customer has neither, and Sync (which
+                                    // sends the recharge as saved, the old plan) is the way back
+                                    if ($p !== null && $_app_stage != 'Demo') {
+                                        // moved to another router: the refused (or unanswered) add may have made part of the account
+                                        // there. It is taken off the new router first, and the old access is given back only once that
+                                        // is confirmed, so the customer is never left with access on both routers
+                                        if ($routerMoved) {
+                                            $left = null;
+                                            $r = null;
+                                            try {
+                                                $destPlan = $destOther ? ORM::for_table('tbl_plans')->find_one($destOther['plan_id']) : null;
+                                                if ($destOther && !$destPlan) {
+                                                    $left = Lang::T('the plan of the recharge already on that router no longer exists');
+                                                } elseif ($destPlan) {
+                                                    // the account was there before this attempt: put back as its own recharge has it, but only
+                                                    // while that recharge is still entitled (read again: on, and not past its expiry now). One
+                                                    // that ran out meanwhile is not given access back (the cron takes it off as expired)
+                                                    $destNow = ORM::for_table('tbl_user_recharges')->find_one((int) $destOther['id']);
+                                                    $destEntitled = $destNow && $destNow['status'] == 'on'
+                                                        && strtotime($destNow['expiration'] . ' ' . $destNow['time']) > time();
+                                                    if ($destEntitled) {
+                                                        $dDvc = Package::getDevice($destPlan);
+                                                        if (!file_exists($dDvc)) {
+                                                            throw new Exception(Lang::T('Devices Not Found'));
+                                                        }
+                                                        require_once $dDvc;
+                                                        $r = (new $destPlan['device'])->add_customer($customer, $destPlan);
+                                                    }
+                                                } else {
+                                                    // made by this attempt: removed outright, not moved to an expired profile
+                                                    $cleanPlan = clone $newPlan;
+                                                    $cleanPlan['plan_expired'] = 0;
+                                                    $r = (new $newPlan['device'])->remove_customer($customer, $cleanPlan);
+                                                }
+                                                if (isset($r) && is_string($r) && $r !== '') {
+                                                    $left = $r;
+                                                }
+                                            } catch (Throwable $rmErr) {
+                                                $left = $rmErr->getMessage();
+                                            }
+                                            if ($left !== null) {
+                                                try {
+                                                    _log('[' . $customer['username'] . '] change plan incomplete: the new plan was refused (' . $e->getMessage() . ') and what it may have made on the new router could not be confirmed removed (' . $left . '), so the old access was not restored. Check the new router, then use Sync on the customer.', 'Router');
+                                                } catch (Throwable $ignored) {
+                                                }
+                                                throw new Exception($e->getMessage() . '. ' . Lang::T('The account could not be confirmed removed from the new router, so the old plan was not restored: check that router, then use Sync on the customer.'), (int) $e->getCode(), $e);
+                                            }
+                                        }
+                                        try {
+                                            if ($oldEntitled && $oldExpiryAt > time()) {
+                                                // the old plan as it is now, on the router the access was taken off (the recharge's own)
+                                                $restorePlan = ORM::for_table('tbl_plans')->find_one($oldPlanID);
+                                                if ($restorePlan) {
+                                                    Package::getDevice($restorePlan);
+                                                    $restorePlan = Package::onRechargeRouter($restorePlan, $origTur);
+                                                }
+                                                (new $p['device'])->add_customer($customer, $restorePlan ?: $p);
+                                            }
+                                        } catch (Throwable $restoreErr) {
+                                            try {
+                                                _log('[' . $customer['username'] . '] change plan incomplete: the new plan was refused (' . $e->getMessage() . ') and the old access could not be restored (' . $restoreErr->getMessage() . '). Use Sync on the customer to send the old plan again.', 'Router');
+                                            } catch (Throwable $ignored) {
+                                            }
+                                            throw new Exception($e->getMessage() . '. ' . Lang::T('The old plan could not be restored on its router either: use Sync on the customer to send it again.'), (int) $e->getCode(), $e);
+                                        }
+                                    }
+                                    throw $e;
+                                }
+                                // best effort: a log that cannot be written must not stop the plan change from being saved below
+                                try {
+                                    _log('[' . $customer['username'] . '] change plan' . ': ' . $e->getMessage(), 'Router');
+                                } catch (Throwable $ignored) {
+                                }
+                                $devicePartial = $e->getMessage(); // reported to the admin below; the customer is not told it is all done
+                            }
                         } else {
                             throw new Exception(Lang::T("Devices Not Found"));
                         }
@@ -428,11 +770,25 @@ switch ($action) {
                 }
             }
 
+            if ($routerMoved && empty($newRouterId)) {
+                // no router had the plan's name when it was read (renamed meanwhile): the plan as it is now says which router it is on
+                $freshPlan = ORM::for_table('tbl_plans')->where('id', $id_plan)->find_one();
+                if ($freshPlan && Package::routerId($freshPlan['routers'])) {
+                    $d->routers = $freshPlan['routers'];
+                }
+            }
             $planName = $d['namebp'];
             $d->save();
+            if ($routerMoved) {
+                // the router was renamed while this was saved: the row follows it (by id, see Package)
+                Package::followRename('tbl_user_recharges', $d->id(), (string) $newPlan['routers'], (int) $newPlan['id'], $newRouterId ?? null);
+            }
+            if (isset($editUnlock)) {
+                $editUnlock(); // saved: a delete waiting for the customer may go on
+            }
 
-            // Send  Notifications
-            if (isset($_POST['notify']) && $_POST['notify'] == true) {
+            // Send  Notifications (not while a router step is unfinished: the customer is not told the new plan is fully in place)
+            if (isset($_POST['notify']) && $_POST['notify'] == true && empty($devicePartial)) {
                 if ($oldPlanID != $id_plan) {
                     $oldPlan = ORM::for_table('tbl_plans')->find_one($oldPlanID);
                     $oldPlanName = $oldPlan ? $oldPlan['name_plan'] : 'Old Plan';
@@ -492,6 +848,11 @@ switch ($action) {
                         'method' => 'Message::addToInbox',
                         'args' => [$customer['id'], $subject, $notifyMessage, 'Admin']
                     ],
+                    'push' => [
+                        'enabled' => isset($_POST['push']),
+                        'method' => 'Message::sendPush',
+                        'args' => [$customer['id'], $subject, $notifyMessage]
+                    ],
                 ];
 
                 foreach ($channels as $channel => $message) {
@@ -508,6 +869,9 @@ switch ($action) {
 
             $price = isset($p['price']) ? Lang::moneyFormat($p['price']) : '';
             _log('[' . $admin['username'] . ']: Edit Plan for Customer ' . $d['username'] . ' to [' . $d['namebp'] . "][$price]", $admin['user_type'], $admin['id']);
+            if (!empty($devicePartial)) {
+                r2(getUrl('plan/list'), 'w', Lang::T('Data Updated, but the router update is incomplete') . ': ' . htmlspecialchars($devicePartial, ENT_QUOTES) . '. ' . Lang::T('Use Sync to send it again.'));
+            }
             r2(getUrl('plan/list'), 's', Lang::T('Data Updated Successfully'));
         } else {
             r2(getUrl('plan/edit/') . $id, 'e', $msg);
@@ -522,6 +886,47 @@ switch ($action) {
         $plan = _req('plan');
         $status = _req('status');
         $batch_name = _req('batch_name');
+        // made: the vouchers one Add Vouchers form created (voucher-post records their ids for a day under the form's hash)
+        $made = _req('made');
+        $madeIds = $voucherFormIds($made) ?? [];
+        // a form still being handled: no record yet while the request creating it holds the form's claim (voucher-post's
+        // phpnuxbill_voucher_<hash> lock). Shown as pending, not as gone; once it resolves the same link shows its vouchers
+        $madePending = false;
+        if ($made !== '' && empty($madeIds) && preg_match('/^[0-9a-f]{40}$/', $made)) {
+            if (ORM::for_table('tbl_appconfig')->where('setting', 'voucher_form_' . $made)->find_one()) {
+                // written since the first read (the form finished meanwhile): its vouchers are shown
+                $madeIds = $voucherFormIds($made) ?? [];
+            } else {
+                try {
+                    $madePending = ORM::getDb()->query('SELECT IS_USED_LOCK(' . ORM::getDb()->quote('phpnuxbill_voucher_' . $made) . ')')->fetchColumn() !== null;
+                } catch (Throwable $e) {
+                    $madePending = false;
+                }
+                if (!$madePending) {
+                    // the claim is not held (any more): the form may have written its record and let go between the read above
+                    // and the lock check, so the record is read once more before the batch is said to be unavailable
+                    $madeIds = $voucherFormIds($made) ?? [];
+                }
+            }
+        }
+        // a batch link whose record is gone (kept a day) or never existed: say so, rather than showing every voucher as if it
+        // were that batch. Only a request without made= shows the whole list.
+        $madeGone = $made !== '' && empty($madeIds) && !$madePending;
+        if ($madePending) {
+            // (no list entry of its own: said as the page's notice)
+            $ui->assign('notify', Lang::T('These vouchers are still being created. Wait a minute and look for them in this list before sending the form again.'));
+            $ui->assign('notify_t', 'w');
+        }
+        $madeReq = ($madeGone || $madePending) ? $made : ''; // the batch asked for, kept for the search form while it is unavailable
+        if (empty($madeIds)) {
+            $made = '';
+        }
+        $ui->assign('made', $made);
+        $ui->assign('made_gone', $madeGone);
+        $ui->assign('made_pending', $madePending);
+        // Print for exactly that batch (named or not): print-voucher checks the same access as the usual print
+        $ui->assign('made_print', $made !== '' ? getUrl('plan/print-voucher&made=' . $made) : '');
+        $ui->assign('made_req', $madeReq);
 
         $ui->assign('batch_name', $batch_name);
         $ui->assign('router', $router);
@@ -553,7 +958,20 @@ switch ($action) {
             $query->where('tbl_voucher.batch_name', $batch_name);
         }
 
-        if (!empty($_COOKIE['voucher_per_page']) && $_COOKIE['voucher_per_page'] != $config['voucher_per_page']) {
+        if (!empty($madeIds)) {
+            $query->where_in('tbl_voucher.id', $madeIds);
+        } elseif ($madeGone || $madePending) {
+            $query->where_raw('1 = 0');
+        }
+
+        // only a size the page offers (the list's own choices): any other cookie value is dropped, not saved or used as a page size,
+        // and a saved setting that is not one of them is not used as the fallback either (the default, 10, is)
+        $perPageChoices = ['10', '25', '50', '100', '200', '500', '1000'];
+        if (isset($_COOKIE['voucher_per_page']) && !in_array((string) $_COOKIE['voucher_per_page'], $perPageChoices, true)) {
+            unset($_COOKIE['voucher_per_page']);
+        }
+        $configPerPage = in_array((string) ($config['voucher_per_page'] ?? ''), $perPageChoices, true) ? (string) $config['voucher_per_page'] : '';
+        if (!empty($_COOKIE['voucher_per_page']) && $_COOKIE['voucher_per_page'] != $configPerPage) {
             $d = ORM::for_table('tbl_appconfig')->where('setting', 'voucher_per_page')->find_one();
             if ($d) {
                 $d->value = $_COOKIE['voucher_per_page'];
@@ -565,16 +983,16 @@ switch ($action) {
                 $d->save();
             }
         }
-        if (!empty($config['voucher_per_page']) && empty($_COOKIE['voucher_per_page'])) {
-            $_COOKIE['voucher_per_page'] = $config['voucher_per_page'];
-            setcookie('voucher_per_page', $config['voucher_per_page'], time() + (86400 * 30), "/");
+        if ($configPerPage !== '' && empty($_COOKIE['voucher_per_page'])) {
+            $_COOKIE['voucher_per_page'] = $configPerPage;
+            setcookie('voucher_per_page', $configPerPage, time() + (86400 * 30), "/");
         }
 
-        $ui->assign('cookie', $_COOKIE['voucher_per_page']);
+        $ui->assign('cookie', $_COOKIE['voucher_per_page'] ?? '10');
 
-        $per_page = !empty($_COOKIE['voucher_per_page']) ? $_COOKIE['voucher_per_page'] : (!empty($config['voucher_per_page']) ? $config['voucher_per_page'] : '10');
+        $per_page = !empty($_COOKIE['voucher_per_page']) ? $_COOKIE['voucher_per_page'] : ($configPerPage !== '' ? $configPerPage : '10');
 
-        $append_url = "&search=" . urlencode($search) . "&router=" . urlencode($router) . "&customer=" . urlencode($customer) . "&plan=" . urlencode($plan) . "&status=" . urlencode($status);
+        $append_url = "&search=" . urlencode($search) . "&router=" . urlencode($router) . "&customer=" . urlencode($customer) . "&plan=" . urlencode($plan) . "&status=" . urlencode($status) . "&batch_name=" . urlencode($batch_name) . ($made !== '' ? "&made=$made" : '');
 
         // option customers
         $ui->assign('customers', ORM::for_table('tbl_voucher')->distinct()->select("user")->whereNotEqual("user", '0')->findArray());
@@ -657,12 +1075,13 @@ switch ($action) {
             _alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
         }
         $ui->assign('_title', Lang::T('Add Vouchers'));
-        $c = ORM::for_table('tbl_customers')->find_many();
-        $ui->assign('c', $c);
+        // (every customer was read here for a 'c' the voucher form never used: on a large site that ran out of memory)
         $p = ORM::for_table('tbl_plans')->where('enabled', '1')->find_many();
         $ui->assign('p', $p);
         $r = ORM::for_table('tbl_routers')->where('enabled', '1')->find_many();
         $ui->assign('r', $r);
+        $ui->assign('csrf_token', Csrf::generateAndStoreToken());
+        $ui->assign('voucher_max', $voucherMax);
         run_hook('view_add_voucher'); #HOOK
         $ui->display('admin/voucher/add.tpl');
         break;
@@ -699,6 +1118,8 @@ switch ($action) {
             $vpl = 3;
         if ($pagebreak < 1)
             $pagebreak = 12;
+        // whether the form gave a limit of its own (a batch print below keeps it, even one smaller than the batch)
+        $limitSent = (int) $limit >= 1;
         if ($limit < 1)
             $limit = $pagebreak * 2;
         if (empty($from_id))
@@ -720,6 +1141,24 @@ switch ($action) {
         if ($from_id > 0) {
             $v = $v->where_gt('tbl_voucher.id', $from_id);
             $vc = $vc->where_gt('tbl_voucher.id', $from_id);
+        }
+
+        // made: exactly the vouchers one Add Vouchers form created (named or not), from its record. Read only; the access check
+        // below (an Agent or Sales sees only their own and their team's codes) applies as to any print
+        $printMade = _req('made');
+        if ($printMade !== '') {
+            $printIds = $voucherFormIds($printMade);
+            if ($printIds) {
+                $v = $v->where_in('tbl_voucher.id', $printIds);
+                $vc = $vc->where_in('tbl_voucher.id', $printIds);
+                // the whole batch when no limit was given; a limit the form sent is kept as it is
+                if (!$limitSent) {
+                    $limit = count($printIds);
+                }
+            } else {
+                $v = $v->where_raw('1 = 0');
+                $vc = $vc->where_raw('1 = 0');
+            }
         }
 
         if (!empty($group)) {
@@ -770,7 +1209,7 @@ switch ($action) {
         $n = 1;
         foreach ($v as $vs) {
             $temp = $template;
-            $temp = str_replace('[[qrcode]]', '<img src="qrcode/?data=' . $vs['code'] . '">', $temp);
+            $temp = str_replace('[[qrcode]]', '<img src="' . htmlspecialchars(APP_URL . '/qrcode/?data=' . rawurlencode($vs['code']), ENT_QUOTES) . '" alt="">', $temp);
             $temp = str_replace('[[price]]', Lang::moneyFormat($vs['price']), $temp);
             $temp = str_replace('[[voucher_code]]', $vs['code'], $temp);
             $temp = str_replace('[[plan]]', $vs['name_plan'], $temp);
@@ -813,6 +1252,7 @@ switch ($action) {
         $ui->assign('selected_datetime', $selected_datetime);
         $ui->assign('batches', $batches);
         $ui->assign('selected_batch', $batch);
+        $ui->assign('made', (string) $printMade); // the batch printed, kept by the page's form
         $ui->assign('group', $group);
         $ui->assign('jml', 0);
 
@@ -838,65 +1278,368 @@ switch ($action) {
         $voucherPerPage = _post('voucher_per_page', '36');
         $batch_name = _post('batch_name', '');
 
+        if (!Csrf::check(_post('csrf_token'))) {
+            // A form sent again after its CSRF token expired, whose batch this session already made: show that batch. This only
+            // reads (nothing is created or changed), and needs the form's token, which only this session was given and which
+            // names a batch that is recorded as finished; every other request with a bad CSRF token is refused as before.
+            $replayToken = (string) _post('svoucher');
+            $replayHash = $replayToken !== '' ? substr(hash('sha256', $replayToken), 0, 40) : '';
+            // the session's proof that it completed this form (voucher_forms_done, kept as long as the batch record) counts as well
+            // as the issued token, which App::getToken() prunes after an hour. Only to find a batch already made: never to write
+            $replayDone = $replayHash !== '' && (int) ($_SESSION['voucher_forms_done'][$replayHash] ?? 0) >= time() - 86400;
+            if ($replayToken !== '' && (isset($_SESSION['app_tokens'][$replayToken]) || $replayDone)) {
+                if ($voucherFormIds($replayHash)) {
+                    r2(getUrl('plan/voucher&made=' . $replayHash), 'w',
+                        Lang::T('These vouchers were created already, the form was sent twice. They are in this list.'));
+                }
+            }
+            r2(getUrl('plan/add-voucher/'), 'e', Lang::T('Invalid or Expired CSRF Token') . '.');
+        }
+        // the form's one-time token: a batch is created once. Sent again (the answer to a large batch was lost, a reload of the
+        // page), it goes to the batch already made instead of making a second one
+        $svoucher = (string) _post('svoucher');
+        // a form without its token is refused before anything else: it would skip the claim below, the check that the token was
+        // given out by this session, and the record of the finished form. (A token this session never gave out is refused below,
+        // once a batch already made for it has been looked for.)
+        if ($svoucher === '') {
+            r2(getUrl('plan/add-voucher/'), 'e', Lang::T('This form has expired. Open it again to create the vouchers.'));
+        }
+        $made = App::getTokenValue($svoucher);
+        $claim = null;
+        // a form whose batch was saved is recorded in the database, in the same transaction as its vouchers: the record cannot
+        // be lost the way a session value can (a session store that does not lock lets another request's older copy replace it)
+        // (the hash also names the form in the list's address, so a repeat shows exactly the vouchers this form made)
+        $formHash = substr(hash('sha256', $svoucher), 0, 40);
+        $formKey = 'voucher_form_' . $formHash;
+        if (empty($made) && $svoucher !== '') {
+            // claimed for this request with a database lock, so it holds whatever stores the sessions: the same form sent again
+            // while this one is still creating its batch is answered as a repeat, not given a second batch. Released once the
+            // batch is saved, and by the database when the request ends in any other way.
+            $claim = 'phpnuxbill_voucher_' . substr(hash('sha256', $svoucher), 0, 40);
+            try {
+                $lock = ORM::getDb()->query('SELECT GET_LOCK(' . ORM::getDb()->quote($claim) . ', 0)')->fetchColumn();
+                // 1: claimed, 0: another request holds it; NULL (or no row) is an error, not a contention
+                if ($lock === null || $lock === false) {
+                    throw new Exception('GET_LOCK returned NULL');
+                }
+                $got = (int) $lock === 1;
+            } catch (Throwable $e) {
+                // no claim to be had: nothing else is sure to keep two sends of this form apart (a session store may not lock),
+                // so no batch is made rather than perhaps two
+                r2(getUrl('plan/add-voucher/'), 'e', Lang::T('The vouchers could not be created now. Try again in a moment.'));
+            }
+            if ($got) {
+                // let go on every way out, whatever ends the request (a refused form, an error): explicitly, not left to the
+                // connection closing, which a persistent connection never does. Released twice is harmless (the second does nothing)
+                register_shutdown_function(function () use ($claim) {
+                    try {
+                        ORM::getDb()->query('SELECT RELEASE_LOCK(' . ORM::getDb()->quote($claim) . ')');
+                    } catch (Throwable $e) {
+                    }
+                });
+            }
+            if (!$got) {
+                // the same form is being handled right now: its batch is not made yet, and may still fail
+                // by the form's hash, named or not: the list says it is pending until this form's record is written, then shows it
+                r2(getUrl('plan/voucher&made=' . $formHash), 'w',
+                    Lang::T('These vouchers are still being created. Wait a minute and look for them in this list before sending the form again.'));
+            }
+            // with the claim held, the record is the answer: a request that finished this form wrote it before letting go
+            $rec = ORM::for_table('tbl_appconfig')->where('setting', $formKey)->find_one();
+            if ($rec) {
+                $made = json_decode((string) $rec['value'], true) ?: ['batch' => ''];
+            }
+        }
+        if (!empty($made)) {
+            // a router renamed while that batch was written: following the rename is done again here (it is idempotent, and
+            // touches only codes still under a name no router has), in case the first request's follow failed
+            $rec = $rec ?? ORM::for_table('tbl_appconfig')->where('setting', $formKey)->find_one();
+            $saved = $rec ? json_decode((string) $rec['value'], true) : null;
+            // the record is kept a day, as the voucher list reads it: an older one is not announced, nor acted on
+            $savedFresh = is_array($saved) && time() - (int) ($saved['at'] ?? 0) <= 86400;
+            // and the replay writes only for a form this session was given (the same check as for a new batch, below)
+            $sessionIssued = $svoucher !== '' && isset($_SESSION['app_tokens'][$svoucher]);
+            if ($savedFresh && $sessionIssued && !empty($saved['ids']) && !empty($saved['rid'])) {
+                // best effort: the batch is saved and is shown whatever this does (never made again)
+                try {
+                    Package::followRename('tbl_voucher', $saved['ids'], (string) ($saved['server'] ?? ''), (int) ($saved['plan'] ?? 0), (int) $saved['rid']);
+                } catch (Throwable $e) {
+                    try {
+                        _log('Voucher batch ' . $formHash . ': router rename not followed: ' . $e->getMessage(), 'Voucher');
+                    } catch (Throwable $ignored) {
+                    }
+                }
+            }
+            if (!is_array($saved) || empty($saved['ids']) || !$savedFresh) {
+                // marked finished but no usable record of the batch: never made again for this token, and not reported as shown
+                r2(getUrl('plan/voucher&made=' . $formHash), 'w',
+                    Lang::T('The link to that batch of vouchers is no longer available. Look for them in the full list.'));
+            }
+            r2(getUrl('plan/voucher&made=' . $formHash), 'w',
+                Lang::T('These vouchers were created already, the form was sent twice. They are in this list.'));
+        }
+        // the form's token must have been given out by this session, and recently: the record of a finished form is kept a day
+        // only, so a much older form sent again (its record removed) would otherwise make its batch a second time
+        if ($svoucher !== '') {
+            $issued = $_SESSION['app_tokens'][$svoucher] ?? null;
+            if ($issued === null || time() - (int) $issued > 86400) {
+                r2(getUrl('plan/add-voucher/'), 'e', Lang::T('This form has expired. Open it again to create the vouchers.'));
+            }
+        }
+
         $msg = '';
         if (empty($type) || empty($plan) || empty($server) || empty($numbervoucher) || empty($lengthcode)) {
             $msg .= Lang::T('All fields are required') . '<br>';
         }
         if (!Validator::UnsignedNumber($numbervoucher)) {
             $msg .= 'The Number of Vouchers must be a number' . '<br>';
+        } elseif ($numbervoucher > $voucherMax) {
+            $msg .= Lang::T('You can create at most') . ' ' . $voucherMax . ' ' . Lang::T('vouchers at a time') . '<br>';
         }
         if (!Validator::UnsignedNumber($lengthcode)) {
             $msg .= "The Length Code must be a number<br>";
+        } elseif ($lengthcode > 32) {
+            $msg .= Lang::T('The Length Code can be 32 at most') . '<br>';
+        } elseif ($lengthcode < 4) {
+            $msg .= Lang::T('The Length Code must be at least 4') . '<br>';
+        } elseif ($voucher_format == 'numbers' && $lengthcode < 6) {
+            $msg .= "The Length Code must be more than 6 for numbers<br>";
+        }
+        // the prefix is printed on vouchers and typed by customers: keep it to letters, digits, - and _
+        if ($prefix !== '' && !preg_match('/^[A-Za-z0-9_-]{1,20}$/', $prefix)) {
+            $msg .= Lang::T('The prefix can only have letters, numbers, - and _ (20 at most)') . '<br>';
+        }
+        // the router's own id, read in one statement with the check that the plan is still on the router chosen: the form names the
+        // router only, and a rename since the form was opened (or another router given that name) would otherwise put the codes
+        // on a router other than the one picked. A rename after this is followed to that same router only (see Package).
+        $serverId = null;
+        if ($msg == '' && !ORM::for_table('tbl_plans')->find_one($plan)) {
+            $msg .= Lang::T('Plan Not Found') . '<br>';
+        } elseif ($msg == '' && $server === 'radius') {
+            // RADIUS is not a free choice: only a plan that is itself RADIUS-backed can have its codes there
+            $pl = ORM::for_table('tbl_plans')->find_one($plan);
+            if (!$pl || (int) $pl['is_radius'] !== 1) {
+                $msg .= Lang::T('The router or the plan was changed since this form was opened. Open it again to create the vouchers.') . '<br>';
+            }
+        } elseif ($msg == '' && $server !== 'radius') {
+            // a RADIUS-backed plan is never a router plan here, whatever its routers column still holds (its codes go to 'radius')
+            $st = ORM::getDb()->prepare('SELECT r.id FROM tbl_plans p JOIN tbl_routers r ON r.name = p.routers WHERE p.id = ? AND p.routers = ? AND p.is_radius = 0');
+            $st->execute([(int) $plan, $server]);
+            $rids = $st->fetchAll(PDO::FETCH_COLUMN);
+            if (!$rids) {
+                $msg .= Lang::T('The router or the plan was changed since this form was opened. Open it again to create the vouchers.') . '<br>';
+            } elseif (count($rids) === 1) {
+                $serverId = (int) $rids[0];
+            } else {
+                // routers sharing one name: the codes could land on either, so none are made until one is renamed
+                $msg .= Lang::T('More than one router has this plan\'s router name. Rename one of them first.') . '<br>';
+            }
         }
 
         if ($msg == '') {
-            // Update or create voucher prefix
-            if (!empty($prefix)) {
-                $d = ORM::for_table('tbl_appconfig')->where('setting', 'voucher_prefix')->find_one();
-                if ($d) {
-                    $d->value = $prefix;
-                    $d->save();
-                } else {
-                    $d = ORM::for_table('tbl_appconfig')->create();
-                    $d->setting = 'voucher_prefix';
-                    $d->value = $prefix;
-                    $d->save();
-                }
+            // thousands of codes to draw and check, rows to save (and their print page) can take longer than the usual 30 seconds
+            if ($numbervoucher > 1000) {
+                @set_time_limit(300);
             }
-
             run_hook('create_voucher'); // HOOK
             $vouchers = [];
             $newVoucherIds = [];
 
-            if ($voucher_format == 'numbers') {
-                if ($lengthcode < 6) {
-                    $msg .= "The Length Code must be more than 6 for numbers<br>";
+            // Codes are drawn at random. Ones that already exist (with this prefix) are skipped here, and the database
+            // refuses a repeat (unique index on tbl_voucher.code), so a code taken by a request running at the same
+            // moment is caught when it is inserted and replaced by a new one.
+            $makeCode = function () use ($voucher_format, $lengthcode) {
+                if ($voucher_format == 'numbers') {
+                    return generateUniqueNumericVouchers(1, $lengthcode)[0];
                 }
-                $vouchers = generateUniqueNumericVouchers($numbervoucher, $lengthcode);
-            } else {
-                for ($i = 0; $i < $numbervoucher; $i++) {
-                    $code = strtoupper(substr(md5(time() . rand(10000, 99999)), 0, $lengthcode));
-                    if ($voucher_format == 'low') {
-                        $code = strtolower($code);
-                    } else if ($voucher_format == 'rand') {
-                        $code = Lang::randomUpLowCase($code);
+                $code = strtoupper(substr(md5(random_bytes(16)), 0, $lengthcode));
+                if ($voucher_format == 'low') {
+                    return strtolower($code);
+                }
+                return $voucher_format == 'rand' ? Lang::randomUpLowCase($code) : $code;
+            };
+            // the column compares without case, so "abc" and "ABC" count as the same code
+            $key = fn($c) => strtolower("$prefix$c");
+            $vouchers = [];
+            $tries = 0;
+            while (count($vouchers) < $numbervoucher && $tries < 20) {
+                $tries++;
+                $need = $numbervoucher - count($vouchers);
+                $batch = [];
+                if ($voucher_format == 'numbers') {
+                    $batch = generateUniqueNumericVouchers($need, $lengthcode);
+                } else {
+                    for ($i = 0; $i < $need; $i++) {
+                        $batch[] = $makeCode();
                     }
-                    $vouchers[] = $code;
+                }
+                $taken = array_flip(array_map('strtolower', array_column(ORM::for_table('tbl_voucher')->select('code')
+                    ->where_in('code', array_map(fn($c) => "$prefix$c", $batch))->find_array(), 'code')));
+                foreach ($batch as $c) {
+                    if (!isset($taken[$key($c)])) {
+                        $vouchers[$key($c)] = $c;
+                    }
                 }
             }
+            $vouchers = array_values($vouchers);
+            if (count($vouchers) < $numbervoucher) {
+                r2(getUrl('plan/add-voucher/'), 'e', Lang::T('Not enough unused codes at this length, use a longer Length Code'));
+            }
+            $inBatch = array_flip(array_map($key, $vouchers));
 
-            foreach ($vouchers as $code) {
-                $d = ORM::for_table('tbl_voucher')->create();
-                $d->type = $type;
-                $d->routers = $server;
-                $d->id_plan = $plan;
-                $d->code = "$prefix$code";
-                $d->user = '0';
-                $d->status = '0';
-                $d->generated_by = $admin['id'];
-                $d->batch_name = $batch_name;
-                $d->save();
-                $newVoucherIds[] = $d->id();
+            ORM::raw_execute('START TRANSACTION');
+            // The plan and its router checked again inside the transaction, their rows share-locked until the commit: a plan edit
+            // (services.php) or a router rename/delete waits for this batch, and one that committed since the check above is seen
+            // here, so the codes are never committed for a router the plan has left
+            try {
+                if ($server === 'radius') {
+                    $st = ORM::getDb()->prepare('SELECT p.id FROM tbl_plans p WHERE p.id = ? AND p.is_radius = 1 AND p.enabled = 1 LOCK IN SHARE MODE');
+                    $st->execute([(int) $plan]);
+                    $stillValid = (bool) $st->fetchAll(PDO::FETCH_COLUMN);
+                } else {
+                    // every router of that name, enabled or not: a disabled router sharing the name makes it ambiguous too
+                    $st = ORM::getDb()->prepare('SELECT r.id, r.enabled FROM tbl_plans p JOIN tbl_routers r ON r.name = p.routers WHERE p.id = ? AND p.routers = ? AND p.is_radius = 0 AND p.enabled = 1 LOCK IN SHARE MODE');
+                    $st->execute([(int) $plan, $server]);
+                    $nowRows = $st->fetchAll(PDO::FETCH_ASSOC);
+                    // still exactly one router of that name, the one chosen, and it is enabled
+                    $stillValid = $serverId !== null && count($nowRows) === 1 && (int) $nowRows[0]['id'] === $serverId
+                        && (int) $nowRows[0]['enabled'] === 1;
+                }
+            } catch (Throwable $e) {
+                ORM::raw_execute('ROLLBACK');
+                throw $e;
+            }
+            if (!$stillValid) {
+                ORM::raw_execute('ROLLBACK');
+                r2(getUrl('plan/add-voucher/'), 'e', Lang::T('The router or the plan was changed since this form was opened. Open it again to create the vouchers.'));
+            }
+            $committed = false;
+            try {
+                foreach ($vouchers as $code) {
+                    for ($attempt = 1;; $attempt++) {
+                        try {
+                            $d = ORM::for_table('tbl_voucher')->create();
+                            $d->type = $type;
+                            $d->routers = $server;
+                            $d->id_plan = $plan;
+                            $d->code = "$prefix$code";
+                            $d->user = '0';
+                            $d->status = '0';
+                            $d->generated_by = $admin['id'];
+                            $d->batch_name = $batch_name;
+                            $d->save();
+                            $newVoucherIds[] = $d->id();
+                            break;
+                        } catch (PDOException $e) {
+                            // 1062 / SQLSTATE 23000: that code was taken meanwhile. A failed INSERT does not undo the
+                            // transaction, so draw another code and try again.
+                            $duplicate = (string) $e->getCode() === '23000' || (int) ($e->errorInfo[1] ?? 0) === 1062;
+                            if (!$duplicate || $attempt >= 10) {
+                                throw $e;
+                            }
+                            do {
+                                $code = $makeCode();
+                            } while (isset($inBatch[$key($code)]));
+                            $inBatch[$key($code)] = true;
+                        }
+                    }
+                }
+                // the prefix is remembered only for a batch that is made: saved in the batch's transaction, so a rejected or
+                // rolled-back batch leaves the saved prefix as it was
+                if (!empty($prefix)) {
+                    $pd = ORM::for_table('tbl_appconfig')->where('setting', 'voucher_prefix')->find_one();
+                    if (!$pd) {
+                        $pd = ORM::for_table('tbl_appconfig')->create();
+                        $pd->setting = 'voucher_prefix';
+                    }
+                    $pd->value = $prefix;
+                    $pd->save();
+                }
+                $done = ['batch' => $batch_name, 'n' => count($newVoucherIds), 'at' => time()];
+                if ($svoucher !== '') {
+                    // committed together with the vouchers: both are saved, or neither. The ids let the list show exactly these.
+                    $recValue = json_encode($done + ['ids' => array_map('intval', $newVoucherIds), 'server' => $server,
+                        'plan' => (int) $plan, 'rid' => $serverId]);
+                    $rec = ORM::for_table('tbl_appconfig')->create();
+                    $rec->setting = $formKey;
+                    $rec->value = $recValue;
+                    // read back before the commit: a record that was not saved whole (a value column too small on an old
+                    // database that truncates instead of refusing) rolls the batch back rather than leave it unaccounted for
+                    if ($recValue === false || $rec->save() === false
+                        || (string) (ORM::for_table('tbl_appconfig')->where('id', $rec->id())->find_one()['value'] ?? '') !== $recValue) {
+                        throw new Exception(Lang::T('The voucher batch record could not be saved. Nothing was created.'));
+                    }
+                }
+                ORM::raw_execute('COMMIT');
+                $committed = true;
+                // a router renamed while the batch was written: its codes follow the plan to the new name (see Package). Best
+                // effort: the batch is committed, so a failure here is logged and the batch is still recorded and shown (a resend
+                // of the form follows the rename again)
+                try {
+                    Package::followRename('tbl_voucher', $newVoucherIds, $server, $plan, $serverId);
+                } catch (Throwable $e) {
+                    try {
+                        _log('Voucher batch ' . $formHash . ': router rename not followed: ' . $e->getMessage(), 'Voucher');
+                    } catch (Throwable $ignored) {
+                    }
+                }
+                if ($svoucher !== '') {
+                    App::setToken($svoucher, $done); // (the quick answer for a repeat from this browser)
+                    // proof that this session completed the form, for as long as its batch record lives (a day), apart from the
+                    // issued tokens App::getToken() prunes after an hour: lets a resend whose CSRF token expired find the batch
+                    // (read only, never a new write). Bounded: older than a day goes, and at most 200 are kept
+                    $doneForms = is_array($_SESSION['voucher_forms_done'] ?? null) ? $_SESSION['voucher_forms_done'] : [];
+                    foreach ($doneForms as $h => $at) {
+                        if ((int) $at < time() - 86400) {
+                            unset($doneForms[$h]);
+                        }
+                    }
+                    $doneForms[$formHash] = time();
+                    $_SESSION['voucher_forms_done'] = array_slice($doneForms, -200, null, true);
+                }
+                if ($claim !== null) {
+                    try {
+                        ORM::getDb()->query('SELECT RELEASE_LOCK(' . ORM::getDb()->quote($claim) . ')');
+                    } catch (Throwable $e) {
+                    }
+                }
+            } catch (Throwable $e) {
+                try {
+                    ORM::raw_execute('ROLLBACK');
+                    // Before the commit nothing of this batch may stay (the tables are InnoDB, so the rollback takes all of it; this
+                    // also removes rows a non-transactional table would have kept), so a retry starts the whole batch afresh and
+                    // cannot double it. The completion record is written only inside the transaction, so a retry finds none. After
+                    // the commit the batch is final and is kept: a retry is answered with it. (A fatal error or timeout drops the
+                    // connection, and the database rolls the open transaction back.)
+                    if (!$committed && !empty($newVoucherIds)) {
+                        ORM::for_table('tbl_voucher')->where_in('id', array_map('intval', $newVoucherIds))->where('status', '0')->where('user', '0')->delete_many();
+                    }
+                    if (!$committed && $svoucher !== '') {
+                        ORM::for_table('tbl_appconfig')->where('setting', $formKey)->delete_many();
+                    }
+                } catch (Throwable $e2) {
+                }
+                if ($claim !== null) {
+                    try {
+                        ORM::getDb()->query('SELECT RELEASE_LOCK(' . ORM::getDb()->quote($claim) . ')');
+                    } catch (Throwable $e2) {
+                    }
+                }
+                throw $e;
+            }
+            // records of forms older than a day are not needed: a form's page is not sent again that long after
+            // a bounded sample of the records, on about one submission in ten: the payloads are not all loaded each time
+            try {
+                if (random_int(1, 10) !== 1) {
+                    throw new Exception('skipped');
+                }
+                foreach (ORM::for_table('tbl_appconfig')->where_like('setting', 'voucher\_form\_%')->order_by_asc('id')->limit(200)->find_many() as $old) {
+                    $v = json_decode((string) $old['value'], true);
+                    if (!is_array($v) || (int) ($v['at'] ?? 0) < time() - 86400) {
+                        $old->delete();
+                    }
+                }
+            } catch (Throwable $e) {
             }
 
             if ($printNow == 'yes' && count($newVoucherIds) > 0) {
@@ -913,7 +1656,7 @@ switch ($action) {
 
                 foreach ($vouchersToPrint as $vs) {
                     $temp = $template;
-                    $temp = str_replace('[[qrcode]]', '<img src="qrcode/?data=' . $vs['code'] . '">', $temp);
+                    $temp = str_replace('[[qrcode]]', '<img src="' . htmlspecialchars(APP_URL . '/qrcode/?data=' . rawurlencode($vs['code']), ENT_QUOTES) . '" alt="">', $temp);
                     $temp = str_replace('[[price]]', Lang::moneyFormat($vs['price']), $temp);
                     $temp = str_replace('[[voucher_code]]', $vs['code'], $temp);
                     $temp = str_replace('[[plan]]', $vs['name_plan'], $temp);
@@ -929,16 +1672,20 @@ switch ($action) {
                 $ui->assign('from_id', 0);
                 $ui->assign('vpl', '3');
                 $ui->assign('pagebreak', $voucherPerPage);
+                // this batch (its record, written with the vouchers above): the page's form sends it back, so changing the layout
+                // prints this batch again rather than every voucher
+                $ui->assign('made', $formHash);
                 $ui->display('admin/print/voucher.tpl');
+                exit; // the printed page is the answer; no redirect after it
             }
 
             if ($numbervoucher == 1) {
                 r2(getUrl('plan/voucher-view/') . $d->id(), 's', Lang::T('Create Vouchers Successfully'));
             }
 
-            r2(getUrl('plan/voucher'), 's', Lang::T('Create Vouchers Successfully'));
+            r2(getUrl('plan/voucher&made=' . $formHash), 's', Lang::T('Create Vouchers Successfully'));
         } else {
-            r2(getUrl('plan/add-voucher/') . $id, 'e', $msg);
+            r2(getUrl('plan/add-voucher/'), 'e', $msg);
         }
         break;
 
@@ -1062,16 +1809,43 @@ switch ($action) {
         if (!in_array($admin['user_type'], ['SuperAdmin', 'Admin', 'Agent', 'Sales'])) {
             _alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
         }
+        if (!Csrf::check(_post('csrf_token'))) {
+            r2(getUrl('plan/refill'), 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
+        }
         $code = Text::alphanumeric(_post('code'), "-_.,");
         $user = ORM::for_table('tbl_customers')->where('id', _post('id_customer'))->find_one();
         $v1 = ORM::for_table('tbl_voucher')->whereRaw("BINARY code = '$code'")->where('status', 0)->find_one();
 
         run_hook('refill_customer'); #HOOK
+        // the customer chosen must still exist: a missing one is never redeemed as a voucher on its own (customer ID 0)
+        if (!$user) {
+            r2(getUrl('plan/refill'), 'e', Lang::T('Customer not found'));
+        }
         if ($v1) {
-            if (Package::rechargeUser($user['id'], $v1['routers'], $v1['id_plan'], "Voucher", $code)) {
-                $v1->status = "1";
-                $v1->user = $user['username'];
-                $v1->save();
+            // the customer's newest transaction before the redemption: a partial one is told apart by whether it made one of its own
+            // by the customer's id (the invoice the recharge writes carries it), not the username a rename may change meanwhile
+            $trxBefore = (int) (ORM::for_table('tbl_transactions')->where('user_id', $user['id'])->max('id') ?: 0);
+            $redeemed = Package::redeemVoucher($v1, $user['id'], $user['username'], $code);
+            if ($redeemed === Package::REDEEM_PARTIAL) {
+                // the voucher is used and cannot be redeemed again, but its activation did not finish (logged for the admins): not
+                // shown as a success, and not as a failure to retry. Its own invoice is shown only when the recharge wrote one
+                $in = ORM::for_table('tbl_transactions')->where('user_id', $user['id'])->where('method', 'Voucher - ' . $code)
+                    ->where_gt('id', $trxBefore)->order_by_desc('id')->find_one();
+                try {
+                    _log('[' . $admin['username'] . ']: Refill ' . $user['username'] . ' with voucher #' . $v1['id'] . ' did not finish', $admin['user_type'], $admin['id']);
+                } catch (Throwable $ignored) {
+                }
+                $syncHint = in_array($admin['user_type'], ['SuperAdmin', 'Admin']) ? Lang::T('Use Sync on the customer to send it again.') : Lang::T('Ask an administrator to run Sync to send it again.');
+                if ($in) {
+                    // the recharge and its invoice are saved; what is left is the access on the router
+                    r2(getUrl('plan/view/') . $in['id'], 'w', Lang::T('The voucher was used and the recharge saved, but the access may not have reached the router') . '. ' . $syncHint);
+                }
+                // no transaction was made: the plan may be only partly recorded, and no invoice exists to show
+                r2(getUrl('plan/refill'), 'w', Lang::T('The voucher was used, but the recharge did not finish and no invoice was made') . '. '
+                    . Lang::T("Check the customer's active plan and finish the recharge by hand; the voucher cannot be redeemed again."));
+            }
+            if ($redeemed) {
+                // redeemVoucher() has already marked the voucher used: the stale row is not written again
                 $in = ORM::for_table('tbl_transactions')->where('username', $user['username'])->order_by_desc('id')->find_one();
                 Package::createInvoice($in);
                 $ui->display('admin/plan/invoice.tpl');
@@ -1100,61 +1874,243 @@ switch ($action) {
         if (!in_array($admin['user_type'], ['SuperAdmin', 'Admin', 'Agent', 'Sales'])) {
             _alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
         }
+        if (!Csrf::check(_post('csrf_token'))) {
+            r2(getUrl('plan/deposit'), 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
+        }
         $user = _post('id_customer');
         $amount = _post('amount');
         $plan = _post('id_plan');
         $note = _post('note');
         $svoucher = _req('svoucher');
         $c = ORM::for_table('tbl_customers')->find_one($user);
-        if (App::getVoucherValue($svoucher)) {
-            $in = ORM::for_table('tbl_transactions')->find_one(App::getVoucherValue($svoucher));
+        // A form already done shows its invoice again. Its record is a row of its own (deposit_form_<hash of the form's one-time
+        // token>), written in the same database transaction as the credit and holding the transaction that credit made: never the
+        // session's marks, which other forms share (a recharge's username, an extend's recharge id, a voucher batch) and which a
+        // session store can lose. Kept a day (see the cleanup below); the form itself expires after an hour
+        $svoucher = is_string($svoucher) ? $svoucher : '';
+        $depKey = preg_match('/^[0-9a-f]{32}$/', $svoucher) ? 'deposit_form_' . substr(hash('sha256', $svoucher), 0, 40) : '';
+        // [whether the form is recorded as done, its transaction (a Balance one) or null]
+        $depDone = function () use ($depKey, $admin) {
+            if ($depKey === '') {
+                return [false, null];
+            }
+            $rec = ORM::for_table('tbl_appconfig')->where('setting', $depKey)->find_one();
+            $v = $rec ? json_decode((string) $rec['value'], true) : null;
+            if (!is_array($v) || (int) ($v['admin'] ?? 0) !== (int) $admin['id']) {
+                return [false, null];
+            }
+            $in = (int) ($v['trx'] ?? 0) > 0 ? ORM::for_table('tbl_transactions')->find_one((int) $v['trx']) : null;
+            return [true, ($in && $in['type'] === 'Balance') ? $in : null];
+        };
+        $showDone = function ($in) use ($ui) {
+            if (!$in) {
+                r2(getUrl('plan/deposit'), 'w', Lang::T('This deposit was made already, the form was sent twice. Its invoice could not be found.'));
+            }
             Package::createInvoice($in);
             $ui->display('admin/plan/invoice.tpl');
             die();
+        };
+        list($wasDone, $doneIn) = $depDone();
+        if ($wasDone) {
+            $showDone($doneIn);
         }
+        // a form done by an earlier version, which marked it in the session only (App::setVoucher(), with the transaction id):
+        // answered as done, never credited again
+        $legacyMark = $svoucher !== '' ? App::getVoucherValue($svoucher) : '';
+        if ($legacyMark !== '' && $legacyMark !== null && $legacyMark !== false) {
+            $legacyIn = ctype_digit((string) $legacyMark) ? ORM::for_table('tbl_transactions')->find_one((int) $legacyMark) : null;
+            $showDone(($legacyIn && $legacyIn['type'] === 'Balance') ? $legacyIn : null);
+        }
+        // only a form this session gave out and has not used (App::getToken() in deposit.tpl) may credit: an expired or unknown one
+        // is refused before anything is written, whether or not the CSRF check is on (an API call has no such form)
+        if (empty($isApi) && !App::checkToken($svoucher)) {
+            r2(getUrl('plan/deposit'), 'e', Lang::T('This form has expired. Open it again.'));
+        }
+        // The credit and the form's record, saved together or not at all. Sends of the same form are taken one at a time (a
+        // database lock named after the form), and the record is read again once the lock is held: a send that finished meanwhile
+        // is answered with its invoice. A call without a form token (an API deposit) has no record, as before
+        $credit = function ($plan) use ($c, $admin, $note, $depKey, $depDone, $showDone) {
+            $lock = $depKey !== '' ? 'phpnuxbill_dep_' . substr($depKey, 13) : null;
+            $release = function () use ($lock) {
+                if ($lock !== null) {
+                    try {
+                        ORM::getDb()->query('SELECT RELEASE_LOCK(' . ORM::getDb()->quote($lock) . ')');
+                    } catch (Throwable $e) {
+                    }
+                }
+            };
+            if ($lock !== null) {
+                try {
+                    $got = ORM::getDb()->query('SELECT GET_LOCK(' . ORM::getDb()->quote($lock) . ', 10)')->fetchColumn();
+                } catch (Throwable $e) {
+                    $got = null;
+                }
+                if ((string) $got !== '1') {
+                    r2(getUrl('plan/deposit'), 'e', Lang::T('This form is being handled by another request right now. Look for the deposit in the transactions before sending it again.'));
+                }
+                register_shutdown_function($release);
+                list($wasDone, $doneIn) = $depDone();
+                if ($wasDone) {
+                    $release();
+                    $showDone($doneIn);
+                }
+            }
+            // the customer's receipt is not sent by rechargeBalance() inside the transaction: it goes once the credit and the form's
+            // record have committed, so a rollback never leaves a receipt for nothing
+            $balanceBefore = null;
+            ORM::raw_execute('START TRANSACTION');
+            try {
+                // the customer's row locked first (before any other read of this transaction): a deposit sent for the same customer at
+                // the same time waits here, then reads the balance this one committed, so neither credit overwrites the other
+                $lk = ORM::getDb()->prepare('SELECT balance FROM tbl_customers WHERE id = ? FOR UPDATE');
+                $lk->execute([(int) ($c['id'] ?? 0)]);
+                $locked = $lk->fetch(PDO::FETCH_ASSOC);
+                if (!$locked) {
+                    throw new Exception('Failed to refill account');
+                }
+                $cNow = ORM::for_table('tbl_customers')->find_one((int) $c['id']);
+                if (!$cNow) {
+                    throw new Exception('Failed to refill account');
+                }
+                $balanceBefore = $cNow['balance'];
+                $rec = null;
+                if ($depKey !== '') {
+                    $rec = ORM::for_table('tbl_appconfig')->create();
+                    $rec->setting = $depKey;
+                    $rec->value = json_encode(['trx' => 0, 'admin' => (int) $admin['id'], 'at' => time()]);
+                    if ($rec->save() === false) {
+                        throw new Exception(Lang::T('The deposit could not be recorded. Nothing was credited.'));
+                    }
+                }
+                $trxId = (int) Package::rechargeBalance($cNow, $plan, "Deposit", $admin['fullname'], $note, false);
+                if ($trxId <= 0) {
+                    throw new Exception('Failed to refill account');
+                }
+                if ($rec) {
+                    $rec->value = json_encode(['trx' => $trxId, 'admin' => (int) $admin['id'], 'at' => time()]);
+                    if ($rec->save() === false) {
+                        throw new Exception(Lang::T('The deposit could not be recorded. Nothing was credited.'));
+                    }
+                }
+                ORM::raw_execute('COMMIT');
+            } catch (Throwable $e) {
+                try {
+                    ORM::raw_execute('ROLLBACK');
+                } catch (Throwable $e2) {
+                }
+                $release();
+                throw $e;
+            }
+            $release();
+            // committed: the customer's receipt now (best effort: the credit stands whatever the message does)
+            try {
+                $inv = ORM::for_table('tbl_transactions')->find_one($trxId);
+                Package::sendBalanceReceipt($cNow, $plan, $inv ? $inv['invoice'] : '', 'Deposit', $admin['fullname'], $balanceBefore);
+            } catch (Throwable $e) {
+            }
+            // records older than a day are not needed (the form expires after an hour): a bounded sample, on about one deposit in ten
+            try {
+                if (random_int(1, 10) === 1) {
+                    foreach (ORM::for_table('tbl_appconfig')->where_like('setting', 'deposit\_form\_%')->order_by_asc('id')->limit(200)->find_many() as $old) {
+                        $ov = json_decode((string) $old['value'], true);
+                        if (!is_array($ov) || (int) ($ov['at'] ?? 0) < time() - 86400) {
+                            $old->delete();
+                        }
+                    }
+                }
+            } catch (Throwable $e) {
+            }
+            return $trxId;
+        };
 
         run_hook('deposit_customer'); #HOOK
         if (!empty($user) && strlen($amount) > 0 && $amount != 0) {
             $plan = [];
             $plan['name_plan'] = Lang::T('Balance');
             $plan['price'] = $amount;
-            $trxId = Package::rechargeBalance($c, $plan, "Deposit", $admin['fullname'], $note);
+            $trxId = $credit($plan);
             if ($trxId > 0) {
+                // the form's token is consumed (checkToken() refuses it from now on); a retry is answered from the record above
+                if ($svoucher !== '') {
+                    App::setToken($svoucher, $trxId);
+                }
                 $in = ORM::for_table('tbl_transactions')->find_one($trxId);
                 Package::createInvoice($in);
-                if (!empty($svoucher)) {
-                    App::setVoucher($svoucher, $trxId);
-                }
                 $ui->display('admin/plan/invoice.tpl');
             } else {
-                r2(getUrl('plan/refill'), 'e', "Failed to refill account");
+                r2(getUrl('plan/deposit'), 'e', "Failed to refill account");
             }
         } else if (!empty($user) && !empty($plan)) {
             $p = ORM::for_table('tbl_plans')->find_one($plan);
-            $trxId = Package::rechargeBalance($c, $p, "Deposit", $admin['fullname'], $note);
+            $trxId = $credit($p);
             if ($trxId > 0) {
+                // the form's token is consumed (checkToken() refuses it from now on); a retry is answered from the record above
+                if ($svoucher !== '') {
+                    App::setToken($svoucher, $trxId);
+                }
                 $in = ORM::for_table('tbl_transactions')->find_one($trxId);
                 Package::createInvoice($in);
-                if (!empty($svoucher)) {
-                    App::setVoucher($svoucher, $trxId);
-                }
                 $ui->display('admin/plan/invoice.tpl');
             } else {
-                r2(getUrl('plan/refill'), 'e', "Failed to refill account");
+                r2(getUrl('plan/deposit'), 'e', "Failed to refill account");
             }
         } else {
-            r2(getUrl('plan/refill'), 'e', "All field is required");
+            r2(getUrl('plan/deposit'), 'e', "All field is required");
         }
         break;
     case 'extend':
         $id = $routes[2];
         $days = $routes[3];
-        $svoucher = $_GET['svoucher'];
-        if (App::getVoucherValue($svoucher)) {
-            r2(getUrl('plan'), 's', "Extend already done");
+        $svoucher = (string) ($_GET['svoucher'] ?? '');
+        // a link from this session's own Active list only (the token it gives out): a link made elsewhere cannot extend a plan in
+        // a signed-in admin's name
+        if ($svoucher === '' || !isset($_SESSION['app_tokens'][$svoucher])) {
+            r2(getUrl('plan'), 'e', Lang::T('This link has expired. Open the list again and extend from there.'));
+        }
+        if ($svoucher !== '') {
+            // the page's one token is shared by all its rows: bound here to this recharge and these days, so extending another
+            // recharge from the same page is not taken for this one, and a retry of the same link still is
+            $svoucher .= '_' . substr(hash('sha256', (int) $id . '|' . (int) $days), 0, 12);
+        }
+        $extDone = App::getVoucherValue($svoucher);
+        if ($extDone) {
+            // the earlier try's result (a mark made before results were kept holds the recharge id only)
+            if (is_array($extDone) && !empty($extDone['partial'])) {
+                r2(getUrl('plan'), 'w', Lang::T('Extend already done') . ': ' . htmlspecialchars((string) $extDone['expiration'], ENT_QUOTES) . '. '
+                    . Lang::T('The router update is incomplete for') . ': ' . htmlspecialchars((string) $extDone['partial'], ENT_QUOTES) . '. '
+                    . (in_array($admin['user_type'], ['SuperAdmin', 'Admin']) ? Lang::T('Use Sync to send it again.') : Lang::T('Ask an administrator to run Sync to send it again.')));
+            }
+            r2(getUrl('plan'), 's', is_array($extDone) && !empty($extDone['expiration'])
+                ? Lang::T('Extend already done') . ': ' . htmlspecialchars((string) $extDone['expiration'], ENT_QUOTES)
+                : "Extend already done");
         }
         $tur = ORM::for_table('tbl_user_recharges')->find_one($id);
+        if (!$tur) {
+            r2(getUrl('plan'), 'e', Lang::T('Account Not Found'));
+        }
+        // the customer's lock that a plan or customer delete holds through its removal (and Sync takes), held from here through the
+        // save below: a delete cannot take the access off between the checks and the provisioning, and the recharge is read again
+        // under it. Released when the request ends, whatever path it takes
+        $extCid = (int) $tur['customer_id'];
+        if (!Package::passwordLock($extCid, true, 10)) {
+            r2(getUrl('plan'), 'e', Lang::T('The customer is being changed by another request right now. Try again in a moment.'));
+        }
+        register_shutdown_function(function () use ($extCid) {
+            Package::passwordLock($extCid, false);
+        });
+        $tur = ORM::for_table('tbl_user_recharges')->find_one($id);
+        if (!$tur || (int) $tur['customer_id'] !== $extCid) {
+            r2(getUrl('plan'), 'e', Lang::T('This plan was changed meanwhile. Open the list again.'));
+        }
         $status = $tur['status'];
+        if (ORM::for_table('tbl_appconfig')->where('setting', 'rm_pending_' . (int) $tur['id'])->find_one()) {
+            // a delete that did not finish taking the access off (it is kept for a retry): never given access again here, and an
+            // earlier try's provisioning marker no longer describes the router (the removal may have taken that access off)
+            if ($svoucher !== '') {
+                unset($_SESSION[$svoucher . ':provisioned']);
+            }
+            r2(getUrl('plan'), 'e', Lang::T('This plan is being deleted: finish the delete (delete it again) before extending.'));
+        }
         if ($status == 'off') {
             if (strtotime($tur['expiration'] . ' ' . $tur['time']) > time()) {
                 // not expired
@@ -1163,25 +2119,126 @@ switch ($action) {
                 //expired
                 $expiration = date('Y-m-d', strtotime(" +$days day"));
             }
-            App::setVoucher($svoucher, $id);
+            // The link's completion marker is set only once the recharge is saved, so until then the extend can be tried again.
+            // $provKey remembers that the device was already set up by an earlier try of this link whose save failed: that try
+            // is reconciled by saving the recharge, not by provisioning the device a second time.
+            $provKey = $svoucher !== '' ? $svoucher . ':provisioned' : '';
             $c = ORM::for_table('tbl_customers')->findOne($tur['customer_id']);
             if ($c) {
                 $p = ORM::for_table('tbl_plans')->find_one($tur['plan_id']);
                 if ($p) {
-                    $dvc = Package::getDevice($p);
-                    if ($_app_stage != 'Demo') {
-                        if (file_exists($dvc)) {
+                    // the marker holds what was provisioned (recharge, plan, router) and the expiry it was given: valid only for the
+                    // same three, and then the expiry is the one first worked out (not worked out again on the retry)
+                    // what the device is given for this customer: a changed username or password since the earlier try means the
+                    // marker no longer describes the router, and it is provisioned again
+                    // the address too, for the drivers that give the device one (a changed address means the device holds the old one)
+                    // (the device resolved first: a plan saved without one is filled in from its type, as when it is provisioned)
+                    Package::getDevice($p);
+                    $usesIp = in_array((string) $p['device'], ['MikrotikPppoe', 'MikrotikVpn', 'MikrotikStatic'], true);
+                    $credOf = function ($c) use ($usesIp) {
+                        return hash('sha256', $c['username'] . "\0" . $c['password'] . "\0" . $c['pppoe_username'] . "\0" . $c['pppoe_password']
+                            . ($usesIp ? "\0" . $c['pppoe_ip'] : ''));
+                    };
+                    $credHash = $credOf($c);
+                    // the router's endpoint (its address, which holds the API port) as it is now: a router moved to another address
+                    // since the earlier try has not got this customer, so the marker no longer describes it and it is provisioned again
+                    $endpointOf = function ($p) {
+                        $r = ORM::for_table('tbl_routers')->select('ip_address')->where('name', (string) $p['routers'])->find_one();
+                        return $r ? hash('sha256', (string) $r['ip_address']) : '';
+                    };
+                    $endpointNow = $endpointOf($p);
+                    // what the device was given from the plan (its settings, the profile it is provisioned with, and the bandwidth
+                    // that profile carries): a plan edited since the earlier try means the router holds the old settings
+                    $planSigOf = function ($p) {
+                        $bw = !empty($p['id_bw']) ? ORM::for_table('tbl_bandwidth')->find_one((int) $p['id_bw']) : null;
+                        return hash('sha256', json_encode([$p->as_array(), $bw ? $bw->as_array() : null]));
+                    };
+                    $planSigNow = $planSigOf($p);
+                    $extendPartial = null; // an unfinished router step (code 207) of the provisioning: kept in the marker, so a retry still says it
+                    $mark = $provKey !== '' ? ($_SESSION[$provKey] ?? null) : null;
+                    $alreadyProvisioned = is_array($mark) && (string) $mark['id'] === (string) $id
+                        && (string) $mark['plan'] === (string) $tur['plan_id'] && (string) $mark['router'] === (string) $p['routers']
+                        && hash_equals((string) ($mark['endpoint'] ?? "\0none"), $endpointNow) // (a mark made before this was recorded is not reused)
+                        && hash_equals((string) ($mark['planSig'] ?? "\0none"), $planSigNow) // the plan's device settings and profile, unchanged
+                        // the recharge is as it was (not renewed and expired again, or deactivated, since): its expiry date and time
+                        && (string) ($mark['prev'] ?? '') === (string) $tur['expiration'] && (string) ($mark['prevt'] ?? '') === (string) $tur['time']
+                        && strtotime($mark['expiration'] . ' ' . $tur['time']) > time() // a mark whose expiry has passed is not reused
+                        && hash_equals((string) ($mark['cred'] ?? ''), $credHash); // the customer's login is the one the device was given
+                    if (!$alreadyProvisioned && $provKey !== '') {
+                        unset($_SESSION[$provKey]);
+                    }
+                    if ($alreadyProvisioned) {
+                        $expiration = $mark['expiration'];
+                        $extendPartial = !empty($mark['partial']) ? (string) $mark['partial'] : null;
+                    }
+                    if ($_app_stage != 'Demo' && !$alreadyProvisioned) {
+                        try {
+                            $dvc = Package::getDevice($p);
+                            if (!file_exists($dvc)) {
+                                throw new Exception(Lang::T("Devices Not Found"));
+                            }
                             require_once $dvc;
                             global $isChangePlan;
                             $isChangePlan = true;
-                            (new $p['device'])->add_customer($c, $p);
-                        } else {
-                            new Exception(Lang::T("Devices Not Found"));
+                            $extDev = new $p['device'];
+                            $extDev->add_customer($c, $p);
+                        } catch (Throwable $e) {
+                            // code 207: saved on the router, one later step refused (a fixed IP not cleared): the change stands, so it is
+                            // saved here too, and logged for the admins; any other error (a missing device file too) stops, with
+                            // nothing marked as done and nothing saved, so the admin can try the extend again
+                            if ($e->getCode() !== 207) {
+                                App::clearVoucher($svoucher);
+                                unset($_SESSION[$provKey]);
+                                throw $e;
+                            }
+                            $extendPartial = $e->getMessage();
+                            try {
+                                _log('[' . $c['username'] . '] extend' . ': ' . $e->getMessage(), 'Router');
+                            } catch (Throwable $ignored) { // best effort: the extension is saved below whatever the log does
+                            }
+                        }
+                        if ($provKey !== '') {
+                            // what the device was given: read again, as provisioning may have saved values of its own (a VPN
+                            // address allocated just now), so a retry compares with what is on the router
+                            $cNow = ORM::for_table('tbl_customers')->findOne($tur['customer_id']);
+                            // a login changed by another request while the device was set up may not be what the device got: no
+                            // marker then, so a retry provisions again rather than skip it on credentials the router never received
+                            $loginOf = function ($x) {
+                                return [(string) $x['username'], (string) $x['password'], (string) $x['pppoe_username'], (string) $x['pppoe_password']];
+                            };
+                            $markOk = !$cNow || $loginOf($cNow) === $loginOf($c);
+                            // likewise the address, where the device uses it: one saved before (A) and another now (B) means another
+                            // request changed it while the device was given A, so B is not recorded as provisioned (a retry sends it). A
+                            // change from no address counts too, unless the VPN driver says it saved that very address during this attempt
+                            if ($cNow && $usesIp && (string) $cNow['pppoe_ip'] !== (string) $c['pppoe_ip']) {
+                                $ownIp = isset($extDev) && $p['device'] === 'MikrotikVpn' && property_exists($extDev, 'provisionedIp')
+                                    && (string) $extDev->provisionedIp !== '' && (string) $extDev->provisionedIp === (string) $cNow['pppoe_ip'];
+                                if (!$ownIp) {
+                                    $markOk = false;
+                                }
+                            }
+                            if ($cNow) {
+                                $credHash = $credOf($cNow);
+                            }
+                        }
+                        if ($provKey !== '' && !$markOk) {
+                            unset($_SESSION[$provKey]);
+                        } elseif ($provKey !== '') {
+                            $_SESSION[$provKey] = ['id' => $id, 'plan' => $tur['plan_id'], 'router' => $p['routers'], 'expiration' => $expiration, 'prev' => $tur['expiration'], 'prevt' => $tur['time'], 'cred' => $credHash, 'endpoint' => $endpointNow, 'planSig' => $planSigNow, 'partial' => $extendPartial];
                         }
                     }
                     $tur->expiration = $expiration;
                     $tur->status = "on";
-                    $tur->save();
+                    if ($tur->save() === false) {
+                        // not saved: the link is not done and the marker stays, so a retry reconciles instead of provisioning again
+                        throw new Exception(Lang::T('The extension could not be saved. Try again.'));
+                    }
+                    // saved: now the link is done
+                    if ($svoucher !== '') {
+                        // the result is kept with the mark, so a retry of this link is answered with it (a partial router step too)
+                        App::setVoucher($svoucher, ['id' => (int) $id, 'expiration' => $expiration, 'partial' => $extendPartial]);
+                        unset($_SESSION[$provKey]);
+                    }
                 } else {
                     r2(getUrl('plan'), 's', "Plan not found");
                 }
@@ -1193,6 +2250,12 @@ switch ($action) {
                 "\nCustomer: " . $c['fullname'] .
                 "\nNew Expired: " . Lang::dateAndTimeFormat($expiration, $tur['time']));
             _log("$admin[fullname] extend Customer $tur[customer_id] $tur[username] #$tur[customer_id] for $days days", $admin['user_type'], $admin['id']);
+            if (!empty($extendPartial)) {
+                // saved, but a router step is unfinished: not reported as complete
+                r2(getUrl('plan'), 'w', "Extend until $expiration. " . Lang::T('The router update is incomplete for') . ': ' . htmlspecialchars((string) $extendPartial, ENT_QUOTES) . '. '
+                    // Sync is for SuperAdmin and Admin only: anyone else is told to ask one of them
+                    . (in_array($admin['user_type'], ['SuperAdmin', 'Admin']) ? Lang::T('Use Sync to send it again.') : Lang::T('Ask an administrator to run Sync to send it again.')));
+            }
             r2(getUrl('plan'), 's', "Extend until $expiration");
         } else {
             r2(getUrl('plan'), 's', "Customer is not expired yet");
@@ -1200,13 +2263,13 @@ switch ($action) {
         break;
     default:
         $ui->assign('_title', Lang::T('Customer'));
-        $search = _post('search');
+        $search = _req('search'); // the tabs and the pagination links carry it in the address
         $status = _req('status');
         $router = _req('router');
         $plan = _req('plan');
         $append_url = "&search=" . urlencode($search)
             . "&status=" . urlencode($status)
-            . "&router=" . urlencode($type3)
+            . "&router=" . urlencode($router)
             . "&plan=" . urlencode($plan);
         $ui->assign('append_url', $append_url);
         $ui->assign('plan', $plan);
@@ -1222,17 +2285,10 @@ switch ($action) {
         } else {
             $ui->assign('plans', []);
         }
-        $query = ORM::for_table('tbl_user_recharges')
-			->left_outer_join('tbl_customers', 'tbl_user_recharges.username = tbl_customers.username')
-            ->select('tbl_user_recharges.*')
-            ->select('tbl_customers.fullname', 'fullname')
-			->order_by_desc('tbl_user_recharges.id');
+        $query = ORM::for_table('tbl_user_recharges')->order_by_desc('id');
 
         if ($search != '') {
-            $query->where_raw(
-				'(tbl_user_recharges.username LIKE ? OR tbl_customers.fullname LIKE ?)',
-				array("%$search%", "%$search%")
-			);
+            $query->where_like("username", "%$search%");
         }
         if (!empty($router)) {
             $query->where('routers', $router);
@@ -1243,6 +2299,12 @@ switch ($action) {
         if (!empty($status) && $status != '-') {
             $query->where('status', $status);
         }
+        // how many recharges each tab holds
+        $counts = ['on' => 0, 'off' => 0];
+        foreach (ORM::for_table('tbl_user_recharges')->raw_query('SELECT status, COUNT(*) AS n FROM tbl_user_recharges GROUP BY status')->find_array() as $r) {
+            $counts[$r['status']] = (int) $r['n'];
+        }
+        $ui->assign('counts', $counts);
         $d = Paginator::findMany($query, ['search' => $search], 25, $append_url);
         run_hook('view_list_billing'); #HOOK
         $ui->assign('d', $d);

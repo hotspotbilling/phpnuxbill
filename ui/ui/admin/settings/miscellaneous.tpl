@@ -1,5 +1,5 @@
 {include file="sections/header.tpl"}
-<form class="form-horizontal" method="post" role="form" action="" enctype="multipart/form-data">
+<form class="form-horizontal st" method="post" role="form" action="" enctype="multipart/form-data">
     <div class="row">
         <div class="col-sm-12 col-md-12">
             <div class="panel panel-primary panel-hovered panel-stacked mb30">
@@ -32,24 +32,11 @@
                         </p>
                     </div>
                     <div class="form-group">
-                        <label class="col-md-3 control-label">{Lang::T('Router Check')}</label>
+                        <label class="col-md-3 control-label">{Lang::T('Routers')}</label>
                         <div class="col-md-5">
-                            <select name="router_check" id="router_check" class="form-control">
-                                <option value="0" {if $_c['router_check']=='0' }selected="selected" {/if}>
-                                    {Lang::T('Disabled')}
-                                </option>
-                                <option value="1" {if $_c['router_check']=='1' }selected="selected" {/if}>
-                                    {Lang::T('Enabled')}
-                                </option>
-                            </select>
+                            <a class="btn btn-default" href="{Text::url('routers/settings')}"><i class="fa fa-server" aria-hidden="true"></i> {Lang::T('Router Settings')}</a>
                         </div>
-                        <p class="help-block col-md-4"><small>
-                                {Lang::T('If enabled, the system will notify Admin when router goes Offline,
-                                If admin
-                                have 10 or more router and many customers, it will get overlapping, you can
-                                disabled')}
-                            </small>
-                        </p>
+                        <p class="help-block col-md-4"><small>{Lang::T('Router Check, live health, history, alerts and nightly backups are now in Network > Routers > Settings.')}</small></p>
                     </div>
                     <div class="form-group">
                         <label class="col-md-3 control-label">{Lang::T('Phone OTP Required')}</label>
@@ -132,16 +119,6 @@
                                 page.')} <a href="https://github.com/agstrxyz/phpnuxbill-login-hotspot"
                                     target="_blank">Download
                                     phpnuxbill-login-hotspot</a></small>
-                        </p>
-                    </div>
-                    <div class="form-group">
-                        <label class="col-md-3 control-label">{Lang::T('Radius Rest Interim-Update')}</label>
-                        <div class="col-md-5">
-                            <input type="number" class="form-control" id="frrest_interim_update" name="frrest_interim_update"
-                                value="{if $_c['frrest_interim_update']}{$_c['frrest_interim_update']}{else}0{/if}">
-                        </div>
-                        <p class="help-block col-md-4"><small>
-                                {Lang::T('in minutes, leave 0 to disable this feature.')}</small>
                         </p>
                     </div>
                     <div class="form-group">

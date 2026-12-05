@@ -65,11 +65,15 @@ switch ($action) {
         $d = ORM::for_table('tbl_bandwidth')->find_one($id);
         if ($d) {
             $d->delete();
+            if (class_exists('RedisCache')) { RedisCache::del('rad:bw:' . (int) $d['id']); }
             r2(getUrl('bandwidth/list'), 's', Lang::T('Data Deleted Successfully'));
         }
         break;
 
     case 'add-post':
+        if (!Csrf::check(_post('csrf_token'))) {
+            r2(getUrl('bandwidth/add'), 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
+        }
         if (!in_array($admin['user_type'], ['SuperAdmin', 'Admin'])) {
             _alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
         }
@@ -129,6 +133,9 @@ switch ($action) {
         break;
 
     case 'edit-post':
+        if (!Csrf::check(_post('csrf_token'))) {
+            r2(getUrl('bandwidth/edit/') . (int) _post('id'), 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
+        }
         if (!in_array($admin['user_type'], ['SuperAdmin', 'Admin'])) {
             _alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
         }
@@ -177,6 +184,7 @@ switch ($action) {
             $d->rate_up_unit = $rate_up_unit;
             $d->burst = $burst;
             $d->save();
+            if (class_exists('RedisCache')) { RedisCache::del('rad:bw:' . (int) $d['id']); }
 
             r2(getUrl('bandwidth/list'), 's', Lang::T('Data Updated Successfully'));
         } else {

@@ -31,39 +31,83 @@ switch ($action) {
         }
         run_hook('customer_change_password'); #HOOK
         if ($password != '') {
+            // one password change at a time for this customer (Forgot password takes the same lock): the customer is read again
+            // under it, so the current password is checked against what is saved now, and the password saved is the one the
+            // routers were sent
+            $lockedId = $user['id'];
+            if (!Package::passwordLock($lockedId)) {
+                r2(getUrl('accounts/change-password'), 'e', Lang::T('Your password is being changed by another request. Try again in a moment.'));
+            }
+            // every way out below that does not finish the change lets the lock go first (it would otherwise be held until the
+            // request ends and its database connection closes)
+            try {
+                $user = ORM::for_table('tbl_customers')->find_one($lockedId);
+            } catch (Throwable $readErr) {
+                Package::passwordLock($lockedId, false);
+                throw $readErr;
+            }
+            if (!$user) {
+                Package::passwordLock($lockedId, false);
+                r2(getUrl('accounts/change-password'), 'e', Lang::T('Incorrect Current Password'));
+            }
             $d_pass = $user['password'];
             $npass = _post('npass');
             $cnpass = _post('cnpass');
-            if ($password == $d_pass) {
-                if (!Validator::Length($password, 36, 2)) {
-                    r2(getUrl('accounts/change-password'), 'e', 'New Password must be 2 to 35 character');
+            if (Password::_uverify($password, $d_pass)) {
+                $policy = Password::policyError($npass, $user['username']);
+                if ($policy !== '') {
+                    Package::passwordLock($lockedId, false);
+                    r2(getUrl('accounts/change-password'), 'e', $policy);
                 }
                 if ($npass != $cnpass) {
+                    Package::passwordLock($lockedId, false);
                     r2(getUrl('accounts/change-password'), 'e', 'Both Password should be same');
                 }
-                $user->password = $npass;
-                $turs = ORM::for_table('tbl_user_recharges')->where('customer_id', $user['id'])->find_many();
-                foreach ($turs as $tur) {
-                    // if has active plan, change the password to devices
-                    if ($tur['status'] == 'on') {
-                        $p = ORM::for_table('tbl_plans')->where('id', $tur['plan_id'])->find_one();
-                        $dvc = Package::getDevice($p);
-                        if ($_app_stage != 'demo') {
-                            if (file_exists($dvc)) {
-                                require_once $dvc;
-                                (new $p['device'])->add_customer($user, $p);
-                            } else {
-                                new Exception(Lang::T("Devices Not Found"));
-                            }
+                try {
+                    Package::keepDialPassword($user); // a PPPoE / VPN connection keeps the password its router dials with
+                    $user->password = $npass;
+                    $user->save();
+                } catch (Throwable $saveErr) {
+                    Package::passwordLock($lockedId, false);
+                    throw $saveErr;
+                }
+                // every active plan's device gets the new password (see Package::sendPassword for how each kind is told). The new
+                // password is saved already: a device that fails is logged, and the change goes on (as Forgot password does)
+                $deviceFailed = false;
+                try {
+                    foreach (Package::sendPassword($user) as $err) {
+                        $deviceFailed = true;
+                        try {
+                            _log('[' . $user['username'] . ']: new password not sent to the router: ' . $err, 'User', $user['id']);
+                        } catch (Throwable $logErr) {
+                            // a log that cannot be written must not skip the unlock and the sign-out below
                         }
                     }
+                } catch (Throwable $e) {
+                    $deviceFailed = true;
+                    try {
+                        _log('[' . $user['username'] . ']: new password not sent to the router: ' . $e->getMessage(), 'User', $user['id']);
+                    } catch (Throwable $logErr) {
+                    }
                 }
-                $user->save();
+                Package::passwordLock($user['id'], false);
+                if (class_exists('RedisCache')) {
+                    RedisCache::forgetRadiusCustomer($user['username']);
+                }
+                User::revokeCookies($user['id']); // every other device and remember-me cookie signs out too
                 User::removeCookie();
                 session_destroy();
-                _log('[' . $user['username'] . ']: Password changed successfully', 'User', $user['id']);
-                _alert(Lang::T('Password changed successfully, Please login again'), 'success', "login");
+                try {
+                    _log('[' . $user['username'] . ']: Password changed successfully', 'User', $user['id']);
+                } catch (Throwable $logErr) {
+                    // the audit line is best effort: the warning below about the device must still reach the customer
+                }
+                // the session is gone: a failed device update is carried in the login alert
+                _alert(Lang::T('Password changed successfully, Please login again')
+                    . ($deviceFailed ? '. ' . Lang::T('Your portal password was changed, but it could not be applied to your internet connection. Your internet service may not accept the new password: keep your existing connection settings as they are, and contact support if your access stops working.') : ''),
+                    ($deviceFailed && empty($GLOBALS['isApi'])) ? 'warning' : 'success', "login", $deviceFailed ? 20 : 3); // the API still reports the saved change
             } else {
+                Package::passwordLock($lockedId, false);
                 r2(getUrl('accounts/change-password'), 'e', Lang::T('Incorrect Current Password'));
             }
         } else {
@@ -402,17 +446,15 @@ switch ($action) {
     case 'language-update-post':
         global $root_path;
         $selected_language = _req('lang', 'english');
+        if (!Lang::valid($selected_language)) {
+            r2(getUrl('home'), 'e', Lang::T('Language not found'));
+        }
 
         $_SESSION['user_language'] = $selected_language;
 
+        // Lang::valid() accepts only a language that has its file in system/lan, so the file is there to read
         $lan_file = $root_path . File::pathFixer('system/lan/' . $selected_language . '.json');
-
-        if (file_exists($lan_file)) {
-            $_L = json_decode(file_get_contents($lan_file), true);
-        } else {
-            $_L['author'] = 'Auto Generated by iBNuX Script';
-            file_put_contents($lan_file, json_encode($_L));
-        }
+        $_L = json_decode(file_get_contents($lan_file), true);
         User::setAttribute("Language", $selected_language);
         r2($_SERVER['HTTP_REFERER'], 's', ucwords($selected_language));
 

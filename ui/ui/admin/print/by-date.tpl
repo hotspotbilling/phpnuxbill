@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <link href="{$app_url}/ui/ui/styles/bootstrap.min.css" rel="stylesheet">
-    <link rel="shortcut icon" type="image/x-icon" href="{$app_url}/ui/ui/images/favicon.ico">
+    <link rel="icon" href="{$_favicon}">
 
     <style type="text/css">
         @media print
@@ -26,7 +26,6 @@
             <div class="table-responsive">
                 <table class="table table-bordered table-condensed table-bordered" style="background: #ffffff">
                     <th class="text-center">{Lang::T('Username')}</th>
-					<th class="text-center">{Lang::T('Fullname')}</th>
                     <th class="text-center">{Lang::T('Plan Name')}</th>
                     <th class="text-center">{Lang::T('Type')}</th>
                     <th class="text-center">{Lang::T('Plan Price')}</th>
@@ -37,7 +36,6 @@
                     {foreach $d as $ds}
                         <tr>
                             <td>{$ds['username']}</td>
-							<td>{$ds['fullname']}</td>
                             <td class="text-center">{$ds['plan_name']}</td>
                             <td class="text-center">{$ds['type']}</td>
                             <td class="text-right">{Lang::moneyFormat($ds['price'])}</td>

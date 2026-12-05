@@ -1,0 +1,526 @@
+/**
+ * Admin chrome (core theme): a white and a dark side menu, and a footer pinned to the bottom of the screen. Both follow
+ * the system / light / dark switch in the top bar (body.dark-mode).
+ *
+ * Loads after styles.css, which paints the menu navy in both modes and gives the collapsed rail and its hover flyouts
+ * hard-coded dark !important colours, so those are restated here from tokens. A theme with its own header,
+ * menu and footer styles does not load this file.
+ */
+
+body.as-chrome.modern-skin-dark {
+  --as-bg: #ffffff;
+  --as-sub: #f8fafc;
+  --as-border: #e6eaf0;
+  --as-text: #1f2937;
+  --as-muted: #64748b;
+  --as-hover: #f1f5f9;
+  --as-accent: #4f46e5;
+  --as-active-bg: #eef2ff;
+  --as-active-text: #4338ca;
+  /* the active item is a soft tint with accent text, not a solid block */
+  --as-pill-bg: #eef2ff;
+  --as-pill-text: #4338ca;
+  --as-flyout-shadow: 0 10px 28px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --as-btn-hover: rgba(0, 0, 0, 0.05);
+  --as-btn-hover-text: #4f46e5;
+}
+
+body.as-chrome.modern-skin-dark.dark-mode {
+  --as-bg: #0f141c;
+  --as-sub: rgba(255, 255, 255, 0.03);
+  --as-border: rgba(255, 255, 255, 0.08);
+  --as-text: #e2e8f0;
+  --as-muted: #94a3b8;
+  --as-hover: rgba(255, 255, 255, 0.07);
+  --as-accent: #818cf8;
+  --as-active-bg: rgba(129, 140, 248, 0.18);
+  --as-active-text: #a5b4fc;
+  --as-pill-bg: rgba(129, 140, 248, 0.18); /* #a5b4fc text on it is well above 4.5:1 */
+  --as-pill-text: #a5b4fc;
+  --as-flyout-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.4);
+  --as-btn-hover: rgba(255, 255, 255, 0.08);
+  --as-btn-hover-text: #818cf8;
+}
+
+/* ---------- top bar buttons: the same soft hover as the collapse button ---------- */
+/* The older dark skin paints every top-bar button #3d4e68 !important on :hover, :focus, :active and :visited (a "#" link
+   counts as visited), which showed as a dark block on the theme toggle and the account button. */
+body.as-chrome.modern-skin-dark .main-header .navbar .navbar-custom-menu > .navbar-nav > li > a,
+body.as-chrome.modern-skin-dark .main-header .navbar .navbar-custom-menu > .navbar-nav > li > a:visited,
+body.as-chrome.modern-skin-dark .main-header .navbar .navbar-custom-menu > .navbar-nav > li > a:active {
+  background-color: transparent !important;
+}
+
+body.as-chrome.modern-skin-dark .main-header .navbar .navbar-custom-menu > .navbar-nav > li > a:hover,
+body.as-chrome.modern-skin-dark .main-header .navbar .navbar-custom-menu > .navbar-nav > li > a:focus,
+body.as-chrome.modern-skin-dark .main-header .navbar .navbar-custom-menu > .navbar-nav > li.open > a {
+  background-color: var(--as-btn-hover) !important;
+  color: var(--as-btn-hover-text) !important;
+}
+
+/* the collapse button is the same 38px rounded square as the buttons on the right, so its hover is the same size
+   (it had 15px / 16px padding, which made the hover block about 52px) */
+body.as-chrome.modern-skin-dark .main-header .navbar .sidebar-toggle {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  margin: 6px 8px;
+  border-radius: 8px;
+  line-height: 1;
+}
+
+/* ---------- logo cell above the menu ---------- */
+body.as-chrome.modern-skin-dark .main-header .logo {
+  background: var(--as-bg);
+  color: var(--as-text);
+  border-right: 1px solid var(--as-border);
+  box-shadow: none;
+}
+
+body.as-chrome.modern-skin-dark .main-header .logo:hover {
+  background: var(--as-bg);
+  color: var(--as-text);
+}
+
+/* the edition under the company name (it is hidden with .logo-lg when the menu is collapsed) */
+body.as-chrome.modern-skin-dark .main-header .logo .logo-lg {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 50px;
+  line-height: 1.1;
+}
+
+body.as-chrome.modern-skin-dark .main-header .logo .logo-edition {
+  display: block;
+  margin-top: 1px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  line-height: 1;
+  color: var(--as-active-text);
+}
+
+/* ---------- menu surface ---------- */
+body.as-chrome.modern-skin-dark .main-sidebar {
+  background: var(--as-bg);
+  border-right: 1px solid var(--as-border);
+  box-shadow: none;
+}
+
+body.as-chrome.modern-skin-dark .main-sidebar .sidebar,
+body.as-chrome.modern-skin-dark .main-sidebar .sidebar .sidebar-menu {
+  background: transparent;
+}
+
+body.as-chrome.modern-skin-dark .main-sidebar .sidebar {
+  scrollbar-color: var(--as-border) transparent;
+}
+
+body.as-chrome.modern-skin-dark .main-sidebar .sidebar::-webkit-scrollbar-thumb {
+  background: var(--as-border);
+}
+
+/* ---------- items ---------- */
+body.as-chrome.modern-skin-dark .sidebar-menu > li > a,
+body.as-chrome.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li > a {
+  background-color: transparent !important;
+  color: var(--as-muted) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+body.as-chrome.modern-skin-dark .sidebar-menu > li > a:hover,
+body.as-chrome.modern-skin-dark .sidebar-menu > li > a:focus,
+body.as-chrome.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li > a:hover {
+  background-color: var(--as-hover) !important;
+  color: var(--as-text) !important;
+}
+
+body.as-chrome.modern-skin-dark .sidebar-menu > li.active > a,
+body.as-chrome.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li.active > a {
+  background-color: var(--as-pill-bg) !important;
+  color: var(--as-pill-text) !important;
+  font-weight: 600;
+}
+
+/* tighter rows when the sidebar is open (the collapsed icon rail keeps its own sizes) */
+body.as-chrome.modern-skin-dark:not(.sidebar-collapse) .main-sidebar .sidebar .sidebar-menu > li > a {
+  padding: 8px 14px !important;
+  margin: 1px 10px;
+}
+body.as-chrome.modern-skin-dark:not(.sidebar-collapse) .main-sidebar .sidebar .sidebar-menu .treeview-menu > li > a {
+  padding-top: 6px !important;
+  padding-bottom: 6px !important;
+}
+
+/* an open group: the parent row stays plain, only the active child is filled */
+body.as-chrome.modern-skin-dark .sidebar-menu > li.treeview.menu-open > a,
+body.as-chrome.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li.treeview.menu-open > a {
+  background-color: transparent !important;
+  color: var(--as-text) !important;
+}
+
+/* ---------- submenu ---------- */
+body.as-chrome.modern-skin-dark .sidebar-menu .treeview-menu {
+  background: var(--as-sub);
+  border-left: 2px solid var(--as-accent) !important;
+}
+
+body.as-chrome.modern-skin-dark .main-sidebar .sidebar .sidebar-menu li .treeview-menu li > a {
+  color: var(--as-muted) !important;
+  background-color: transparent !important;
+}
+
+body.as-chrome.modern-skin-dark .main-sidebar .sidebar .sidebar-menu li .treeview-menu li > a:hover {
+  color: var(--as-text) !important;
+  background-color: var(--as-hover) !important;
+}
+
+body.as-chrome.modern-skin-dark .main-sidebar .sidebar .sidebar-menu li .treeview-menu li.active > a,
+body.as-chrome.modern-skin-dark .sidebar-menu .treeview-menu > li.active > a {
+  color: var(--as-pill-text) !important;
+  background-color: var(--as-pill-bg) !important;
+}
+
+/* ---------- collapsed to the icon rail: active item, hover, and the flyouts that open beside it ---------- */
+body.as-chrome.modern-skin-dark.sidebar-collapse .sidebar-menu > li.active > a,
+body.as-chrome.modern-skin-dark.sidebar-mini.sidebar-collapse .sidebar-menu > li.active > a {
+  background-color: var(--as-pill-bg) !important;
+  color: var(--as-pill-text) !important;
+}
+
+body.as-chrome.modern-skin-dark.sidebar-collapse .sidebar-menu > li > a:hover,
+body.as-chrome.modern-skin-dark.sidebar-mini.sidebar-collapse .sidebar-menu > li > a:hover {
+  background-color: var(--as-hover) !important;
+  color: var(--as-text) !important;
+}
+
+body.as-chrome.modern-skin-dark.sidebar-collapse .sidebar-menu > li:not(.treeview):hover > a > span:not(.pull-right-container),
+body.as-chrome.modern-skin-dark.sidebar-mini.sidebar-collapse .sidebar-menu > li:not(.treeview):hover > a > span:not(.pull-right-container),
+body.as-chrome.modern-skin-dark.sidebar-collapse .sidebar-menu > li.treeview:hover > a > span:not(.pull-right-container),
+body.as-chrome.modern-skin-dark.sidebar-mini.sidebar-collapse .sidebar-menu > li.treeview:hover > a > span:not(.pull-right-container) {
+  background-color: var(--as-bg) !important;
+  color: var(--as-text) !important;
+  border-color: var(--as-border) !important;
+  box-shadow: var(--as-flyout-shadow) !important;
+}
+
+body.as-chrome.modern-skin-dark.sidebar-collapse .sidebar-menu > li.treeview:hover > .treeview-menu,
+body.as-chrome.modern-skin-dark.sidebar-mini.sidebar-collapse .sidebar-menu > li.treeview:hover > .treeview-menu {
+  background-color: var(--as-bg) !important;
+  border-color: var(--as-border) !important;
+  box-shadow: var(--as-flyout-shadow) !important;
+}
+
+body.as-chrome.modern-skin-dark.sidebar-collapse .sidebar-menu > li.treeview:hover > .treeview-menu > li > a,
+body.as-chrome.modern-skin-dark.sidebar-mini.sidebar-collapse .sidebar-menu > li.treeview:hover > .treeview-menu > li > a {
+  color: var(--as-muted) !important;
+}
+
+body.as-chrome.modern-skin-dark.sidebar-collapse .sidebar-menu > li.treeview:hover > .treeview-menu > li > a:hover,
+body.as-chrome.modern-skin-dark.sidebar-mini.sidebar-collapse .sidebar-menu > li.treeview:hover > .treeview-menu > li > a:hover {
+  background-color: var(--as-hover) !important;
+  color: var(--as-text) !important;
+}
+
+body.as-chrome.modern-skin-dark.sidebar-collapse .sidebar-menu > li.treeview:hover > .treeview-menu > li.active > a,
+body.as-chrome.modern-skin-dark.sidebar-mini.sidebar-collapse .sidebar-menu > li.treeview:hover > .treeview-menu > li.active > a {
+  background-color: var(--as-pill-bg) !important;
+  color: var(--as-pill-text) !important;
+}
+
+/* ---------- footer: a slim bar fixed to the bottom of the screen ---------- */
+/* it starts where the menu ends (230px open, 50px collapsed, 0 on phones where the menu slides over the page) */
+body.as-chrome.modern-skin-dark .main-footer {
+  position: fixed;
+  top: auto;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 830;
+  box-sizing: border-box;
+  height: 46px;
+  min-height: 0 !important; /* a legacy rule gives .main-footer min-height: 100%, which would stretch it over the page */
+  max-height: none;
+  margin-left: 0 !important;
+  padding: 0 20px;
+  line-height: 45px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: var(--as-bg);
+  color: var(--as-muted);
+  border-top: 1px solid var(--as-border);
+  font-size: 13px;
+  transition: left 0.3s ease;
+}
+
+body.as-chrome.modern-skin-dark .main-footer .pull-right {
+  line-height: inherit;
+}
+
+body.as-chrome.modern-skin-dark .main-footer a {
+  color: var(--as-active-text);
+}
+
+/* the page ends above the footer, not under it, with a gap so the last box does not touch the bar.
+   --as-footer-h is the footer's real height, set by a small script in footer.tpl (it can grow on phones); 46px is the
+   fallback when that has not run. */
+body.as-chrome.modern-skin-dark .content-wrapper {
+  padding-bottom: calc(var(--as-footer-h, 46px) + 20px);
+  /* AdminLTE's layout script sets min-height inline to (window - footer), which assumed a footer in the page flow.
+     The footer is fixed now, so on a short page that left a strip of the lighter page background between the end of
+     the content and the footer. The content area fills the whole screen instead; the footer sits on top of it. */
+  min-height: 100vh !important;
+}
+
+/* phones: the text wraps next to the version badge instead of being cut with "...", and the bar grows to fit it
+   (two lines at most widths, three on the narrowest screens or with long translations) */
+@media (max-width: 767px) {
+  body.as-chrome.modern-skin-dark .main-footer {
+    height: auto;
+    min-height: 46px !important;
+    padding: 6px 14px;
+    font-size: 12px;
+    line-height: 16px;
+    white-space: normal;
+  }
+
+  body.as-chrome.modern-skin-dark .main-footer .pull-right {
+    margin-left: 12px;
+  }
+}
+
+@media (min-width: 768px) {
+  body.as-chrome.modern-skin-dark .main-footer {
+    left: 230px;
+  }
+
+  body.as-chrome.modern-skin-dark.sidebar-collapse .main-footer {
+    left: 50px;
+  }
+}
+
+/* ---------- menu badges: the $label / $color of register_menu() and register_submenu() ---------- */
+/* a small soft pill; the colour comes from the bg-* class the menu code puts on it (success, danger, warning, info, primary).
+   The older skin gave every badge a pale fill with pale text, which could barely be read. */
+/* the row is a flex line so the name stays on the left and the badge on the right, on one line */
+body.as-chrome.modern-skin-dark .sidebar-menu .treeview-menu > li > a {
+  display: flex;
+  align-items: center;
+  padding-right: 10px !important;
+}
+
+body.as-chrome.modern-skin-dark .sidebar-menu .treeview-menu > li > a > .text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body.as-chrome.modern-skin-dark .sidebar-menu .treeview-menu > li > a > .pull-right-container {
+  flex: none;
+}
+
+body.as-chrome.modern-skin-dark .sidebar-menu li .treeview-menu li > a > .pull-right-container {
+  position: static;
+  display: flex;
+  align-items: center;
+  margin: 0 0 0 auto;
+  padding-left: 8px;
+}
+
+body.as-chrome.modern-skin-dark .sidebar-menu .label {
+  --b-bg: #e2e8f0;
+  --b-fg: #334155;
+  --b-ring: rgba(51, 65, 85, 0.18);
+  display: inline-flex;
+  align-items: center;
+  float: none;
+  margin: 0;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 16px;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  white-space: nowrap;
+  background: var(--b-bg) !important;
+  color: var(--b-fg) !important;
+  box-shadow: inset 0 0 0 1px var(--b-ring);
+}
+
+body.as-chrome.modern-skin-dark .sidebar-menu .label.bg-success,
+body.as-chrome.modern-skin-dark .sidebar-menu .label.bg-green {
+  --b-bg: #dcfce7;
+  --b-fg: #166534;
+  --b-ring: rgba(22, 101, 52, 0.22);
+}
+
+body.as-chrome.modern-skin-dark .sidebar-menu .label.bg-danger,
+body.as-chrome.modern-skin-dark .sidebar-menu .label.bg-red {
+  --b-bg: #fee2e2;
+  --b-fg: #991b1b;
+  --b-ring: rgba(153, 27, 27, 0.22);
+}
+
+body.as-chrome.modern-skin-dark .sidebar-menu .label.bg-warning,
+body.as-chrome.modern-skin-dark .sidebar-menu .label.bg-yellow {
+  --b-bg: #fef3c7;
+  --b-fg: #92400e;
+  --b-ring: rgba(146, 64, 14, 0.22);
+}
+
+body.as-chrome.modern-skin-dark .sidebar-menu .label.bg-info,
+body.as-chrome.modern-skin-dark .sidebar-menu .label.bg-aqua {
+  --b-bg: #cffafe;
+  --b-fg: #155e75;
+  --b-ring: rgba(21, 94, 117, 0.22);
+}
+
+body.as-chrome.modern-skin-dark .sidebar-menu .label.bg-primary,
+body.as-chrome.modern-skin-dark .sidebar-menu .label.bg-blue,
+body.as-chrome.modern-skin-dark .sidebar-menu .label.bg-light-blue {
+  --b-bg: #dbeafe;
+  --b-fg: #1e40af;
+  --b-ring: rgba(30, 64, 175, 0.22);
+}
+
+body.as-chrome.modern-skin-dark.dark-mode .sidebar-menu .label {
+  --b-bg: rgba(148, 163, 184, 0.18);
+  --b-fg: #cbd5e1;
+  --b-ring: rgba(148, 163, 184, 0.3);
+}
+
+body.as-chrome.modern-skin-dark.dark-mode .sidebar-menu .label.bg-success,
+body.as-chrome.modern-skin-dark.dark-mode .sidebar-menu .label.bg-green {
+  --b-bg: rgba(34, 197, 94, 0.16);
+  --b-fg: #86efac;
+  --b-ring: rgba(34, 197, 94, 0.35);
+}
+
+body.as-chrome.modern-skin-dark.dark-mode .sidebar-menu .label.bg-danger,
+body.as-chrome.modern-skin-dark.dark-mode .sidebar-menu .label.bg-red {
+  --b-bg: rgba(248, 113, 113, 0.16);
+  --b-fg: #fca5a5;
+  --b-ring: rgba(248, 113, 113, 0.35);
+}
+
+body.as-chrome.modern-skin-dark.dark-mode .sidebar-menu .label.bg-warning,
+body.as-chrome.modern-skin-dark.dark-mode .sidebar-menu .label.bg-yellow {
+  --b-bg: rgba(251, 191, 36, 0.16);
+  --b-fg: #fcd34d;
+  --b-ring: rgba(251, 191, 36, 0.35);
+}
+
+body.as-chrome.modern-skin-dark.dark-mode .sidebar-menu .label.bg-info,
+body.as-chrome.modern-skin-dark.dark-mode .sidebar-menu .label.bg-aqua {
+  --b-bg: rgba(34, 211, 238, 0.16);
+  --b-fg: #67e8f9;
+  --b-ring: rgba(34, 211, 238, 0.35);
+}
+
+body.as-chrome.modern-skin-dark.dark-mode .sidebar-menu .label.bg-primary,
+body.as-chrome.modern-skin-dark.dark-mode .sidebar-menu .label.bg-blue,
+body.as-chrome.modern-skin-dark.dark-mode .sidebar-menu .label.bg-light-blue {
+  --b-bg: rgba(96, 165, 250, 0.18);
+  --b-fg: #93c5fd;
+  --b-ring: rgba(96, 165, 250, 0.38);
+}
+
+/* ---------- collapse button on the menu's edge, level with the company logo ---------- */
+/* A round chevron centred on the menu's right border, in line with the logo. It points left while the menu is open and
+   turns to point right once it is collapsed. It lives in the top bar (which stacks above the menu) and replaces the
+   hamburger there on desktop; on phones the hamburger opens the slide-in menu. */
+@media (min-width: 768px) {
+  body.as-chrome.modern-skin-dark .main-header .navbar .sidebar-toggle {
+    display: none;
+  }
+
+  body.as-chrome.modern-skin-dark .as-edge-toggle {
+    position: absolute;
+    top: 11px;
+    left: 216px;
+    z-index: 1040;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    background: var(--as-bg);
+    color: var(--as-muted);
+    border: 1px solid var(--as-border);
+    border-radius: 50%;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.14);
+    text-decoration: none;
+    transition: left 0.3s ease, color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  body.as-chrome.modern-skin-dark.sidebar-collapse .as-edge-toggle {
+    left: 36px; /* the rail is 50px wide */
+  }
+
+  /* the collapsed logo (the company's first letter) stays clear of the button that overlaps the rail's right edge */
+  body.as-chrome.modern-skin-dark.sidebar-collapse .main-header .logo {
+    padding: 0;
+  }
+
+  body.as-chrome.modern-skin-dark.sidebar-collapse .main-header .logo > .logo-mini {
+    display: block;
+    width: 50px; /* the full rail, so the letter is centred in it; the button starts at 36px, right of the letter */
+    margin: 0;
+    font-size: 18px;
+    text-align: center;
+  }
+
+  body.as-chrome.modern-skin-dark .as-edge-toggle:hover,
+  body.as-chrome.modern-skin-dark .as-edge-toggle:focus {
+    background: var(--as-hover);
+    color: var(--as-btn-hover-text);
+    border-color: var(--as-btn-hover-text);
+    text-decoration: none;
+    outline: 0;
+  }
+
+  body.as-chrome.modern-skin-dark .as-edge-toggle svg {
+    transition: transform 0.3s ease;
+  }
+
+  body.as-chrome.modern-skin-dark.sidebar-collapse .as-edge-toggle svg {
+    transform: rotate(180deg);
+  }
+}
+
+@media (max-width: 767px) {
+  body.as-chrome.modern-skin-dark .as-edge-toggle {
+    display: none;
+  }
+}
+
+/* The search box in the top bar uses the same field surface as the form fields and the search boxes on the customer pages. */
+body.as-chrome #searchOverlay .searchTerm { background-color: var(--cv-bg, #ffffff) !important; border-color: var(--cv-border, #e2e8f0) !important; box-shadow: none !important; }
+body.as-chrome #searchOverlay .searchTerm:focus { background-color: var(--cv-bg, #ffffff) !important; border-color: var(--cv-pri, #4f46e5) !important; box-shadow: 0 0 0 3px var(--cv-pri-soft, rgba(79, 70, 229, .10)) !important; }
+
+/* The results list under the top-bar search: the page colour (the menu background) with the neutral border of the cards, since a list that floats over the page cannot be see-through. */
+body.as-chrome #searchOverlay .search-results { background: var(--as-bg, #ffffff) !important; border-color: rgba(127, 127, 127, 0.28) !important; border-radius: 12px; }
+body.as-chrome .search-results-footer { background: rgba(127, 127, 127, 0.06) !important; border-top: 1px solid rgba(127, 127, 127, 0.28) !important; }
+body.as-chrome .search-item:hover, body.as-chrome .search-item.is-selected { background-color: rgba(127, 127, 127, 0.1) !important; }
+body.as-chrome .search-item-icon:not(.plan-icon):not(.router-icon):not(.trx-icon), body.as-chrome .search-section-count, body.as-chrome .search-item-badge.badge-neutral { background: rgba(127, 127, 127, 0.12); border-color: rgba(127, 127, 127, 0.2); }
+body.as-chrome #searchOverlay .search-kbd, body.as-chrome .search-results-footer kbd { background: rgba(127, 127, 127, 0.12) !important; border-color: rgba(127, 127, 127, 0.28) !important; }
+body.as-chrome .search-section { border-bottom-color: rgba(127, 127, 127, 0.2); }
+
+/* The page sits on the same background as the menu, the logo cell and the footer (--as-bg), and the top bar follows it, so the whole frame is one colour and the cards stand on it. */
+body.as-chrome.modern-skin-dark .content-wrapper,
+body.as-chrome.modern-skin-dark .content-header,
+body.as-chrome.modern-skin-dark .content,
+body.as-chrome.modern-skin-dark .right-side,
+body.as-chrome.modern-skin-dark .main-header .navbar { background-color: var(--as-bg) !important; }
+
+/* Menu badge ("New", "Beta" from register_menu): the name shrinks and ends in an ellipsis instead of running into the
+   badge, and the badge keeps its size with a gap before it. The full name stays in the link's title tooltip. */
+body.as-chrome .sidebar-menu > li > a > span.text { min-width: 0; }
+body.as-chrome .sidebar-menu > li > a > .pull-right-container { flex: none; padding-left: 8px; }

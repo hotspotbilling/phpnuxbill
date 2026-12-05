@@ -8,25 +8,28 @@
 _admin();
 $ui->assign('_system_menu', 'paymentgateway');
 
-$action = alphanumeric($routes[1]);
+$action = alphanumeric($routes[1], '_');
 $ui->assign('_admin', $admin);
 switch ($action) {
     case 'delete':
-        $pg = alphanumeric($routes[2]);
-        if (file_exists($PAYMENTGATEWAY_PATH . DIRECTORY_SEPARATOR . $pg . '.php')) {
-            deleteFile($PAYMENTGATEWAY_PATH . DIRECTORY_SEPARATOR, $pg);
+        $pg = alphanumeric($routes[2], '_');
+        if (GatewayLoader::exists($pg)) {
+            // goes through the installer so the gateway is backed up first and folder-style gateways are removed whole
+            $res = ExtensionInstaller::uninstall('gateway', $pg);
+            if (!$res['ok']) {
+                r2(getUrl('paymentgateway'), 'e', $res['message']);
+            }
         }
         r2(getUrl('paymentgateway'), 's', Lang::T('Payment Gateway Deleted'));
 
     case 'audit':
-        $pg = alphanumeric($routes[2]);
+        $pg = alphanumeric($routes[2], '_');
         $q = alphanumeric(_req('q'), '-._ ');
         $query = ORM::for_table('tbl_payment_gateway')->order_by_desc("id");
         $query->selects('id', 'username', 'gateway', 'gateway_trx_id', 'plan_id', 'plan_name', 'routers_id', 'routers', 'price', 'pg_url_payment', 'payment_method', 'payment_channel', 'expired_date', 'created_date', 'paid_date', 'trx_invoice', 'status');
         $query->where('gateway', $pg);
         if (!empty($q)) {
-            $like = '%' . $q . '%';
-            $query->whereRaw("(gateway_trx_id LIKE ? OR username LIKE ? OR routers LIKE ? OR plan_name LIKE ?)", [$like, $like, $like, $like]);
+            $query->whereRaw("(gateway_trx_id LIKE '%$q%' OR username LIKE '%$q%' OR routers LIKE '%$q%' OR plan_name LIKE '%$q%')");
             $append_url = 'q=' . urlencode($q);
         }
         $pgs = Paginator::findMany($query, ["search" => $search], 50, $append_url);
@@ -38,7 +41,7 @@ switch ($action) {
         $ui->display('admin/paymentgateway/audit.tpl');
         break;
     case 'auditview':
-        $pg = alphanumeric($routes[2]);
+        $pg = alphanumeric($routes[2], '_');
         $d = ORM::for_table('tbl_payment_gateway')->find_one($pg);
         $d['pg_request'] = (!empty($d['pg_request']))? Text::jsonArray21Array(json_decode($d['pg_request'], true)) : [];
         $d['pg_paid_response'] = (!empty($d['pg_paid_response']))? Text::jsonArray21Array(json_decode($d['pg_paid_response'], true)) : [];
@@ -65,8 +68,8 @@ switch ($action) {
             r2(getUrl('paymentgateway'), 's', Lang::T('Payment Gateway saved successfully'));
         }
 
-        if (file_exists($PAYMENTGATEWAY_PATH . DIRECTORY_SEPARATOR . $action . '.php')) {
-            include $PAYMENTGATEWAY_PATH . DIRECTORY_SEPARATOR . $action . '.php';
+        if (GatewayLoader::file($action) !== null) {
+            include_once GatewayLoader::file($action);
             if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (function_exists($action . '_save_config')) {
                     call_user_func($action . '_save_config');
@@ -84,12 +87,7 @@ switch ($action) {
             if (!empty($action)) {
                 r2(getUrl('paymentgateway'), 'w', Lang::T('Payment Gateway Not Found'));
             } else {
-                $files = scandir($PAYMENTGATEWAY_PATH);
-                foreach ($files as $file) {
-                    if (pathinfo($file, PATHINFO_EXTENSION) == 'php') {
-                        $pgs[] = str_replace('.php', '', $file);
-                    }
-                }
+                $pgs = GatewayLoader::names();
                 $ui->assign('_title', 'Payment Gateway Settings');
                 $ui->assign('pgs', $pgs);
                 $ui->assign('actives', explode(',', $config['payment_gateway']));

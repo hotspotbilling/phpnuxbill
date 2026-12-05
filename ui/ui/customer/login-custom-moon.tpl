@@ -5,11 +5,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>{$_title} - {$_c['CompanyName']}</title>
-    <link rel="shortcut icon" href="./{$favicon}" type="image/x-icon" />
+    <link rel="icon" href="{if !empty($_c['login_page_favicon'])}./{$favicon}{else}{$_favicon}{/if}" />
+    <link rel="apple-touch-icon" href="{$_apple_touch_icon}" />
+    <link rel="manifest" href="{$_manifest}" />
+    {include file="theme-color.tpl"}
+    {include file="sw-register.tpl"}
     <link rel='stylesheet' href='https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css' />
     <link rel='stylesheet' href='https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.css' />
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" />
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.all.min.js"></script>
+    <link rel="stylesheet" href="{$app_url}/ui/ui/styles/sweetalert2.min.css" />
+    <script src="{$app_url}/ui/ui/scripts/sweetalert2.all.min.js"></script>
     <style>
         .login-fg .form-container {
             color: #ccc;
@@ -546,7 +550,7 @@
         Swal.fire({
             icon: '{if $notify_t == "s"}success{else}warning{/if}',
             title: '{if $notify_t == "s"}Success{else}Error{/if}',
-            text: '{$notify}',
+            html: {$notify|escape|replace:'&lt;br&gt;':'<br>'|replace:'&lt;b&gt;':'<b>'|replace:'&lt;/b&gt;':'</b>'|json_encode},
             backdrop: 'rgba(0, 0, 0, 0.5)',
         }).then(() => {
             document.body.style.overflow = '';
@@ -593,12 +597,6 @@
                                 <div>
                                     <input type="password" name="password" placeholder="{Lang::T('Password')}" required>
                                 </div>
-                                {if $_c['turnstile_client_enabled']=='1' && $_c['turnstile_site_key'] ne ''}
-                                    <div class="form-group">
-                                        <div class="cf-turnstile" data-sitekey="{$_c['turnstile_site_key']}" data-theme="auto" data-action="client_login"></div>
-                                    </div>
-                                    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
-                                {/if}
                                 <div class="checkbox clearfix">
                                     <!-- <div class="form-check checkbox-fg">
                                         <input class="form-check-input" type="checkbox" value="" id="remember">
@@ -608,6 +606,9 @@
                                     </div> -->
                                     <a href="{Text::url('forgot')}">{Lang::T('Forgot Password')}?</a>
                                 </div>
+                                {if !empty($captcha_widget)}
+                                    {$captcha_widget}
+                                {/if}
                                 <div class="form-group mt-2">
                                     <button id="login-btn" type="submit" class="submit-btn">
                                         <span id="login-text">{Lang::T('Login')}</span>
@@ -621,8 +622,8 @@
                         {/if}
                         <footer>
                             © {$smarty.now|date_format:"%Y"} {$_c['CompanyName']}. All rights reserved. <br> <a
-                                href="pages/Privacy_Policy.html">Privacy</a> | <a
-                                href="pages/Terms_and_Conditions.html">Terms
+                                href="{Text::url('privacy')}" target="_blank" rel="noopener">Privacy</a> | <a
+                                href="{Text::url('terms')}" target="_blank" rel="noopener">Terms
                                 &amp;
                                 Conditions</a>
                         </footer>
@@ -696,7 +697,7 @@
 
             document.querySelectorAll('input').forEach(input => {
                 input.addEventListener('focus', () => {
-                    metaViewport.content = 'width=device-width, initial-scale=1.0, maximum-scale=1.0';
+                    metaViewport.content = 'width=device-width, initial-scale=1.0, maximum-scale=1.0' + (/viewport-fit\s*=\s*cover/.test(originalContent) ? ', viewport-fit=cover' : '');
                 });
 
                 input.addEventListener('blur', () => {
