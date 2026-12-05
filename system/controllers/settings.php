@@ -5,7 +5,7 @@
  *  by https://t.me/ibnux
  **/
 _admin();
-$ui->assign('_title', Lang::T('Settings'));
+
 $ui->assign('_system_menu', 'settings');
 
 $action = $routes['1'];
@@ -26,29 +26,31 @@ switch ($action) {
         r2(APP_URL . '/docs');
         break;
     case 'devices':
-        $files = scandir($DEVICE_PATH);
         $devices = [];
-        foreach ($files as $file) {
-            $ext = pathinfo($file, PATHINFO_EXTENSION);
-            if ($ext == 'php') {
-                $dev = pathinfo($file, PATHINFO_FILENAME);
-                require_once $DEVICE_PATH . DIRECTORY_SEPARATOR . $file;
+        foreach (DeviceLoader::all() as $dev => $entry) {
+            try {
+                if (DeviceLoader::load($dev) === null) {
+                    continue; // file does not define the expected class
+                }
                 $dvc = new $dev;
-                if (method_exists($dvc, 'description')) {
-                    $arr = $dvc->description();
-                    $arr['file'] = $dev;
-                    $devices[] = $arr;
+                $row = method_exists($dvc, 'description') ? $dvc->description() : null;
+                if (is_array($row)) {
+                    $row['file'] = $dev;
                 } else {
-                    $devices[] = [
-                        'title' => $dev,
-                        'description' => '',
-                        'author' => 'unknown',
+                    $row = [
+                        'title' => $entry['manifest']['name'] ?? $dev,
+                        'description' => $entry['manifest']['description'] ?? '',
+                        'author' => $entry['manifest']['author'] ?? 'unknown',
                         'url' => [],
                         'file' => $dev
                     ];
                 }
+                $devices[] = $row;
+            } catch (Throwable $e) {
+                continue; // a broken driver must not take the page down
             }
         }
+        $ui->assign('_title', Lang::T('Devices'));
         $ui->assign('devices', $devices);
         $ui->display('admin/settings/devices.tpl');
         break;
@@ -93,6 +95,11 @@ switch ($action) {
             $logo = $UPLOAD_URL_PATH . DIRECTORY_SEPARATOR . 'logo.default.png';
         }
         $ui->assign('logo', $logo);
+        $ui->assign('site_favicon', File::favicon());
+        $ui->assign('webapp_https', stripos(APP_URL, 'https://') === 0);
+        $ui->assign('app_icon', File::appleTouchIcon());
+        $ui->assign('app_icon_custom', File::hasAppIcon());
+        $ui->assign('site_favicon_custom', is_file($UPLOAD_PATH . DIRECTORY_SEPARATOR . 'favicon.png') || is_file($UPLOAD_PATH . DIRECTORY_SEPARATOR . 'favicon.ico'));
 
         if (!empty($config['login_page_logo']) && file_exists($UPLOAD_URL_PATH . DIRECTORY_SEPARATOR . $config['login_page_logo'])) {
             $login_logo = $UPLOAD_URL_PATH . DIRECTORY_SEPARATOR . $config['login_page_logo'];
@@ -178,6 +185,24 @@ switch ($action) {
         run_hook('view_app_settings'); #HOOK
         $csrf_token = Csrf::generateAndStoreToken();
         $ui->assign('csrf_token', $csrf_token);
+        $ui->assign('_title', Lang::T('Settings'));
+        // Routely (an optional plugin, its own repository): the SMS and WhatsApp tabs say whether it is installed and sending
+        $ours = function ($url) {
+            return function_exists('routely_is_ours') && routely_is_ours((string) $url);
+        };
+        // A Routely address left behind without the plugin (its folder deleted by hand, so its uninstall step did not put the old
+        // address back): messages still go out through Routely. The same test as the plugin's uninstall.php.
+        $leftover = function ($url) {
+            $url = (string) $url;
+            return !function_exists('routely') && strpos($url, '/v1/') !== false && stripos($url, 'routely') !== false;
+        };
+        $ui->assign('routely', [
+            'installed' => function_exists('routely'),
+            'sms' => $ours($config['sms_url'] ?? ''),
+            'wa' => $ours($config['wa_url'] ?? ''),
+            'sms_orphan' => $leftover($config['sms_url'] ?? ''),
+            'wa_orphan' => $leftover($config['wa_url'] ?? ''),
+        ]);
         $ui->display('admin/settings/app.tpl');
         break;
 
@@ -201,17 +226,68 @@ switch ($action) {
             r2(getUrl('settings/app'), 'e', 'Special characters are not allowed in tax rate');
             die();
         }
-        run_hook('save_settings'); #HOOK
-        if (!empty($_FILES['logo']['name'])) {
-            if (function_exists('imagecreatetruecolor')) {
-                if (file_exists($UPLOAD_PATH . DIRECTORY_SEPARATOR . 'logo.png'))
-                    unlink($UPLOAD_PATH . DIRECTORY_SEPARATOR . 'logo.png');
-                File::resizeCropImage($_FILES['logo']['tmp_name'], $UPLOAD_PATH . DIRECTORY_SEPARATOR . 'logo.png', 1078, 200, 100);
-                if (file_exists($_FILES['logo']['tmp_name']))
-                    unlink($_FILES['logo']['tmp_name']);
+        // days of finished RADIUS REST sessions kept in rad_acct (0 = all), removed by cron.php. Checked before any file is replaced:
+        // a refused form changes nothing (the logo included)
+        if (isset($_POST['frrest_keep_days'])) {
+            // the whole value must be a whole number from 0 to 3650: anything else (a larger one too, rather than quietly saving
+            // 3650 in its place) is refused and the saved value left as it is
+            if (is_string($_POST['frrest_keep_days']) && preg_match('/^\s*\d{1,6}\s*$/', $_POST['frrest_keep_days'])
+                && (int) $_POST['frrest_keep_days'] <= 3650) {
+                $_POST['frrest_keep_days'] = (string) (int) $_POST['frrest_keep_days'];
             } else {
+                r2(getUrl('settings/app'), 'e', Lang::T('Keep Finished Sessions must be a whole number of days, 0 to 3650'));
+            }
+        }
+        // the app bar colours, light and dark (browser bar, installed app): #rrggbb, or empty for none. Checked here, before any
+        // file is replaced
+        foreach (['theme_color', 'theme_color_dark'] as $key) {
+            if (isset($_POST[$key])) {
+                $tc = strtolower(trim((string) $_POST[$key]));
+                if ($tc !== '' && !preg_match('/^#[0-9a-f]{6}$/', $tc)) {
+                    r2(getUrl('settings/app'), 'e', Lang::T('The app bar colour must be written as #RRGGBB, for example #4f46e5, or left empty'));
+                }
+                $_POST[$key] = $tc;
+            }
+        }
+        run_hook('save_settings'); #HOOK
+        // the site's favicon (every page) and the app icon (Settings > Web App; none: made from the favicon): a new one replaces
+        // it, or "remove" goes back to the default. Neither is a setting. Both are checked and staged here, and put in place
+        // together only once the rest of the form has passed (see commitIcons below), so a refused form changes neither
+        $iconPlans = [];
+        register_shutdown_function(function () use (&$iconPlans) {
+            File::discardIcons($iconPlans); // a refused form (r2() ends the request) leaves no temporary files
+        });
+        foreach ([
+            'favicon' => [Lang::T('The favicon could not be uploaded, try again.'), 'File::stageFavicon', 'File::faviconRemoval'],
+            'app_icon' => [Lang::T('The app icon could not be uploaded, try again.'), 'File::stageAppIcon', 'File::appIconRemoval'],
+        ] as $field => [$retry, $stage, $removal]) {
+            if (!empty($_FILES[$field]['name'])) {
+                $plan = is_uploaded_file($_FILES[$field]['tmp_name'])
+                    ? call_user_func($stage, $_FILES[$field]['tmp_name'], $_FILES[$field]['name'])
+                    : $retry;
+                if (!is_array($plan)) {
+                    r2(getUrl('settings/app'), 'e', $plan);
+                }
+                $iconPlans[] = $plan;
+            } elseif (!empty($_POST[$field . '_remove'])) {
+                $iconPlans[] = call_user_func($removal);
+            }
+            unset($_POST[$field . '_remove']);
+        }
+        // the logo is staged with the icons (a .part file next to it) and put in place by the same commit, so a form refused by any
+        // check, an icon's included, keeps the logo it had
+        if (!empty($_FILES['logo']['name'])) {
+            if (!function_exists('imagecreatetruecolor')) {
                 r2(getUrl('settings/app'), 'e', 'PHP GD is not installed');
             }
+            $logoPart = $UPLOAD_PATH . DIRECTORY_SEPARATOR . 'logo.png.' . bin2hex(random_bytes(4)) . '.part';
+            $iconPlans[] = ['put' => ['logo.png' => $logoPart], 'remove' => []]; // listed first: discarded at shutdown if refused
+            if (!is_uploaded_file($_FILES['logo']['tmp_name'])
+                || !File::resizeCropImage($_FILES['logo']['tmp_name'], $logoPart, 1078, 200, 100)) {
+                r2(getUrl('settings/app'), 'e', Lang::T('Logo must be a JPG, JPEG, or PNG image.'));
+            }
+            if (file_exists($_FILES['logo']['tmp_name']))
+                unlink($_FILES['logo']['tmp_name']);
         }
         if ($_POST['general'] && $company == '') {
             r2(getUrl('settings/app'), 'e', Lang::T('All field is required'));
@@ -236,18 +312,76 @@ switch ($action) {
             $_POST['man_fields_custom'] = isset($_POST['man_fields_custom']) ? 'yes' : 'no';
             $enable_session_timeout = isset($_POST['enable_session_timeout']) ? 1 : 0;
             $_POST['enable_session_timeout'] = $enable_session_timeout;
+            // RADIUS REST interim-update window (minutes, 0 = off), read by cron.php
+            // the former REST-only stale minutes are now Clear Stale Sessions (the form shows them there, so they are carried
+            // over): once that is saved, the old setting is retired so the two can never disagree
+            // only an explicit choice retires it: Yes, or No after it was Yes. A site still on the legacy minutes that saves an
+            // unrelated setting (the form posts No for it) keeps its 20-minute REST-only behaviour
+            $csPosted = (string) ($_POST['clear_stale_sessions'] ?? '');
+            // "REST only (legacy)" is only offered while the site is still on the legacy minutes (as app.tpl decides it). A form
+            // opened before Yes or No was saved elsewhere still posts it: its cleanup fields are then ignored, so it can neither
+            // bring the retired minutes back nor change the timeout that is now in use
+            $csLegacyNow = (string) ($config['clear_stale_sessions'] ?? '') !== '1' && (int) ($config['frrest_interim_update'] ?? 0) > 0;
+            if ($csPosted === 'legacy' && !$csLegacyNow) {
+                unset($_POST['clear_stale_sessions'], $_POST['stale_session_timeout'], $_POST['frrest_interim_update'], $_POST['clear_stale_touched']);
+                $csPosted = '';
+            }
+            if ($csPosted === 'legacy') {
+                // "REST only (legacy)": the former REST-only minutes stay in use; the new setting is not saved as that word. The
+                // timeout field shows those minutes, so an edit of it is saved to them (MySQL sessions stay untouched, as before),
+                // and the new timeout keeps its own value
+                $_POST['clear_stale_sessions'] = '0';
+                if (isset($_POST['stale_session_timeout'])) {
+                    $legacyMinutes = is_string($_POST['stale_session_timeout']) ? (int) trim($_POST['stale_session_timeout']) : 0;
+                    if ($legacyMinutes >= 1) {
+                        $_POST['frrest_interim_update'] = (string) min(RadiusSessions::MAX_STALE_MINUTES, $legacyMinutes);
+                    }
+                    unset($_POST['stale_session_timeout']);
+                }
+            }
+            // "touched": the administrator changed this field in the form, so a No over the legacy minutes retires them too
+            $csTouched = (string) ($_POST['clear_stale_touched'] ?? '') === '1';
+            unset($_POST['clear_stale_touched']);
+            if ($csPosted === '1' || ($csPosted === '0' && ((string) ($config['clear_stale_sessions'] ?? '') === '1' || $csTouched))) {
+                $_POST['frrest_interim_update'] = '0';
+            }
+            // an empty, zero or negative timeout falls back to 10 minutes, as RadiusSessions::staleMinutes() reads it
+            if (isset($_POST['stale_session_timeout'])) {
+                $staleMinutes = is_string($_POST['stale_session_timeout']) ? (int) trim($_POST['stale_session_timeout']) : 0;
+                $_POST['stale_session_timeout'] = (string) ($staleMinutes < 1 ? 10 : min(RadiusSessions::MAX_STALE_MINUTES, $staleMinutes));
+            }
+            if (isset($_POST['radius_rest_log_all'])) {
+                $_POST['radius_rest_log_all'] = $_POST['radius_rest_log_all'] === '1' ? '1' : '0';
+            }
+            // Captcha: which logins are protected, one check box each
+            $_POST['captcha_on_admin'] = isset($_POST['captcha_on_admin']) ? 'yes' : 'no';
+            $_POST['captcha_on_customer'] = isset($_POST['captcha_on_customer']) ? 'yes' : 'no';
+            $_POST['captcha_on_plugin'] = isset($_POST['captcha_on_plugin']) ? 'yes' : 'no';
+            if (isset($_POST['turnstile_site_key'])) $_POST['turnstile_site_key'] = trim($_POST['turnstile_site_key']);
+            if (isset($_POST['turnstile_secret_key'])) $_POST['turnstile_secret_key'] = trim($_POST['turnstile_secret_key']);
+            if (isset($_POST['recaptcha_site_key'])) $_POST['recaptcha_site_key'] = trim($_POST['recaptcha_site_key']);
+            if (isset($_POST['recaptcha_secret_key'])) $_POST['recaptcha_secret_key'] = trim($_POST['recaptcha_secret_key']);
             $_POST['notification_reminder_1day'] = isset($_POST['notification_reminder_1day']) ? 'yes' : 'no';
             $_POST['notification_reminder_3days'] = isset($_POST['notification_reminder_3days']) ? 'yes' : 'no';
             $_POST['notification_reminder_7days'] = isset($_POST['notification_reminder_7days']) ? 'yes' : 'no';
-
-            // hide dashboard
-            $_POST['hide_mrc'] = _post('hide_mrc', 'no');
-            $_POST['hide_tms'] = _post('hide_tms', 'no');
-            $_POST['hide_al'] = _post('hide_al', 'no');
-            $_POST['hide_uet'] = _post('hide_uet', 'no');
-            $_POST['hide_vs'] = _post('hide_vs', 'no');
-            $_POST['hide_pg'] = _post('hide_pg', 'no');
-            $_POST['hide_aui'] = _post('hide_aui', 'no');
+            //expired notification
+            $_POST['user_notification_expired_sms'] = isset($_POST['user_notification_expired_sms']) ? '1' : '0';
+            $_POST['user_notification_expired_wa'] = isset($_POST['user_notification_expired_wa']) ? '1' : '0';
+            $_POST['user_notification_expired_email'] = isset($_POST['user_notification_expired_email']) ? '1' : '0';
+            $_POST['user_notification_expired_inbox'] = isset($_POST['user_notification_expired_inbox']) ? '1' : '0';
+            $_POST['user_notification_expired_push'] = isset($_POST['user_notification_expired_push']) ? '1' : '0';
+            //payment notification
+            $_POST['user_notification_payment_sms'] = isset($_POST['user_notification_payment_sms']) ? '1' : '0';
+            $_POST['user_notification_payment_wa'] = isset($_POST['user_notification_payment_wa']) ? '1' : '0';
+            $_POST['user_notification_payment_email'] = isset($_POST['user_notification_payment_email']) ? '1' : '0';
+            $_POST['user_notification_payment_inbox'] = isset($_POST['user_notification_payment_inbox']) ? '1' : '0';
+            $_POST['user_notification_payment_push'] = isset($_POST['user_notification_payment_push']) ? '1' : '0';
+            //reminder notification
+            $_POST['user_notification_reminder_sms'] = isset($_POST['user_notification_reminder_sms']) ? '1' : '0';
+            $_POST['user_notification_reminder_wa'] = isset($_POST['user_notification_reminder_wa']) ? '1' : '0';
+            $_POST['user_notification_reminder_email'] = isset($_POST['user_notification_reminder_email']) ? '1' : '0';
+            $_POST['user_notification_reminder_inbox'] = isset($_POST['user_notification_reminder_inbox']) ? '1' : '0';
+            $_POST['user_notification_reminder_push'] = isset($_POST['user_notification_reminder_push']) ? '1' : '0';
 
             // Login page post
             $login_page_title = _post('login_page_head');
@@ -318,27 +452,10 @@ switch ($action) {
                     r2(getUrl('settings/app'), 'e', 'Logo must be a JPG, JPEG, or PNG image.');
                 }
             }
-
-            $t_admin  = (_post('turnstile_admin_enabled') === '1') ? '1' : '0';
-            $t_client = (_post('turnstile_client_enabled') === '1') ? '1' : '0';
-            $_POST['turnstile_admin_enabled']  = $t_admin;
-            $_POST['turnstile_client_enabled'] = $t_client;
-            $site_in = trim((string) (_post('turnstile_site_key')));
-            $sec_in  = trim((string) (_post('turnstile_secret_key')));
-            $currSite   = $config['turnstile_site_key']   ?? '';
-            $currSecret = $config['turnstile_secret_key'] ?? '';
-            $finalSiteForCheck   = ($site_in !== '') ? $site_in : $currSite;
-            $finalSecretForCheck = ($sec_in  !== '') ? $sec_in  : $currSecret;
-            if (($t_admin === '1' || $t_client === '1') && ($finalSiteForCheck === '' || $finalSecretForCheck === '')) {
-                r2(getUrl('settings/app'), 'e', 'Cloudflare Turnstile requires Site Key and Secret Key when enabled.');
+            if ($iconPlans && !File::commitIcons($iconPlans)) {
+                r2(getUrl('settings/app'), 'e', Lang::T('The logo and icons could not be saved: check that system/uploads is writable.'));
             }
-            $_POST['turnstile_site_key'] = $site_in;
-            if ($sec_in !== '') {
-                $_POST['turnstile_secret_key'] = $sec_in;
-            } else {
-                unset($_POST['turnstile_secret_key']);
-            }
-            
+            $iconPlans = [];
             foreach ($_POST as $key => $value) {
                 $d = ORM::for_table('tbl_appconfig')->where('setting', $key)->find_one();
                 if ($d) {
@@ -383,6 +500,7 @@ switch ($action) {
         run_hook('view_localisation'); #HOOK
         $csrf_token = Csrf::generateAndStoreToken();
         $ui->assign('csrf_token', $csrf_token);
+        $ui->assign('_title', Lang::T('Localisation'));
         $ui->display('admin/settings/localisation.tpl');
         break;
 
@@ -506,11 +624,13 @@ switch ($action) {
             } else if ($admin['user_type'] == 'Admin') {
                 $query = ORM::for_table('tbl_users')
                     ->where_like('username', '%' . $search . '%')->where_any_is([
-                            ['user_type' => 'Report'],
-                            ['user_type' => 'Agent'],
-                            ['user_type' => 'Sales'],
-                            ['id' => $admin['id']]
-                        ])->order_by_asc('id');
+                        ['user_type' => 'Report'],
+                        ['user_type' => 'Agent'],
+                        ['user_type' => 'Sales'],
+                        ['user_type' => 'Asset'],
+                        ['user_type' => 'Support'],
+                        ['id' => $admin['id']]
+                    ])->order_by_asc('id');
                 $d = Paginator::findMany($query, ['search' => $search]);
             } else {
                 $query = ORM::for_table('tbl_users')
@@ -530,6 +650,8 @@ switch ($action) {
                     ['user_type' => 'Report'],
                     ['user_type' => 'Agent'],
                     ['user_type' => 'Sales'],
+                    ['user_type' => 'Asset'],
+                    ['user_type' => 'Support'],
                     ['id' => $admin['id']]
                 ])->order_by_asc('id');
                 $d = Paginator::findMany($query);
@@ -561,6 +683,7 @@ switch ($action) {
         run_hook('view_list_admin'); #HOOK
         $csrf_token = Csrf::generateAndStoreToken();
         $ui->assign('csrf_token', $csrf_token);
+        $ui->assign('_title', Lang::T('Administrator Users'));
         $ui->display('admin/admin/list.tpl');
         break;
 
@@ -598,7 +721,7 @@ switch ($action) {
                 $ui->assign('agent', ORM::for_table('tbl_users')->where('id', $d['root'])->find_array()[0]);
             }
             $ui->assign('d', $d);
-            $ui->assign('_title', $d['username']);
+            $ui->assign('_title', $d['username'] . ' ' . 'Details');
             $csrf_token = Csrf::generateAndStoreToken();
             $ui->assign('csrf_token', $csrf_token);
             $ui->display('admin/admin/view.tpl');
@@ -610,7 +733,6 @@ switch ($action) {
         if (!in_array($admin['user_type'], ['SuperAdmin', 'Admin', 'Agent'])) {
             _alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
         }
-        $ui->assign('_title', Lang::T('Edit User'));
         $id = $routes['2'];
         if (empty($id)) {
             $id = $admin['id'];
@@ -625,7 +747,9 @@ switch ($action) {
                 $d = ORM::for_table('tbl_users')->where_any_is([
                     ['user_type' => 'Report'],
                     ['user_type' => 'Agent'],
-                    ['user_type' => 'Sales']
+                    ['user_type' => 'Sales'],
+                    ['user_type' => 'Asset'],
+                    ['user_type' => 'Support'],
                 ])->find_one($id);
                 $ui->assign('agents', ORM::for_table('tbl_users')->where('user_type', 'Agent')->find_many());
             } else {
@@ -657,6 +781,7 @@ switch ($action) {
             run_hook('view_edit_admin'); #HOOK
             $csrf_token = Csrf::generateAndStoreToken();
             $ui->assign('csrf_token', $csrf_token);
+            $ui->assign('_title', Lang::T('Edit') . ' ' . $d['username']);
             $ui->display('admin/admin/edit.tpl');
         } else {
             r2(getUrl('settings/users'), 'e', Lang::T('Account Not Found'));
@@ -804,7 +929,9 @@ switch ($action) {
                 $d = ORM::for_table('tbl_users')->where_any_is([
                     ['user_type' => 'Report'],
                     ['user_type' => 'Agent'],
-                    ['user_type' => 'Sales']
+                    ['user_type' => 'Sales'],
+                    ['user_type' => 'Asset'],
+                    ['user_type' => 'Support'],
                 ])->find_one($id);
             } else {
                 $d = ORM::for_table('tbl_users')->where('root', $admin['id'])->find_one($id);
@@ -912,6 +1039,7 @@ switch ($action) {
         run_hook('view_change_password'); #HOOK
         $csrf_token = Csrf::generateAndStoreToken();
         $ui->assign('csrf_token', $csrf_token);
+        $ui->assign('_title', Lang::T('Change Password'));
         $ui->display('admin/change-password.tpl');
         break;
 
@@ -972,6 +1100,7 @@ switch ($action) {
         $csrf_token = Csrf::generateAndStoreToken();
         $ui->assign('csrf_token', $csrf_token);
         $ui->assign('_default', json_decode(file_get_contents($UPLOAD_PATH . DIRECTORY_SEPARATOR . 'notifications.default.json'), true));
+        $ui->assign('_title', Lang::T('Notification Templates'));
         $ui->display('admin/settings/notifications.tpl');
         break;
     case 'notifications-post':
@@ -1013,7 +1142,13 @@ switch ($action) {
         if (!in_array($admin['user_type'], ['SuperAdmin'])) {
             _alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
         }
-        $tables = $_POST['tables'];
+        // only names of tables that exist in this database, and at least one
+        $posted = isset($_POST['tables']) && is_array($_POST['tables']) ? array_map('strval', $_POST['tables']) : [];
+        $existing = ORM::get_db()->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
+        $tables = array_values(array_intersect($posted, $existing));
+        if (!$tables) {
+            r2(getUrl('settings/dbstatus'), 'e', Lang::T('Choose at least one table to back up'));
+        }
         set_time_limit(-1);
         header('Pragma: public');
         header('Expires: 0');
@@ -1023,130 +1158,100 @@ switch ($action) {
         header('Content-Type: application/download');
         header('Content-Disposition: attachment;filename="phpnuxbill_' . count($tables) . '_tables_' . date('Y-m-d_H_i') . '.json"');
         header('Content-Transfer-Encoding: binary');
-        $array = [];
-        foreach ($tables as $table) {
-            $array[$table] = ORM::for_table($table)->find_array();
+        // the same JSON as json_encode() of every table's rows, written out a row at a time: a large table (logs, transactions)
+        // is not held in memory whole. MySQL hands the rows over unbuffered, so they are not all fetched into PHP first either
+        $db = ORM::get_db();
+        $unbuffered = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql';
+        if ($unbuffered) {
+            $wasBuffered = $db->getAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY);
+            $db->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
         }
-        echo json_encode($array);
+        try {
+            echo '{';
+            foreach ($tables as $i => $table) {
+                echo ($i ? ',' : '') . json_encode((string) $table) . ':[';
+                $st = $db->prepare('SELECT * FROM `' . str_replace('`', '``', $table) . '`');
+                $st->execute();
+                $n = 0;
+                while (($row = $st->fetch(PDO::FETCH_ASSOC)) !== false) {
+                    // encoded before anything is written: a row that cannot be (text that is not valid UTF-8) stops the backup here,
+                    // left unfinished on purpose so a restore refuses the file instead of loading part of it
+                    $json = json_encode($row);
+                    if ($json === false) {
+                        $st->closeCursor();
+                        _log('Database backup stopped: a row of ' . $table . ' could not be written (' . json_last_error_msg() . ')', 'Error');
+                        exit;
+                    }
+                    echo ($n++ ? ',' : '') . $json;
+                }
+                $st->closeCursor();
+                echo ']';
+            }
+            echo '}';
+        } finally {
+            if ($unbuffered) {
+                $db->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, $wasBuffered);
+            }
+        }
         break;
     case 'dbrestore':
-		if ($_app_stage == 'Demo') {
-			r2(getUrl('settings/dbstatus'), 'e', 'You cannot perform this action in Demo mode');
-		}
-		if (!in_array($admin['user_type'], ['SuperAdmin'])) {
-			_alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
-		}
-		if (file_exists($_FILES['json']['tmp_name'])) {
-			set_time_limit(0);
-			ini_set('memory_limit', '-1');
-			ob_implicit_flush(true);
-			ob_end_flush();
-
-			$suc = 0;
-			$fal = 0;
-			$json = json_decode(file_get_contents($_FILES['json']['tmp_name']), true);
-
-			$batch_size = 500;
-
-			try {
-				ORM::raw_execute("SET FOREIGN_KEY_CHECKS=0;");
-			} catch (Throwable $e) {
-			} catch (Exception $e) {
-			}
-			try {
-				ORM::raw_execute("SET GLOBAL FOREIGN_KEY_CHECKS=0;");
-			} catch (Throwable $e) {
-			} catch (Exception $e) {
-			}
-
-			foreach ($json as $table => $records) {
-				ORM::raw_execute("TRUNCATE $table;");
-
-				$batch_data = [];
-				$columns = [];
-
-				if (!empty($records)) {
-					$columns = array_keys(reset($records));
-				}
-
-				$current_record_count = 0;
-
-				foreach ($records as $rec) {
-					$batch_data[] = $rec;
-					$current_record_count++;
-
-					if (count($batch_data) >= $batch_size) {
-						try {
-							$values_placeholder = [];
-							$params = [];
-							foreach ($batch_data as $batch_rec) {
-								$record_values = [];
-								foreach ($columns as $col) {
-									$record_values[] = '?';
-									$params[] = $batch_rec[$col] ?? null;
-								}
-								$values_placeholder[] = '(' . implode(', ', $record_values) . ')';
-							}
-
-							if (!empty($values_placeholder)) {
-								$sql = "INSERT INTO $table (" . implode(', ', $columns) . ") VALUES " . implode(', ', $values_placeholder) . ";";
-								ORM::raw_execute($sql, $params);
-								$suc += count($batch_data);
-							}
-						} catch (Throwable $e) {
-							$fal += count($batch_data);
-						} catch (Exception $e) {
-							$fal += count($batch_data);
-						}
-						$batch_data = [];
-					}
-				}
-
-				if (!empty($batch_data)) {
-					try {
-						$values_placeholder = [];
-						$params = [];
-						foreach ($batch_data as $batch_rec) {
-							$record_values = [];
-							foreach ($columns as $col) {
-								$record_values[] = '?';
-								$params[] = $batch_rec[$col] ?? null;
-							}
-							$values_placeholder[] = '(' . implode(', ', $record_values) . ')';
-						}
-
-						if (!empty($values_placeholder)) {
-							$sql = "INSERT INTO $table (" . implode(', ', $columns) . ") VALUES " . implode(', ', $values_placeholder) . ";";
-							ORM::raw_execute($sql, $params);
-							$suc += count($batch_data);
-						}
-					} catch (Throwable $e) {
-						$fal += count($batch_data);
-					} catch (Exception $e) {
-						$fal += count($batch_data);
-					}
-					$batch_data = [];
-				}
-			}
-
-			try {
-				ORM::raw_execute("SET FOREIGN_KEY_CHECKS=1;");
-			} catch (Throwable $e) {
-			} catch (Exception $e) {
-			}
-			try {
-				ORM::raw_execute("SET GLOBAL FOREIGN_KEY_CHECKS=1;");
-			} catch (Throwable $e) {
-			} catch (Exception $e) {
-			}
-
-			if (file_exists($_FILES['json']['tmp_name']))
-				unlink($_FILES['json']['tmp_name']);
-			r2(getUrl('settings/dbstatus'), 's', "Restored $suc success $fal failed");
-		} else {
-			r2(getUrl('settings/dbstatus'), 'e', 'Upload failed');
-		}
-		break;
+        if ($_app_stage == 'Demo') {
+            r2(getUrl('settings/dbstatus'), 'e', 'You cannot perform this action in Demo mode');
+        }
+        if (!in_array($admin['user_type'], ['SuperAdmin'])) {
+            _alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
+        }
+        if (file_exists($_FILES['json']['tmp_name'])) {
+            $suc = 0;
+            $fal = 0;
+            $json = json_decode(file_get_contents($_FILES['json']['tmp_name']), true);
+            try {
+                ORM::raw_execute("SET FOREIGN_KEY_CHECKS=0;");
+            } catch (Throwable $e) {
+            } catch (Exception $e) {
+            }
+            try {
+                ORM::raw_execute("SET GLOBAL FOREIGN_KEY_CHECKS=0;");
+            } catch (Throwable $e) {
+            } catch (Exception $e) {
+            }
+            foreach ($json as $table => $records) {
+                ORM::raw_execute("TRUNCATE $table;");
+                foreach ($records as $rec) {
+                    try {
+                        $t = ORM::for_table($table)->create();
+                        foreach ($rec as $k => $v) {
+                            $t->set($k, $v);
+                        }
+                        if ($t->save()) {
+                            $suc++;
+                        } else {
+                            $fal++;
+                        }
+                    } catch (Throwable $e) {
+                        $fal++;
+                    } catch (Exception $e) {
+                        $fal++;
+                    }
+                }
+            }
+            try {
+                ORM::raw_execute("SET FOREIGN_KEY_CHECKS=1;");
+            } catch (Throwable $e) {
+            } catch (Exception $e) {
+            }
+            try {
+                ORM::raw_execute("SET GLOBAL FOREIGN_KEY_CHECKS=1;");
+            } catch (Throwable $e) {
+            } catch (Exception $e) {
+            }
+            if (file_exists($_FILES['json']['tmp_name']))
+                unlink($_FILES['json']['tmp_name']);
+            r2(getUrl('settings/dbstatus'), 's', "Restored $suc success $fal failed");
+        } else {
+            r2(getUrl('settings/dbstatus'), 'e', 'Upload failed');
+        }
+        break;
     case 'language':
         if (!in_array($admin['user_type'], ['SuperAdmin', 'Admin'])) {
             _alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
@@ -1159,6 +1264,7 @@ switch ($action) {
         }
         $csrf_token = Csrf::generateAndStoreToken();
         $ui->assign('csrf_token', $csrf_token);
+        $ui->assign('_title', Lang::T('Edit Languages'));
         $ui->display('admin/settings/language-add.tpl');
         break;
 
@@ -1190,7 +1296,26 @@ switch ($action) {
             }
             $status = isset($_POST['maintenance_mode']) ? 1 : 0; // Checkbox returns 1 if checked, otherwise 0
             $force_logout = isset($_POST['maintenance_mode_logout']) ? 1 : 0; // Checkbox returns 1 if checked, otherwise 0
-            $date = isset($_POST['maintenance_date']) ? $_POST['maintenance_date'] : null;
+            // the end date and time ("2026-12-01T09:30" from the form), kept as "2026-12-01 09:30"; anything else is dropped
+            $date = '';
+            // a value that is not text (maintenance_date[]=...) is refused, not read as blank: that would clear the saved end date
+            if (isset($_POST['maintenance_date']) && !is_string($_POST['maintenance_date'])) {
+                r2(getUrl('settings/maintenance'), 'e', Lang::T('The maintenance end date or time is not valid'));
+            }
+            $posted = is_string($_POST['maintenance_date'] ?? null) ? trim($_POST['maintenance_date']) : '';
+            if ($posted !== '') {
+                // the whole value is checked: a real calendar date and a real time (00:00 to 23:59, seconds as some browsers send
+                // them are dropped); date-only input is midnight
+                $validDate = false;
+                if (preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::[0-5]\d(?:\.\d+)?)?)?$/', $posted, $dm)) {
+                    $validDate = checkdate((int) $dm[2], (int) $dm[3], (int) $dm[1])
+                        && (!isset($dm[4]) || ((int) $dm[4] <= 23 && (int) $dm[5] <= 59));
+                }
+                if (!$validDate) {
+                    r2(getUrl('settings/maintenance'), 'e', Lang::T('The maintenance end date or time is not valid'));
+                }
+                $date = $dm[1] . '-' . $dm[2] . '-' . $dm[3] . ' ' . (isset($dm[4]) ? $dm[4] . ':' . $dm[5] : '00:00');
+            }
 
             $settings = [
                 'maintenance_mode' => $status,
@@ -1233,7 +1358,18 @@ switch ($action) {
             if (!Csrf::check($csrf_token)) {
                 r2(getUrl('settings/miscellaneous'), 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
             }
-            foreach ($_POST as $key => $value) {
+            // only this page's settings, and only those sent: any other posted name (or the token and the button) is not
+            // saved as a setting, and one the form no longer has (Router Check, now in Routers > Settings) keeps its value
+            $miscKeys = ['new_version_notify', 'allow_phone_otp', 'phone_otp_type', 'allow_email_otp', 'show_bandwidth_plan',
+                'hs_auth_method', 'check_customer_online', 'extend_expiry', 'router_check'];
+            foreach ($miscKeys as $key) {
+                if (!isset($_POST[$key]) || !is_string($_POST[$key])) {
+                    continue;
+                }
+                $value = $_POST[$key];
+                if ($key === 'router_check' && !in_array($value, ['0', '1'], true)) {
+                    continue;
+                }
                 $d = ORM::for_table('tbl_appconfig')->where('setting', $key)->find_one();
                 if ($d) {
                     $d->value = $value;
@@ -1255,7 +1391,100 @@ switch ($action) {
         $ui->display('admin/settings/miscellaneous.tpl');
         break;
 
+    case 'redis':
+        if (!in_array($admin['user_type'], ['SuperAdmin', 'Admin'])) {
+            _alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
+            exit;
+        }
+
+        // Test Connection Action
+        if (_post('action') == 'test') {
+            if ($_app_stage == 'Demo') {
+                r2(getUrl('settings/redis'), 'e', 'You cannot perform this action in Demo mode');
+            }
+            $csrf_token = _post('csrf_token');
+            if (!Csrf::check($csrf_token)) {
+                r2(getUrl('settings/redis'), 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
+            }
+            $host = _post('redis_host', '127.0.0.1');
+            $port = (int) _post('redis_port', 6379);
+            $pass = _post('redis_pass');
+            if ($pass === '' || $pass === null) {
+                // Retain the stored password when the field is left empty
+                $pass = (string) ($config['redis_pass'] ?? '');
+            }
+            if (isset($_POST['redis_pass_clear'])) {
+                $pass = '';
+            }
+            $res = RedisCache::testConnection($host, $port, $pass);
+            if ($res['success']) {
+                r2(getUrl('settings/redis'), 's', $res['message']);
+            } else {
+                r2(getUrl('settings/redis'), 'e', $res['message']);
+            }
+        }
+
+        // Flush Cache Action
+        if (_post('action') == 'flush') {
+            if ($_app_stage == 'Demo') {
+                r2(getUrl('settings/redis'), 'e', 'You cannot perform this action in Demo mode');
+            }
+            $csrf_token = _post('csrf_token');
+            if (!Csrf::check($csrf_token)) {
+                r2(getUrl('settings/redis'), 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
+            }
+            $count = RedisCache::flushAll();
+            r2(getUrl('settings/redis'), 's', Lang::T('Redis Cache cleared successfully. Flushed keys: ') . $count);
+        }
+
+        // Save Settings Action
+        if (_post('save') == 'save') {
+            if ($_app_stage == 'Demo') {
+                r2(getUrl('settings/redis'), 'e', 'You cannot perform this action in Demo mode');
+            }
+            $csrf_token = _post('csrf_token');
+            if (!Csrf::check($csrf_token)) {
+                r2(getUrl('settings/redis'), 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
+            }
+
+            $settings = [
+                'redis_enabled' => isset($_POST['redis_enabled']) ? 1 : 0,
+                'redis_host' => trim(_post('redis_host', '127.0.0.1')),
+                'redis_port' => (int) _post('redis_port', 6379),
+                'redis_pass' => isset($_POST['redis_pass_clear'])
+                    ? ''
+                    : (_post('redis_pass', '') !== '' ? _post('redis_pass', '') : (string) ($config['redis_pass'] ?? '')),
+                'redis_cache_dashboard' => isset($_POST['redis_cache_dashboard']) ? 1 : 0,
+                'redis_dashboard_ttl' => max(5, (int) _post('redis_dashboard_ttl', 60)),
+                'redis_cache_radius' => isset($_POST['redis_cache_radius']) ? 1 : 0,
+                'redis_radius_ttl' => max(5, (int) _post('redis_radius_ttl', 60)),
+            ];
+
+            foreach ($settings as $key => $value) {
+                $d = ORM::for_table('tbl_appconfig')->where('setting', $key)->find_one();
+                if ($d) {
+                    $d->value = $value;
+                    $d->save();
+                } else {
+                    $d = ORM::for_table('tbl_appconfig')->create();
+                    $d->setting = $key;
+                    $d->value = $value;
+                    $d->save();
+                }
+            }
+
+            r2(getUrl('settings/redis'), 's', Lang::T('Redis Settings Saved Successfully'));
+        }
+
+        $stats = RedisCache::getStats();
+        $csrf_token = Csrf::generateAndStoreToken();
+        $ui->assign('csrf_token', $csrf_token);
+        $ui->assign('_c', $config);
+        $ui->assign('stats', $stats);
+        $ui->assign('_title', Lang::T('Redis Cache Settings'));
+        $ui->display('admin/settings/redis.tpl');
+        break;
+
     default:
         $ui->display('admin/404.tpl');
 }
-

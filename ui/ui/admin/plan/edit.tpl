@@ -21,7 +21,7 @@
                         <label class="col-md-2 control-label">{Lang::T('Service Plan')}</label>
                         <div class="col-md-6">
 
-                            <select id="id_plan" name="id_plan" class="form-control select2">
+                            <select style="width: 100%" id="id_plan" name="id_plan" class="form-control select2">
                                 {foreach $p as $ps}
                                 <option value="{$ps['id']}" {if $d['plan_id'] eq $ps['id']} selected {/if}>
                                     {if $ps['enabled'] neq 1}DISABLED PLAN &bull; {/if}
@@ -73,6 +73,8 @@
                             {Lang::T('Email')}</label>
                         <label class="col-md-1 control-label"><input type="checkbox" name="inbox" value="1">
                             {Lang::T('Inbox')}</label>
+                        <label class="col-md-1 control-label"><input type="checkbox" name="push" value="1">
+                            {Lang::T('Push')}</label>
                     </div>
                     <div class="form-group">
                         <div class="col-lg-offset-2 col-lg-10">

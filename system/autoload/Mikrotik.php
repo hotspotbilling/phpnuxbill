@@ -14,14 +14,25 @@ class Mikrotik
         return ORM::for_table('tbl_routers')->where('name', $name)->find_one();
     }
 
-    public static function getClient($ip, $user, $pass)
+    public static function getClient($ip, $user, $pass, $port = null, $timeout = 8)
     {
         global $_app_stage;
         if ($_app_stage == 'demo') {
             return null;
         }
-        $iport = explode(":", $ip);
-        return new RouterOS\Client($iport[0], $user, $pass, ($iport[1]) ? $iport[1] : null);
+        // host and port the way the router form saves them: host, host:port, [IPv6]:port or a bare IPv6 address
+        // a port given by the caller is used as it is: the saved one is then not read (nor refused when it is not valid)
+        if ($port) {
+            $host = RouterAddress::host($ip);
+            $p = $port;
+        } else {
+            [$host, $saved] = RouterAddress::split($ip);
+            $p = $saved ?? null;
+        }
+        // through RouterApi: API-SSL on port 8729, a time limit on every read, and a connection that can be dropped
+        // each read waits a few times the connect limit (3 to 30 seconds): a caller that asks for a quick answer (the dashboard
+        // passes 1) gets one, and the default 8 still leaves room for a long print
+        return RouterApi::deviceClient($host, $user, $pass, $p, $timeout, min(30, max(3, (int) ceil($timeout * 3))));
     }
 
     public static function isUserLogin($client, $username)

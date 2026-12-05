@@ -226,25 +226,60 @@ class Communicator
      *     subset from the original stream, from its current position to its
      *     end, seeked at its start.
      */
-    public static function iconvStream($inCharset, $outCharset, $stream)
+    public static function iconvStream($inCharset, $outCharset, $stream, $bounded = false, $deadline = null)
     {
+        // PHPNuxBill: $deadline (T\Stream::now() time, or null) is checked between the chunks of a bounded copy: a large source
+        // cannot hold a deadline-bound send past it while it is converted
         $bytes = 0;
-        $result = fopen('php://temp', 'r+b');
+        // PHPNuxBill: for a send under a deadline ($bounded) the copy is held in memory (not php://temp, which can move to disk),
+        // so it is a source a deadline-bound send may read (Stream::isBoundedSource()); without a deadline php://temp is kept, so a
+        // large conversion can still spill to disk
+        $result = fopen($bounded ? 'php://memory' : 'php://temp', 'r+b');
         $iconvFilter = stream_filter_append(
             $result,
             'convert.iconv.' . $inCharset . '.' . $outCharset,
             STREAM_FILTER_WRITE
         );
 
-        flock($stream, LOCK_SH);
         $reader = new T\Stream($stream, false);
         $writer = new T\Stream($result, false);
         $chunkSize = $reader->getChunk(T\Stream::DIRECTION_RECEIVE);
-        while ($reader->isAvailable() && $reader->isDataAwaiting()) {
-            $bytes += $writer->send(fread($stream, $chunkSize));
+        if (T\Stream::isBoundedSource($stream)) {
+            // PHPNuxBill: a php://memory source cannot be selected on (stream_select() fails on it, so isDataAwaiting() said
+            // there was nothing and the copy came out empty) nor locked: it is read in chunks to its end, then put back where it was
+            $start = ftell($stream);
+            try {
+                while (!feof($stream)) {
+                    if (null !== $deadline && T\Stream::now() >= $deadline) {
+                        throw new SocketException('Ran out of time converting the stream to send.', SocketException::CODE_REQUEST_SEND_FAIL);
+                    }
+                    $chunk = fread($stream, $chunkSize);
+                    if (false === $chunk || '' === $chunk) {
+                        break;
+                    }
+                    // written straight to the memory copy (its iconv filter applies to fwrite): Stream::send() waits for the
+                    // destination with stream_select() between chunks, which a php://memory stream cannot do
+                    for ($off = 0, $len = strlen($chunk); $off < $len; $off += $n) {
+                        $n = fwrite($result, substr($chunk, $off));
+                        if (false === $n || 0 === $n) {
+                            throw new SocketException('The stream could not be converted.', SocketException::CODE_REQUEST_SEND_FAIL);
+                        }
+                    }
+                }
+            } finally {
+                // put back where it was however the copy ends (also when a write fails or the time runs out)
+                if (false !== $start) {
+                    fseek($stream, $start, SEEK_SET);
+                }
+            }
+        } else {
+            flock($stream, LOCK_SH);
+            while ($reader->isAvailable() && $reader->isDataAwaiting()) {
+                $bytes += $writer->send(fread($stream, $chunkSize));
+            }
+            fseek($stream, -$bytes, SEEK_CUR);
+            flock($stream, LOCK_UN);
         }
-        fseek($stream, -$bytes, SEEK_CUR);
-        flock($stream, LOCK_UN);
 
         stream_filter_remove($iconvFilter);
         rewind($result);
@@ -455,6 +490,14 @@ class Communicator
                 InvalidArgumentException::CODE_SEEKABLE_REQUIRED
             );
         }
+        // PHPNuxBill: the original source is checked before any conversion (the converted copy is always in memory); under a deadline the source must be one whose reads cannot block: refused before any word is written
+        if (null !== $this->trans->timeLeft() && !T\Stream::isBoundedSource($stream)) {
+            throw new InvalidArgumentException(
+                'A deadline needs an in-memory source stream.',
+                InvalidArgumentException::CODE_SEEKABLE_REQUIRED
+            );
+        }
+
         if (null !== ($remoteCharset = $this->getCharset(self::CHARSET_REMOTE))
             && null !== ($localCharset = $this->getCharset(self::CHARSET_LOCAL))
         ) {
@@ -463,21 +506,59 @@ class Communicator
                 $remoteCharset . '//IGNORE//TRANSLIT',
                 $prefix
             );
+            // PHPNuxBill: told whether a deadline applies, so the copy is kept in memory only when it must be, and the deadline
+            // itself (absolute), so the conversion stops when it passes
+            $left = $this->trans->timeLeft();
             $stream = self::iconvStream(
                 $localCharset,
                 $remoteCharset . '//IGNORE//TRANSLIT',
-                $stream
+                $stream,
+                null !== $left,
+                null !== $left ? T\Stream::now() + $left : null
             );
         }
 
-        flock($stream, LOCK_SH);
-        $totalLength = strlen($prefix) + self::seekableStreamLength($stream);
-        static::verifyLengthSupport($totalLength);
+        // PHPNuxBill: under a deadline the lock is waited for only as long as there is time (a blocking flock() could hold the
+        // request past it); the connection is closed when it runs out, as earlier words of the request may already be sent
+        $left = $this->trans->timeLeft();
+        // a private in-memory stream (php://memory, php://temp) is shared with no one and cannot be locked: nothing to wait for
+        $smeta = stream_get_meta_data($stream);
+        $lockable = !in_array(strtoupper((string) ($smeta['stream_type'] ?? '')), array('MEMORY', 'TEMP'), true);
+        $locked = false; // set only when a lock was really taken: only that one is let go below
+        if (!$lockable) {
+            // no lock needed
+        } elseif (null === $left) {
+            $locked = flock($stream, LOCK_SH);
+        } else {
+            $wouldBlock = 0;
+            while (!($locked = flock($stream, LOCK_SH | LOCK_NB, $wouldBlock))) {
+                if (!$wouldBlock) {
+                    // locking itself is not possible here (not contention): go on without it, as a blocking flock() that fails does
+                    break;
+                }
+                if (($this->trans->timeLeft() ?? 0) <= 0) {
+                    $this->trans->close();
+                    throw new SocketException(
+                        'Ran out of time waiting for the stream to send.',
+                        SocketException::CODE_REQUEST_SEND_FAIL
+                    );
+                }
+                usleep(2000);
+            }
+        }
+        // PHPNuxBill: the lock is let go however the send ends (also when it fails or runs out of time); the stream's position
+        // is put back by send() itself
+        try {
+            $totalLength = strlen($prefix) + self::seekableStreamLength($stream);
+            static::verifyLengthSupport($totalLength);
 
-        $bytes = $this->trans->send(self::encodeLength($totalLength) . $prefix);
-        $bytes += $this->trans->send($stream);
-
-        flock($stream, LOCK_UN);
+            $bytes = $this->trans->send(self::encodeLength($totalLength) . $prefix);
+            $bytes += $this->trans->send($stream);
+        } finally {
+            if ($locked) {
+                flock($stream, LOCK_UN);
+            }
+        }
         return $bytes;
     }
 

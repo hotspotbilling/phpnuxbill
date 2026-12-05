@@ -75,7 +75,7 @@ switch ($action) {
     case 'plan':
         $server = _post('server');
         $jenis = _post('jenis');
-        if (in_array($admin['user_type'], array('SuperAdmin', 'Admin'))) {
+        if (in_array($admin['user_type'], ['SuperAdmin', 'Admin'])) {
             switch ($server) {
                 case 'radius':
                     $d = ORM::for_table('tbl_plans')->where('is_radius', 1)->where('type', $jenis)->find_many();
@@ -107,23 +107,23 @@ switch ($action) {
             $c = ORM::for_table('tbl_customers')->where('username', $routes['2'])->find_one();
             $p = ORM::for_table('tbl_plans')->find_one($routes['3']);
             $dvc = Package::getDevice($p);
+            $status = "";
             if ($_app_stage != 'Demo') {
                 if (file_exists($dvc)) {
                     require_once $dvc;
                     try {
                         //don't wait more than 5 seconds for response from device, otherwise we get timeout error.
                         ini_set('default_socket_timeout', 5);
-                        if ((new $p['device'])->online_customer($c, $p['routers'])) {
-                            echo '<span style="color: green;" title="online">&bull;</span>';
-                        }else{
-                            echo '<span style="color: yellow;" title="offline">&bull;</span>';
-                        }
+                        $status = (new $p['device'])->online_customer($c, $p['routers'])
+                            ? '<span style="color: green;" title="online">&bull;</span>'
+                            : '<span style="color: yellow;" title="offline">&bull;</span>';
                     } catch (Exception $e) {
-                        echo '<span style="color: red;" title="'.$e->getMessage().'">&bull;</span>';
+                        $status = '<span style="color: red;" title="'.$e->getMessage().'">&bull;</span>';
                     }
                 }
             }
         }
+        echo $status;
         break;
     case 'plan_is_active':
         $ds = ORM::for_table('tbl_user_recharges')->where('customer_id', $routes['2'])->find_array();
@@ -132,30 +132,17 @@ switch ($action) {
             $c = ORM::for_table('tbl_customers')->find_one($routes['2']);
             foreach ($ds as $d) {
                 if ($d['status'] == 'on') {
+                    $status = '';
                     if ($config['check_customer_online'] == 'yes') {
                         $p = ORM::for_table('tbl_plans')->find_one($d['plan_id']);
                         $dvc = Package::getDevice($p);
-                        $status = "";
-                        if ($_app_stage != 'Demo') {
-                            if (file_exists($dvc)) {
-                                require_once $dvc;
-                                try {
-                                    //don't wait more than 5 seconds for response from device, otherwise we get timeout error.
-                                    ini_set('default_socket_timeout', 5);
-                                    if ((new $p['device'])->online_customer($c, $p['routers'])) {
-                                        $status = '<span style="color: green;" title="online">&bull;</span>';
-                                    }else{
-                                        $status = '<span style="color: yellow;" title="offline">&bull;</span>';
-                                    }
-                                } catch (Exception $e) {
-                                    $status = '<span style="color: red;" title="'.$e->getMessage().'">&bull;</span>';
-                                }
-                            }
-                        }
+                        $status = (new $p['device'])->online_customer($c, $p['routers']) 
+                            ? '<span style="color: green;" title="online">&bull;</span>'
+                            : '<span style="color: yellow;" title="offline">&bull;</span>';
                     }
-                    $ps[] = ('<span class="label label-primary m-1" title="Expired ' . Lang::dateAndTimeFormat($d['expiration'], $d['time']) . '">' . $d['namebp'] . ' ' . $status . '</span>');
+                    $ps[] = '<span class="label label-primary m-1" title="Expired ' . Lang::dateAndTimeFormat($d['expiration'], $d['time']) . '">' . $d['namebp'] . ' ' . $status . '</span>';
                 } else {
-                    $ps[] = ('<span class="label label-danger m-1" title="Expired ' . Lang::dateAndTimeFormat($d['expiration'], $d['time']) . '">' . $d['namebp'] . '</span>');
+                    $ps[] = '<span class="label label-danger m-1" title="Expired ' . Lang::dateAndTimeFormat($d['expiration'], $d['time']) . '">' . $d['namebp'] . '</span>';
                 }
             }
             echo implode("<br>", $ps);
@@ -169,8 +156,7 @@ switch ($action) {
         if (empty($s)) {
             $c = ORM::for_table('tbl_customers')->limit(30)->find_many();
         } else {
-            $like = '%' . $s . '%';
-            $c = ORM::for_table('tbl_customers')->where_raw("(`username` LIKE ? OR `fullname` LIKE ? OR `phonenumber` LIKE ? OR `email` LIKE ?)", [$like, $like, $like, $like])->limit(30)->find_many();
+            $c = ORM::for_table('tbl_customers')->where_raw("(`username` LIKE '%$s%' OR `fullname` LIKE '%$s%' OR `phonenumber` LIKE '%$s%' OR `email` LIKE '%$s%')")->limit(30)->find_many();
         }
         header('Content-Type: application/json');
         foreach ($c as $cust) {

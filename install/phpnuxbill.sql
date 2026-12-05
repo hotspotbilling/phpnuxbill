@@ -39,15 +39,17 @@ CREATE TABLE `tbl_customers` (
   `zip` varchar(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL,
   `phonenumber` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT '0',
   `email` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '1',
+  `referral_code` varchar(25) COLLATE utf8mb4_general_ci DEFAULT NULL,
   `coordinates` varchar(50) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT 'Latitude and Longitude coordinates',
   `account_type` enum('Business','Personal') COLLATE utf8mb4_general_ci DEFAULT 'Personal' COMMENT 'For selecting account type',
   `balance` decimal(15,2) NOT NULL DEFAULT '0.00' COMMENT 'For Money Deposit',
-  `service_type` enum('Hotspot','PPPoE','Others') CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT 'Others' COMMENT 'For selecting user type',
+  `service_type` enum('Hotspot','PPPoE','VPN','Others') CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT 'Others' COMMENT 'For selecting user type',
   `auto_renewal` tinyint(1) NOT NULL DEFAULT '1' COMMENT 'Auto renewall using balance',
   `status` enum('Active','Banned','Disabled','Inactive','Limited','Suspended') CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'Active',
   `created_by` int NOT NULL DEFAULT '0',
   `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `last_login` datetime DEFAULT NULL
+  `last_login` datetime DEFAULT NULL,
+  UNIQUE KEY `idx_unique_referral_code` (`referral_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 DROP TABLE IF EXISTS `tbl_customers_fields`;
@@ -94,12 +96,12 @@ CREATE TABLE `tbl_payment_gateway` (
 
 DROP TABLE IF EXISTS `tbl_plans`;
 CREATE TABLE `tbl_plans` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `id` int NOT NULL,
   `name_plan` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
   `id_bw` int NOT NULL,
   `price` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
   `price_old` varchar(40) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '',
-  `type` enum('Hotspot','PPPOE','Balance') CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
+  `type` enum('Hotspot','PPPOE','VPN','Balance') CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
   `typebp` enum('Unlimited','Limited') CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL,
   `limit_type` enum('Time_Limit','Data_Limit','Both_Limit') CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL,
   `time_limit` int UNSIGNED DEFAULT NULL,
@@ -139,12 +141,19 @@ CREATE TABLE `tbl_routers` (
   `username` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
   `password` varchar(60) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
   `description` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL,
+  `site` VARCHAR(32) NOT NULL DEFAULT '',
   `coordinates` VARCHAR(50) NOT NULL DEFAULT '',
   `status` ENUM('Online', 'Offline') DEFAULT 'Online',
   `last_seen` DATETIME,
   `coverage` VARCHAR(8) NOT NULL DEFAULT '0',
   `enabled` tinyint(1) NOT NULL DEFAULT '1' COMMENT '0 disabled'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+DROP TABLE IF EXISTS `tbl_router_samples`;
+CREATE TABLE IF NOT EXISTS `tbl_router_samples` (`id` bigint unsigned NOT NULL AUTO_INCREMENT, `router_id` int NOT NULL, `at` datetime NOT NULL, `online` tinyint(1) NOT NULL DEFAULT 0, `cpu` tinyint unsigned DEFAULT NULL, `mem` tinyint unsigned DEFAULT NULL, `disk` tinyint unsigned DEFAULT NULL, `users` int DEFAULT NULL, `uptime` int unsigned DEFAULT NULL, `iface` varchar(64) DEFAULT NULL, `rx` bigint unsigned DEFAULT NULL, `tx` bigint unsigned DEFAULT NULL, `ifat` datetime DEFAULT NULL, PRIMARY KEY (`id`), KEY `idx_router_samples_router_at` (`router_id`, `at`), KEY `idx_router_samples_at` (`at`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+DROP TABLE IF EXISTS `tbl_router_events`;
+CREATE TABLE IF NOT EXISTS `tbl_router_events` (`id` bigint unsigned NOT NULL AUTO_INCREMENT, `router_id` int NOT NULL, `at` datetime NOT NULL, `type` varchar(16) NOT NULL, `detail` varchar(255) NOT NULL DEFAULT '', PRIMARY KEY (`id`), KEY `idx_router_events_router_at` (`router_id`, `at`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 DROP TABLE IF EXISTS `tbl_transactions`;
 CREATE TABLE `tbl_transactions` (
@@ -160,7 +169,7 @@ CREATE TABLE `tbl_transactions` (
   `time` time NOT NULL,
   `method` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
   `routers` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
-  `type` enum('Hotspot','PPPOE','Balance') CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
+  `type` enum('Hotspot','PPPOE','VPN','Balance') CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
   `note` varchar(256) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT 'for note',
   `admin_id` int NOT NULL DEFAULT '1'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -178,7 +187,7 @@ CREATE TABLE `tbl_users` (
   `city` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT 'kota',
   `subdistrict` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT 'kecamatan',
   `ward` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT 'kelurahan',
-  `user_type` enum('SuperAdmin','Admin','Report','Agent','Sales') CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
+  `user_type` enum('SuperAdmin','Admin','Report','Agent','Sales','Asset','Support') CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
   `status` enum('Active','Inactive') CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'Active',
   `data` TEXT NULL DEFAULT NULL COMMENT 'to put additional data',
   `last_login` datetime DEFAULT NULL,
@@ -210,6 +219,7 @@ CREATE TABLE `tbl_voucher` (
   `type` enum('Hotspot','PPPOE') CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
   `routers` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
   `id_plan` int NOT NULL,
+  `batch_name` varchar(40) DEFAULT NULL,
   `code` varchar(55) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
   `user` varchar(45) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
   `status` varchar(25) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
@@ -226,7 +236,7 @@ CREATE TABLE `rad_acct` (
   `username` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '',
   `realm` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '',
   `nasid` varchar(32) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '',
-  `nasipaddress` varchar(15) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '',
+  `nasipaddress` varchar(45) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '',
   `nasportid` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL,
   `nasporttype` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL,
   `framedipaddress` varchar(15) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '',
@@ -235,7 +245,9 @@ CREATE TABLE `rad_acct` (
   `acctoutputoctets` BIGINT NOT NULL DEFAULT '0',
   `acctstatustype` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL,
   `macaddr` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
-  `dateAdded` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP
+  `dateAdded` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `dateUpdated` timestamp NULL DEFAULT NULL,
+  `receivedAt` bigint unsigned DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 DROP TABLE IF EXISTS `tbl_customers_inbox`;
@@ -250,6 +262,7 @@ CREATE TABLE `tbl_customers_inbox` (
   `admin_id` int NOT NULL DEFAULT '0' COMMENT 'other than admin is 0',
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
 
 DROP TABLE IF EXISTS `tbl_port_pool`;
 CREATE TABLE IF NOT EXISTS `tbl_port_pool` (
@@ -269,20 +282,6 @@ CREATE TABLE IF NOT EXISTS `tbl_meta` (
   `value` mediumtext COLLATE utf8mb4_general_ci,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='This Table to add additional data for any table';
-
-CREATE TABLE `tbl_odps` (
-	`id` INT NOT NULL AUTO_INCREMENT,
-	`name` VARCHAR(32) NOT NULL COLLATE 'latin1_swedish_ci',
-	`port_amount` INT NOT NULL,
-	`attenuation` DECIMAL(15,2) NOT NULL DEFAULT '0.00',
-	`address` MEDIUMTEXT NOT NULL COLLATE 'latin1_swedish_ci',
-	`coordinates` VARCHAR(50) NOT NULL COLLATE 'latin1_swedish_ci',
-	`coverage` INT NOT NULL DEFAULT '0',
-	PRIMARY KEY (`id`) USING BTREE
-)
-COLLATE='latin1_swedish_ci'
-ENGINE=InnoDB
-;
 
 CREATE TABLE IF NOT EXISTS  `tbl_coupons` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
@@ -323,12 +322,53 @@ CREATE TABLE tbl_message_logs (
     `sent_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+CREATE TABLE `tbl_push_subscriptions` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `customer_id` int(11) NOT NULL,
+  `endpoint` text DEFAULT NULL,
+  `p256dh` varchar(255) DEFAULT NULL,
+  `auth` varchar(255) DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE `tbl_referral_relationships` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `referrer_id` int(11) NOT NULL COMMENT 'Customer who referred',
+  `referred_id` int(11) NOT NULL COMMENT 'Customer who was referred',
+  `referral_code` varchar(25) NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE `tbl_referral_rewards` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `relationship_id` int(11) NOT NULL,
+  `referrer_id` int(11) NOT NULL,
+  `referred_id` int(11) NOT NULL,
+  `reward_type` enum('balance','discount','plan_extension') NOT NULL DEFAULT 'balance',
+  `reward_for` varchar(20) DEFAULT 'referrer' COMMENT 'referrer or referred',
+  `reward_amount` decimal(10,2) NOT NULL DEFAULT 0.00,
+  `status` enum('pending','processed','claimed') NOT NULL DEFAULT 'pending',
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `processed_at` timestamp NULL DEFAULT NULL,
+  `calculation_type` enum('fixed','percentage') DEFAULT 'fixed',
+  `percentage_value` decimal(10,2) DEFAULT NULL,
+  `purchase_amount` decimal(10,2) DEFAULT NULL,
+  `actual_discount_amount` decimal(10,2) DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+
 ALTER TABLE `rad_acct`
   ADD PRIMARY KEY (`id`),
-  ADD KEY `username` (`username`),
   ADD KEY `framedipaddress` (`framedipaddress`),
   ADD KEY `acctsessionid` (`acctsessionid`),
-  ADD KEY `nasipaddress` (`nasipaddress`);
+  ADD KEY `idx_rad_acct_user_status` (`username`, `acctstatustype`),
+  ADD KEY `idx_rad_acct_nas_status` (`nasipaddress`, `acctstatustype`),
+  ADD KEY `idx_rad_acct_status_updated` (`acctstatustype`, `dateUpdated`),
+  ADD KEY `idx_rad_acct_user_added` (`username`, `dateAdded`),
+  ADD UNIQUE KEY `unique_session_nas` (`username`, `acctsessionid`, `nasipaddress`);
 
 
 ALTER TABLE `rad_acct`
@@ -341,7 +381,11 @@ ALTER TABLE `tbl_bandwidth`
   ADD PRIMARY KEY (`id`);
 
 ALTER TABLE `tbl_customers`
-  ADD PRIMARY KEY (`id`);
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_customers_created_at` (`created_at`),
+  ADD KEY `idx_customers_status` (`status`),
+  ADD KEY `idx_customers_username` (`username`),
+  ADD KEY `idx_customers_pppoe_username` (`pppoe_username`);
 
 ALTER TABLE `tbl_customers_fields`
   ADD PRIMARY KEY (`id`),
@@ -363,16 +407,29 @@ ALTER TABLE `tbl_routers`
   ADD PRIMARY KEY (`id`);
 
 ALTER TABLE `tbl_transactions`
-  ADD PRIMARY KEY (`id`);
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_trx_date_method` (`recharged_on`, `method`),
+  ADD KEY `idx_trx_type` (`type`),
+  ADD KEY `idx_trx_plan` (`plan_name`),
+  ADD KEY `idx_trx_routers` (`routers`),
+  ADD KEY `idx_trx_recharged` (`recharged_on`, `recharged_time`),
+  ADD KEY `idx_trx_invoice` (`invoice`);
 
 ALTER TABLE `tbl_users`
   ADD PRIMARY KEY (`id`);
 
 ALTER TABLE `tbl_user_recharges`
-  ADD PRIMARY KEY (`id`);
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_recharges_status_exp` (`status`, `expiration`),
+  ADD KEY `idx_recharges_customer` (`customer_id`),
+  ADD KEY `idx_recharges_date` (`recharged_on`),
+  ADD KEY `idx_recharges_username` (`username`);
 
 ALTER TABLE `tbl_voucher`
-  ADD PRIMARY KEY (`id`);
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `idx_voucher_code` (`code`),
+  ADD KEY `idx_voucher_status_plan` (`status`, `id_plan`),
+  ADD KEY `idx_voucher_routers` (`routers`);
 
 
 ALTER TABLE `tbl_appconfig`
@@ -420,6 +477,17 @@ COMMIT;
 INSERT INTO
     `tbl_appconfig` (`id`, `setting`, `value`)
 VALUES (1, 'CompanyName', 'PHPNuxBill'), (2, 'currency_code', 'Rp.'), (3, 'language', 'english'), (4, 'show-logo', '1'), (5, 'nstyle', 'blue'), (6, 'timezone', 'Asia/Jakarta'), (7, 'dec_point', ','), (8, 'thousands_sep', '.'), (9, 'rtl', '0'), (10, 'address', ''), (11, 'phone', ''), (12, 'date_format', 'd M Y'), (13, 'note', 'Thank you...');
+
+INSERT INTO `tbl_appconfig` (`setting`, `value`) VALUES
+('referral_enabled', 'yes'),
+('referrer_reward_type', 'balance'),
+('referrer_reward_amount', '10.00'),
+('referred_reward_type', 'discount'),
+('referred_reward_amount', '5.00'),
+('min_purchase_amount', '0.00'),
+('referral_code_length', '8'),
+('require_purchase', 'yes'),
+('dashboard_Customer', '4,4,4');
 
 
 INSERT INTO
@@ -483,8 +551,9 @@ INSERT INTO `tbl_widgets` (`id`, `orders`, `position`, `user`, `enabled`, `title
 
 (60, 1, 2, 'Customer', 1, 'Account Info', 'account_info', ''),
 (61, 3, 1, 'Customer', 1, 'Active Internet Plan', 'active_internet_plan', ''),
-(62, 4, 1, 'Customer', 1, 'Balance Transfer', 'balance_transfer', ''),
+(62, 1, 3, 'Customer', 1, 'Balance Transfer', 'balance_transfer', ''),
 (63, 1, 1, 'Customer', 1, 'Unpaid Order', 'unpaid_order', ''),
 (64, 2, 1, 'Customer', 1, 'Announcement', 'announcement', ''),
-(65, 5, 1, 'Customer', 1, 'Recharge A Friend', 'recharge_a_friend', ''),
-(66, 2, 2, 'Customer', 1, 'Voucher Activation', 'voucher_activation', '');
+(65, 2, 3, 'Customer', 1, 'Recharge A Friend', 'recharge_a_friend', ''),
+(66, 2, 2, 'Customer', 1, 'Voucher Activation', 'voucher_activation', ''),
+(67, 3, 3, 'Customer', 1, 'Referrals', 'referrals', '');

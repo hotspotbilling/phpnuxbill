@@ -1,202 +1,97 @@
 {include file="sections/header.tpl"}
+{* Plugin manager. Routes and field names are what pluginmanager.php reads: zip_plugin or gh_url (dlinstall), and the
+   install / delete links per item. *}
 
-<style>
-    /* 1. WARNA TEMA SIDEBAR (Disesuaikan dari Foto 2) */
-    :root {
-        --sidebar-bg: #2b344a; 
-        --accent-purple: #3f4095; 
-        --border-purple: #8e44ad;
-    }
-
-    /* Info Github - Warna Sidebar Dark */
-    .custom-alert-sidebar {
-        background: var(--sidebar-bg);
-        border-left: 5px solid var(--border-purple);
-        color: white;
-        padding: 15px;
-        margin-bottom: 20px;
-    }
-    .custom-alert-sidebar a { color: #ffcc00; font-weight: bold; }
-
-    /* Panel Pemasang - Kotak Tegas No Radius */
-    .panel-sidebar {
-        border: 1px solid var(--sidebar-bg);
-        border-radius: 0 !important;
-        margin-bottom: 25px;
-    }
-    .panel-sidebar .panel-heading {
-        background: var(--sidebar-bg) !important;
-        color: white !important;
-        border-radius: 0 !important;
-        border: none;
-    }
-
-    /* 2. KOTAK PLUGIN COMPACT */
-    .plugin-card {
-        border: 1px solid var(--border-purple); 
-        border-radius: 4px;
-        background: #fff;
-        margin-bottom: 15px;
-        display: flex;
-        flex-direction: column;
-        height: 260px; 
-        overflow: hidden;
-    }
-    .plugin-header { padding: 8px 12px; border-bottom: 1px solid #eee; background: #fcfcfc; }
-    .plugin-title { font-size: 14px; font-weight: bold; color: var(--sidebar-bg); margin: 0; }
-    .plugin-body { padding: 10px; flex-grow: 1; overflow-y: auto; font-size: 12px; color: #666; }
-    .plugin-footer { display: flex; border-top: 1px solid #eee; }
-    .plugin-footer .btn { flex: 1; border-radius: 0; margin: 0; border: none; padding: 8px 5px; font-size: 11px; }
-
-    /* 3. PAGINATION PROFESIONAL */
-    .pagination-container { text-align: center; margin: 20px 0; }
-    .page-btn { 
-        margin: 0 2px; 
-        border-radius: 2px; 
-        border: 1px solid #ddd;
-        background: #fff;
-        padding: 4px 10px;
-        cursor: pointer;
-    }
-    .page-btn.active { background: var(--border-purple); color: white; border-color: var(--border-purple); }
-</style>
-
-{if empty($_c['github_token'])}
-    <div class="custom-alert-sidebar">
-        <i class="glyphicon glyphicon-info-sign"></i> {Lang::T('To download from private/paid repository')}, 
-        <a href="{Text::url('')}settings/app#GithubAuthentication">{Lang::T('Set your Github Authentication first')}</a>
+<div class="ls st">
+    {if empty($_c['github_token'])}
+    <div class="rf-note" role="note">
+        <i class="fa fa-info-circle" aria-hidden="true"></i>
+        <div>{Lang::T('To download from private/paid repository')},
+            <a href="{Text::url('')}settings/app#GithubAuthentication">{Lang::T('Set your Github Authentication first')}</a></div>
     </div>
-{/if}
+    {/if}
 
-<div class="panel panel-sidebar">
-    <div class="panel-heading">
-        <h3 class="panel-title">{Lang::T('Plugin Installer')}</h3>
-    </div>
-    <div class="panel-body">
-        <form method="post" enctype="multipart/form-data" action="{Text::url('')}pluginmanager/dlinstall">
-            <div class="row">
-                <div class="col-md-5">
-                    <label class="small">File Zip</label>
-                    <input type="file" name="zip_plugin" accept="application/zip" class="form-control input-sm" onchange="this.submit()">
-                </div>
-                <div class="col-md-5">
-                    <label class="small">Github URL</label>
-                    <input type="url" class="form-control input-sm" name="gh_url" placeholder="https://github.com/...">
-                </div>
-                <div class="col-md-2">
-                    <br><button type="submit" class="btn btn-primary btn-sm btn-block" style="border-radius:0; background: var(--accent-purple);">Pasang</button>
-                </div>
+    <form method="post" enctype="multipart/form-data" action="{Text::url('')}pluginmanager/dlinstall" class="ls-card st-installer">
+        <header class="st-card-head">
+            <div><h3><i class="fa fa-cloud-download" aria-hidden="true"></i> {Lang::T('Plugin Installer')}</h3>
+                <small>{Lang::T('Upload a zip, or install from a GitHub repository')}</small></div>
+            <span class="st-foot-end">
+                <a class="ls-btn ls-btn--sm" href="https://github.com/hotspotbilling/phpnuxbill/wiki/Installing-Plugin-or-Payment-Gateway" target="_blank" rel="noopener"><i class="fa fa-info-circle" aria-hidden="true"></i> {Lang::T('Info')}</a>
+                <a class="ls-btn ls-btn--sm" href="{Text::url('')}pluginmanager/refresh"><i class="fa fa-refresh" aria-hidden="true"></i> {Lang::T('Refresh')}</a>
+            </span>
+        </header>
+        <div class="st-card-body st-installer__body">
+            <div>
+                <label class="mc-label" for="stZip">{Lang::T('Upload Zip Plugin/Theme/Device')}</label>
+                {* choosing a file installs it, through the same warning as the button *}
+                <input type="file" id="stZip" name="zip_plugin" accept="application/zip" class="form-control" onchange="if (this.files.length) { document.getElementById('stInstall').click(); }">
             </div>
-        </form>
-    </div>
-</div>
-
-<ul class="nav nav-tabs" role="tablist">
-    <li class="active"><a href="#tab-plugin" data-toggle="tab">Plugin</a></li>
-    <li><a href="#tab-pg" data-toggle="tab">Payment Gateway</a></li>
-    <li><a href="#tab-device" data-toggle="tab">Devices</a></li>
-</ul>
-
-<div class="tab-content" style="padding-top: 15px;">
-    {function name="render_grid" items=[] type="" id=""}
-        <div role="tabpanel" class="tab-pane {if $id == 'tab-plugin'}active{/if}" id="{$id}">
-            <div class="row list-container">
-                {foreach $items as $item}
-                    <div class="col-md-4 col-sm-6 item-card">
-                        <div class="plugin-card">
-                            <div class="plugin-header">
-                                <span class="label {if $item['ispaid']}label-warning{else}label-success{/if} pull-right" style="font-size:9px;">
-                                    {if $item['ispaid']}Premium{else}Free{/if}
-                                </span>
-                                <h3 class="plugin-title">{$item['name']}</h3>
-                            </div>
-                            <div class="plugin-body">{$item['description']}</div>
-                            <div class="plugin-footer">
-                                <a href="{$item['url']}" target="_blank" class="btn btn-default" title="Web"><i class="glyphicon glyphicon-globe"></i></a>
-                                <a href="{$item['github']}" target="_blank" class="btn btn-info" title="Source"><i class="glyphicon glyphicon-align-left"></i></a>
-                                <a href="{Text::url('')}pluginmanager/delete/{$type}/{$item['id']}" onclick="return ask(this, 'Delete?')" class="btn btn-danger"><i class="glyphicon glyphicon-trash"></i></a>
-                                <a href="{Text::url('')}pluginmanager/install/{$type}/{$item['id']}" class="btn btn-success"><i class="glyphicon glyphicon-download"></i> Install</a>
-                            </div>
-                        </div>
-                    </div>
-                {/foreach}
+            <div>
+                <label class="mc-label" for="stGh">{Lang::T('Github url')}</label>
+                <input type="url" id="stGh" class="form-control" name="gh_url" placeholder="https://github.com/username/repository">
             </div>
-            <div class="pagination-area pagination-container"></div>
+            <button type="submit" id="stInstall" class="ls-btn ls-btn--primary"
+                onclick="return ask(this, '{Lang::T('Warning, installing unknown source can damage your server, continue?')|escape:'javascript'}')">
+                <i class="fa fa-download" aria-hidden="true"></i> {Lang::T('Install')}</button>
         </div>
-    {/function}
+    </form>
 
-    {call name="render_grid" items=$plugins type="plugin" id="tab-plugin"}
-    {call name="render_grid" items=$pgs type="payment" id="tab-pg"}
-    {call name="render_grid" items=$dvcs type="device" id="tab-device"}
+    <div class="ls-tabs" role="tablist" aria-label="{Lang::T('Type')}">
+        <a class="ls-tab is-on" role="tab" href="#plugin" data-st-tab aria-selected="true">{Lang::T('Plugin')} <small>{count($plugins)}</small></a>
+        <a class="ls-tab" role="tab" href="#pg" data-st-tab aria-selected="false">{Lang::T('Payment Gateway')} <small>{count($pgs)}</small></a>
+        <a class="ls-tab" role="tab" href="#device" data-st-tab aria-selected="false">{Lang::T('Devices')} <small>{count($dvcs)}</small></a>
+    </div>
+
+    {foreach [['plugin', $plugins, 'plugin'], ['pg', $pgs, 'payment'], ['device', $dvcs, 'device']] as $tab}
+    <div class="st-cards st-pane" id="{$tab[0]}" role="tabpanel" {if $tab[0] != 'plugin'}hidden{/if}>
+        {foreach $tab[1] as $p}
+        <article class="ls-card st-dev">
+            <div class="st-dev__head">
+                <span class="st-dev__icon"><i class="fa {if $tab[0] == 'pg'}fa-credit-card{elseif $tab[0] == 'device'}fa-microchip{else}fa-puzzle-piece{/if}" aria-hidden="true"></i></span>
+                <div>
+                    <b>{$p['name']|escape}</b>
+                    <small>@{$p['author']|escape} &middot; {Lang::T('Last update')} {$p['last_update']|escape}</small>
+                </div>
+                {if $p['ispaid']}<span class="ls-pill ls-pill--inactive st-dev__paid">{Lang::T('Paid')}</span>{/if}
+            </div>
+            <p class="st-dev__desc">{$p['description']|strip_tags}</p>
+            <div class="st-dev__foot">
+                <a href="{$p['url']|escape}" target="_blank" rel="noopener" class="st-link"><i class="fa fa-globe" aria-hidden="true"></i> {if $p['ispaid']}{Lang::T('Buy')}{else}{Lang::T('Web')}{/if}</a>
+                <a href="{$p['github']|escape}" target="_blank" rel="noopener" class="st-link"><i class="fa fa-code" aria-hidden="true"></i> {Lang::T('Source')}</a>
+                <span class="st-foot-end">
+                    {if $tab[0] == 'plugin'}
+                    <a href="{Text::url('')}pluginmanager/delete/plugin/{$p['id']}" onclick="return ask(this, '{Lang::T('Delete')}?')"
+                        class="ls-btn ls-btn--sm ls-btn--icon ls-btn--danger" title="{Lang::T('Delete')}" aria-label="{Lang::T('Delete')}: {$p['name']|escape}"><i class="fa fa-trash" aria-hidden="true"></i></a>
+                    {/if}
+                    <a {if $zipExt}href="{Text::url('')}pluginmanager/install/{$tab[2]}/{$p['id']}"
+                        onclick="return ask(this, 'Installing plugin will take some time to complete, do not close the page while it loading to install the plugin')"
+                        {else}href="#" onclick="alert('PHP ZIP extension is not available'); return false;"{/if}
+                        class="ls-btn ls-btn--sm ls-btn--primary"><i class="fa fa-download" aria-hidden="true"></i> {Lang::T('Install')}</a>
+                </span>
+            </div>
+        </article>
+        {foreachelse}
+        <div class="ls-card"><div class="ls-empty"><b>{Lang::T('Nothing to show')}</b>{Lang::T('Refresh to load the list again.')}</div></div>
+        {/foreach}
+    </div>
+    {/foreach}
 </div>
 
-{literal}
 <script>
-document.addEventListener("DOMContentLoaded", function() {
-    const itemsPerPage = 5;
-
-    function setupPagination(tabId) {
-        const container = document.querySelector('#' + tabId);
-        const items = Array.from(container.querySelectorAll('.item-card'));
-        const paginationWrapper = container.querySelector('.pagination-area');
-        const totalPages = Math.ceil(items.length / itemsPerPage);
-
-        if (totalPages <= 1) return;
-
-        function renderPagination(currentPage) {
-            paginationWrapper.innerHTML = '';
-            
-            // Logika Pagination Dinamis (Maks 5 angka)
-            let startPage = Math.max(1, currentPage - 2);
-            let endPage = Math.min(totalPages, startPage + 4);
-            
-            if (endPage - startPage < 4) {
-                startPage = Math.max(1, endPage - 4);
-            }
-
-            // Tombol First/Prev <<
-            if (currentPage > 1) {
-                createBtn('<<', 1);
-            }
-
-            for (let i = startPage; i <= endPage; i++) {
-                if (i > 0) createBtn(i, i, i === currentPage);
-            }
-
-            // Tombol Next/Last >>
-            if (currentPage < totalPages) {
-                createBtn('>>', totalPages);
-            }
-        }
-
-        function createBtn(text, page, isActive = false) {
-            let btn = document.createElement('button');
-            btn.innerText = text;
-            btn.className = "page-btn " + (isActive ? "active" : "");
-            btn.onclick = function() {
-                showPage(page);
-                renderPagination(page);
-                // Scroll ke atas container
-                window.scrollTo({ top: container.offsetTop - 70, behavior: 'smooth' });
-            };
-            paginationWrapper.appendChild(btn);
-        }
-
-        function showPage(page) {
-            items.forEach((item, idx) => {
-                item.style.display = (idx >= (page-1)*itemsPerPage && idx < page*itemsPerPage) ? "block" : "none";
+    // the type tabs: show one list at a time
+    (function () {
+        var tabs = document.querySelectorAll('[data-st-tab]');
+        tabs.forEach(function (t) {
+            t.addEventListener('click', function (e) {
+                e.preventDefault();
+                tabs.forEach(function (o) {
+                    var on = o === t;
+                    o.classList.toggle('is-on', on);
+                    o.setAttribute('aria-selected', on ? 'true' : 'false');
+                    document.querySelector(o.getAttribute('href')).hidden = !on;
+                });
             });
-        }
-
-        renderPagination(1);
-        showPage(1);
-    }
-
-    setupPagination('tab-plugin');
-    setupPagination('tab-pg');
-    setupPagination('tab-device');
-});
+        });
+    })();
 </script>
-{/literal}
-
 {include file="sections/footer.tpl"}

@@ -1,200 +1,84 @@
-{* Memuat header halaman admin PHPNuxBill *}
 {include file="sections/header.tpl"}
 
-<style>
-    /* 1. Mencegah halaman utama agar tidak bisa digeser ke kanan-kiri (scroll horizontal) */
-    .table-responsive {
-        overflow-x: hidden !important;
-        border: none !important;
-        width: 100% !important;
-        margin-bottom: 0 !important;
-    }
-    .box {
-        overflow: hidden;
-        word-wrap: break-word;
-    }
-    .table {
-        table-layout: fixed;
-        width: 100% !important;
-        max-width: 100% !important;
-    }
+<div class="rb">
+    <div class="rb-top">
+        <a href="{Text::url('community')}" class="rb-btn"><i class="fa fa-arrow-left" aria-hidden="true"></i> {Lang::T('Community')}</a>
+    </div>
 
-    /* 2. Pengaturan khusus tampilan perangkat seluler (HP / Responsive) */
-    @media (max-width: 767px) {
-        /* Mengubah baris tabel menjadi blok penuh ke bawah */
-        .table > tbody > tr > td {
-            display: block !important;
-            width: 100% !important;
-            max-width: 100% !important;
-            border: none !important;
-            padding: 8px 10px !important;
-            box-sizing: border-box !important;
-        }
-        /* Memberikan jarak dan garis pemisah antar item commit */
-        .table > tbody > tr {
-            display: block !important;
-            width: 100% !important;
-            margin-bottom: 12px;
-            border-bottom: 2px solid #e2e8f0;
-            padding-bottom: 12px;
-            box-sizing: border-box !important;
-        }
-        .table > tbody > tr:last-child {
-            border-bottom: none;
-            margin-bottom: 0;
-        }
-        /* Tata letak konten di dalam setiap baris commit */
-        .commit-container {
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-            width: 100% !important;
-            box-sizing: border-box !important;
-        }
-        /* Styling bagian Tanggal Commit */
-        .col-date { 
-            font-weight: 600; 
-            color: #1e293b; 
-            font-size: 13px;
-        }
-        /* Pembungkus agar kotak deskripsi bisa digeser ke kanan-kiri secara independen */
-        .msg-scroll-box {
-            width: 100% !important;
-            overflow-x: auto !important;
-            -webkit-overflow-scrolling: touch;
-            box-sizing: border-box !important;
-        }
-        /* Styling kotak pesan/deskripsi (multi-baris, ada aksen garis biru di kiri) */
-        .col-msg { 
-            font-size: 12px; 
-            color: #475569; 
-            background: #f8fafc; 
-            padding: 8px 10px; 
-            border-radius: 4px; 
-            border-left: 3px solid #3b82f6; 
-            word-break: break-word;
-            overflow-wrap: break-word;
-            white-space: normal !important;
-            min-width: 280px; 
-            box-sizing: border-box !important;
-        }
-        /* Pengaturan posisi tombol install agar berada di tengah dan tidak terlalu lebar */
-        .col-btn { 
-            width: 100% !important; 
-            display: flex;
-            justify-content: center;
-            margin-top: 4px;
-            box-sizing: border-box !important;
-        }
-        .col-btn .btn { 
-            width: 75% !important; 
-            display: inline-block; 
-            text-align: center;
-            border-radius: 6px;
-            padding: 6px 10px;
-            font-weight: 600;
-            font-size: 13px;
-        }
-    }
-</style>
-
-{* Banner dukungan Palestina di bagian atas *}
-<center><a href="https://s.id/standwithpalestine" target="_blank"><img
-            src="https://raw.githubusercontent.com/Safouene1/support-palestine-banner/master/banner-support.svg"
-            class="img-responsive"></a></center>
-<br><br>
-
-<div class="row">
-    <!-- Kolom 1: Branch Master (Stabil) -->
-    <div class="col-sm-6">
-        <div class="box box-hovered mb20 box-primary">
-            <div class="box-header">
-                <h3 class="box-title">Master</h3>
+    <div class="rb-card rb-pad">
+        <div class="rb-intro">
+            <i class="fa fa-history" aria-hidden="true"></i>
+            <div>
+                <b>{Lang::T('Go back to an earlier version')}</b>
+                <p>{Lang::T('You are running')} <strong>{$current_version|escape}</strong>. {Lang::T('Choose a version below. The updater opens with its address filled in and nothing is downloaded until you press the button there.')}</p>
+                <p><strong>{Lang::T('A rollback restores the program files only.')}</strong> {Lang::T('Database changes are not undone. Back up your database first.')}</p>
             </div>
-            <div class="table-responsive">
-                <table class="table table-bordered table-striped" style="margin-bottom: 0;">
-                    <tbody>
-                        {* Perulangan untuk mengambil data commit Master (dibatasi maksimal 10 data) *}
-                        {foreach $masters as $i => $data}
-                            {if $i < 10}
-                                <tr>
-                                    <td colspan="3">
-                                        <div class="commit-container">
-                                            <!-- Menampilkan tanggal dan waktu commit -->
-                                            <div class="col-date">
-                                                <i class="fa fa-clock-o"></i> {Lang::dateTimeFormat(str_replace(['Z','T'],'',$data['commit']['author']['date']))}
-                                            </div>
-                                            <!-- Menampilkan isi pesan/deskripsi commit dalam kotak yang bisa digeser -->
-                                            <div class="msg-scroll-box">
-                                                <div class="col-msg">
-                                                    {nl2br($data['commit']['message'])}
-                                                </div>
-                                            </div>
-                                            <!-- Tombol untuk mengunduh dan menginstal versi commit terkait -->
-                                            <div class="col-btn">
-                                                <a href="/update.php?update_url=https://github.com/hotspotbilling/phpnuxbill/archive/{$data['sha']}.zip"
-                                                    class="btn btn-sm btn-primary" onclick="return confirm('Yakin ingin install versi Master ini?')">
-                                                    <i class="fa fa-download"></i> Install
-                                                </a>
-                                            </div>
-                                        </div>
-                                    </td>
-                                </tr>
-                            {/if}
-                        {/foreach}
-                    </tbody>
-                </table>
-            </div>
-            {* Menyertakan template navigasi pagination bawaan PHPNuxBill *}
-            {include file="pagination.tpl"}
         </div>
     </div>
 
-    <!-- Kolom 2: Branch Development -->
-    <div class="col-sm-6">
-        <div class="box box-hovered mb20 box-primary">
-            <div class="box-header">
-                <h3 class="box-title">Development</h3>
+    <div class="rb-card">
+        <div class="rb-bar">
+            <div class="rb-tabs" role="tablist">
+                <button type="button" class="rb-tab" role="tab" id="rbTabMaster" aria-selected="true" data-target="rbMaster">Master<small>{count($masters)}</small></button>
+                <button type="button" class="rb-tab" role="tab" id="rbTabDev" aria-selected="false" data-target="rbDev">Development<small>{count($devs)}</small></button>
             </div>
-            <div class="table-responsive">
-                <table class="table table-bordered table-striped" style="margin-bottom: 0;">
-                    <tbody>
-                        {* Perulangan untuk mengambil data commit Development (dibatasi maksimal 10 data) *}
-                        {foreach $devs as $i => $data}
-                            {if $i < 10}
-                                <tr>
-                                    <td colspan="3">
-                                        <div class="commit-container">
-                                            <!-- Menampilkan tanggal dan waktu commit -->
-                                            <div class="col-date">
-                                                <i class="fa fa-clock-o"></i> {Lang::dateTimeFormat(str_replace(['Z','T'],'',$data['commit']['author']['date']))}
-                                            </div>
-                                            <!-- Menampilkan isi pesan/deskripsi commit dalam kotak yang bisa digeser -->
-                                            <div class="msg-scroll-box">
-                                                <div class="col-msg">
-                                                    {nl2br($data['commit']['message'])}
-                                                </div>
-                                            </div>
-                                            <!-- Tombol untuk mengunduh dan menginstal versi commit terkait -->
-                                            <div class="col-btn">
-                                                <a href="/update.php?update_url=https://github.com/hotspotbilling/phpnuxbill/archive/{$data['sha']}.zip"
-                                                    class="btn btn-sm btn-primary" onclick="return confirm('Yakin ingin install versi Development ini?')">
-                                                    <i class="fa fa-download"></i> Install
-                                                </a>
-                                            </div>
-                                        </div>
-                                    </td>
-                                </tr>
-                            {/if}
-                        {/foreach}
-                    </tbody>
-                </table>
-            </div>
-            {* Menyertakan template navigasi pagination bawaan PHPNuxBill *}
-            {include file="pagination.tpl"}
+            <input type="search" autocomplete="off" class="rb-search" id="rbSearch" placeholder="{Lang::T('Search')}..." aria-label="{Lang::T('Search')}">
         </div>
+
+        {foreach from=['rbMaster' => $masters, 'rbDev' => $devs] key=listId item=commits}
+            <ul class="rb-list" id="{$listId}" role="tabpanel" {if $listId eq 'rbDev'}hidden{/if}>
+                {foreach $commits as $c}
+                    <li class="rb-row" data-text="{($c.subject|cat:' '|cat:$c.body|cat:' '|cat:$c.short|cat:' '|cat:$c.author)|lower|escape}">
+                        <div>
+                            <div class="rb-subject">{$c.subject|escape}</div>
+                            {if $c.body neq ''}<p class="rb-body">{$c.body|escape}</p>{/if}
+                            <div class="rb-meta">
+                                <span>{Lang::dateTimeFormat($c.date)}</span>
+                                {if $c.author neq ''}<span>{$c.author|escape}</span>{/if}
+                                <a class="rb-sha" href="https://github.com/hotspotbilling/phpnuxbill/commit/{$c.sha}" target="_blank" rel="noopener" title="{Lang::T('View on GitHub')}">{$c.short}</a>
+                            </div>
+                        </div>
+                        <a class="rb-btn" href="{$app_url}/update.php?older=1&amp;update_url=https://github.com/hotspotbilling/phpnuxbill/archive/{$c.sha}.zip"><i class="fa fa-history" aria-hidden="true"></i> {Lang::T('Roll back to this')}</a>
+                    </li>
+                {foreachelse}
+                    <li class="rb-empty"><b>{Lang::T('No versions to show')}</b>{Lang::T('GitHub could not be reached or has limited requests for now. Try again in a few minutes.')}</li>
+                {/foreach}
+            </ul>
+        {/foreach}
+        <div class="rb-empty" id="rbNone" hidden><b>{Lang::T('No version matches your search')}</b></div>
     </div>
 </div>
 
-{* Memuat footer halaman admin PHPNuxBill[span_0](start_span)[span_0](end_span)[span_1](start_span)[span_1](end_span) *}
+{literal}
+<script>
+window.addEventListener('DOMContentLoaded', function () {
+    var tabs = document.querySelectorAll('.rb-tab');
+    var search = document.getElementById('rbSearch');
+    var none = document.getElementById('rbNone');
+    function current() {
+        for (var i = 0; i < tabs.length; i++) { if (tabs[i].getAttribute('aria-selected') === 'true') { return document.getElementById(tabs[i].dataset.target); } }
+    }
+    function filter() {
+        var q = search.value.trim().toLowerCase(), list = current(), shown = 0;
+        list.querySelectorAll('.rb-row').forEach(function (row) {
+            var ok = !q || (row.dataset.text || '').indexOf(q) !== -1;
+            row.hidden = !ok;
+            if (ok) { shown++; }
+        });
+        none.hidden = shown > 0 || !list.querySelector('.rb-row');
+    }
+    tabs.forEach(function (t) {
+        t.addEventListener('click', function () {
+            tabs.forEach(function (o) {
+                var on = o === t;
+                o.setAttribute('aria-selected', on ? 'true' : 'false');
+                document.getElementById(o.dataset.target).hidden = !on;
+            });
+            filter();
+        });
+    });
+    search.addEventListener('input', filter);
+});
+</script>
+{/literal}
 {include file="sections/footer.tpl"}

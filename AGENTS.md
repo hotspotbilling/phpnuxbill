@@ -56,7 +56,7 @@ HTTP Request → index.php → system/boot.php → Router (?_route=controller/ac
 
 - **No framework** — DIY procedural + class-based hybrid. No namespaces.
 - **Autoloading**: Class `Admin` → `system/autoload/Admin.php`. Supports `PEAR2\Net\RouterOS` → `system/autoload/PEAR2/Net/RouterOS.php`
-- **Database**: [Idiorm](https://idiorm.readthedocs.io/) ORM — fluent query builder. See `system/orm.php`. No migrations — schema via `install/phpnuxbill.sql`
+- **Database**: [Idiorm](https://idiorm.readthedocs.io/) ORM — fluent query builder. See `system/orm.php`. Schema setup for new installations uses `install/phpnuxbill.sql`, while upgrade migrations are defined in `system/updates.json` (executed via `update.php`).
 - **Global state**: `$ui` (Smarty), `$config` (app config), `$admin` (user obj), `$routes` (URL segments), `$_L` (language), `$root_path` are globals — use `global $ui, $config;` in functions
 - **Auth**: `_admin()` for admin pages, `_auth()` for customer pages — both set globals and enforce login
 - **Routing**: URL pattern `?_route=controller/action/id`. Plugin routes: `?_route=plugin/functionName`
@@ -115,6 +115,7 @@ switch ($action) {
 
 See [Plugin List](https://github.com/orgs/hotspotbilling/repositories?q=plugin)
 
+### Legacy flat plugins (`system/plugin/*.php`)
 Plugins are auto-included at boot: `glob($PLUGIN_PATH . '/*.php')`. Each file registers via:
 
 ```php
@@ -127,6 +128,49 @@ register_hook('hook_name', 'function_name');                   // Hook lifecycle
 | `SETTINGS`, `AFTER_DASHBOARD`, `CUSTOMERS`, `PREPAID`, `SERVICES`, `REPORTS`, `VOUCHER`, `AFTER_ORDER`, `NETWORK`, `AFTER_PAYMENTGATEWAY` | `ORDER`, `HISTORY`, `ACCOUNTS` |
 
 URL `?_route=plugin/functionName` → `call_user_func('functionName')`. Templates go in `system/plugin/ui/`.
+
+### Folder-based plugins (`system/plugin/<slug>/`)
+One folder = one plugin with a `plugin.json` manifest. Loaded by `PluginLoader::loadAll()` at boot (after legacy glob). A folder plugin shadows (replaces) a legacy flat plugin with the same slug.
+
+**Layout:**
+```
+system/plugin/<slug>/
+├── plugin.json        # name, slug, version, description, author, requires_php, main, [menus], [update_url]
+├── <slug>.php         # main file (register_menu / register_hook)
+├── controllers/       # additional route handlers
+├── includes/          # extra PHP includes
+├── ui/                # Smarty templates (added to template dirs)
+├── assets/            # public static files (served at APP_URL/system/plugin/<slug>/assets/)
+├── lan/               # language files
+├── install.php        # (optional) runs on activation via Marketplace
+└── uninstall.php      # (optional) runs on deletion via Marketplace
+```
+
+**plugin.json example:**
+```json
+{
+  "name": "My Plugin",
+  "slug": "my_plugin",
+  "version": "1.0.0",
+  "description": "Plugin description",
+  "author": "Author Name",
+  "requires_php": "8.2",
+  "main": "my_plugin.php",
+  "update_url": "https://api.github.com/repos/user/repo/releases/latest",
+  "menus": [
+    { "type": "menu", "name": "My Plugin", "admin": true, "function": "my_plugin_dashboard", "position": "AFTER_DASHBOARD", "icon": "icon-box", "auth": [] },
+    { "type": "submenu", "parent": "my_plugin_dashboard", "name": "Settings", "admin": true, "function": "my_plugin_settings", "position": "AFTER_DASHBOARD", "auth": ["SuperAdmin"] }
+  ]
+}
+```
+
+**Menu routes:** Core controllers (`system/controllers/<function>.php`) route directly via `?_route=<function>`; plugin functions route via `?_route=plugin/<function>`.
+
+**Helper:** `pluginAssetUrl($slug, $path)` returns a URL to `system/plugin/<slug>/assets/<path>`.
+
+**Lifecycle:** `install.php` runs on Marketplace activate; `uninstall.php` runs on delete. Both are CSRF-protected and restricted to `SuperAdmin` and `Admin` (the same roles as the legacy Plugin Manager and every Marketplace controller).
+
+**Enable/disable state:** stored in `system/cache/plugins.json` (`PluginLoader::setActive()` / `getState()`).
 
 ## Payment Gateways
 
@@ -155,7 +199,7 @@ ORM using Idiorm : `system/orm.php`
 
 ## Pitfalls
 
-- **No migrations** — schema changes directly in `.sql` files or ad-hoc in plugin code. Check `update.php` for version migrations.
+- **Schema updates**: Schema changes for new installations belong in `install/phpnuxbill.sql`, and upgrade migrations must be added to `system/updates.json` (executed by `Migrator` through `update.php` or `php system/cron/migrate.php`, recorded in `tbl_migrations`). Write each statement so a second run changes nothing, and never reuse a version key that has shipped.
 - **Global state is pervasive** — always declare `global $ui, $config, $admin, $routes, $_L;` inside functions that use them.
 - **`.htaccess` blocks direct PHP access** except `index.php`, `update.php`, `radius.php`. Never create publicly accessible PHP files without `.htaccess` whitelisting.
 - **Payment gateways NOT auto-loaded** — they must be `include`d explicitly. Plugins ARE auto-loaded.

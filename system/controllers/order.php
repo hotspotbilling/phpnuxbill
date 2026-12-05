@@ -7,6 +7,20 @@
 
 _auth();
 $action = $routes['1'];
+
+/**
+ * Whether a router plan is on exactly this router: the plan, the routers of its name and whether each is enabled, read in one
+ * statement (one view of both). Refused for another router's id, a name two routers share, or a disabled plan or router.
+ */
+if (!function_exists('orderRouterOk')) {
+function orderRouterOk($planId, $routerId)
+{
+    $st = ORM::getDb()->prepare('SELECT r.id, r.enabled AS r_on, p.enabled AS p_on FROM tbl_plans p JOIN tbl_routers r ON r.name = p.routers WHERE p.id = ?');
+    $st->execute([(int) $planId]);
+    $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+    return count($rows) === 1 && (int) $rows[0]['id'] === (int) $routerId && (int) $rows[0]['r_on'] === 1 && (int) $rows[0]['p_on'] === 1;
+}
+}
 $user = User::_info();
 $ui->assign('_user', $user);
 
@@ -167,11 +181,11 @@ switch ($action) {
             r2(getUrl('order/buy/') . (($trx['routers_id'] == 0) ? $trx['routers'] : $trx['routers_id']) . '/' . $trx['plan_id'], 'w', Lang::T("Checking payment"));
         }
         if ($routes['3'] == 'check') {
-            if (!file_exists($PAYMENTGATEWAY_PATH . DIRECTORY_SEPARATOR . $trx['gateway'] . '.php')) {
+            if (GatewayLoader::runFile($trx['gateway']) === null) {
                 r2(getUrl('order/view/') . $trxid, 'e', Lang::T("No Payment Gateway Available"));
             }
             run_hook('customer_check_payment_status'); #HOOK
-            include $PAYMENTGATEWAY_PATH . DIRECTORY_SEPARATOR . $trx['gateway'] . '.php';
+            include_once GatewayLoader::runFile($trx['gateway']);
             call_user_func($trx['gateway'] . '_validate_config');
             call_user_func($trx['gateway'] . '_get_status', $trx, $user);
         } else if ($routes['3'] == 'cancel') {
@@ -220,28 +234,38 @@ switch ($action) {
             $router = 'radius';
         } else {
             $router_name = $plan['routers'];
+            // the router chosen in the link is bound, as for a gateway payment: a plan moved to another router since is refused
+            // before anything is charged, never bought on a router the customer did not pick
+            if ((int) ($routes['2'] ?? 0) > 0 && !orderRouterOk((int) $plan['id'], (int) $routes['2'])) {
+                r2(getUrl('order/package'), 'e', Lang::T("Plan Not found"));
+            }
+            // no router in the link (0): only a Balance plan is bought without one, as in 'buy'; a router plan is refused before
+            // anything is charged, never bought on a router (perhaps disabled, or sharing its name) the link did not name
+            if ((int) ($routes['2'] ?? 0) <= 0 && (string) $plan['type'] !== 'Balance') {
+                r2(getUrl('order/package'), 'e', Lang::T("Plan Not found"));
+            }
         }
 
         list($bills, $add_cost) = User::getBills($id_customer);
 
-        // Tax calculation start
-        $tax_enable = isset($config['enable_tax']) ? $config['enable_tax'] : 'no';
-        $tax_rate_setting = isset($config['tax_rate']) ? $config['tax_rate'] : null;
-        $custom_tax_rate = isset($config['custom_tax_rate']) ? (float)$config['custom_tax_rate'] : null;
+            // Tax calculation start
+            $tax_enable = isset($config['enable_tax']) ? $config['enable_tax'] : 'no';
+            $tax_rate_setting = isset($config['tax_rate']) ? $config['tax_rate'] : null;
+            $custom_tax_rate = isset($config['custom_tax_rate']) ? (float)$config['custom_tax_rate'] : null;
 
-        if ($tax_rate_setting === 'custom') {
-            $tax_rate = $custom_tax_rate;
-        } else {
-            $tax_rate = $tax_rate_setting;
-        }
+            if ($tax_rate_setting === 'custom') {
+                $tax_rate = $custom_tax_rate;
+            } else {
+                $tax_rate = $tax_rate_setting;
+            }
 
-        if ($tax_enable === 'yes') {
-            $tax = Package::tax($plan['price'], $tax_rate);
-        } else {
-            $tax = 0;
-        }
-        // Tax calculation stop
-        $total_cost = $plan['price'] + $add_cost + $tax;
+            if ($tax_enable === 'yes') {
+                $tax = Package::tax($plan['price'], $tax_rate);
+            } else {
+                $tax = 0;
+            }
+            // Tax calculation stop
+            $total_cost = $plan['price'] + $add_cost + $tax;
         if ($plan && $plan['enabled'] && $user['balance'] >= $total_cost) {
             if (Package::rechargeUser($user['id'], $router_name, $plan['id'], 'Customer', 'Balance')) {
                 // if success, then get the balance
@@ -268,12 +292,23 @@ switch ($action) {
         }
         $ui->assign('_title', Lang::T('Buy for friend'));
         $ui->assign('_system_menu', 'package');
-        $plan = ORM::for_table('tbl_plans')->find_one($routes['3']);
+        // the plan and the id of the router it is on, read in one statement: the receipts below follow that router (by id) through a
+        // rename, never another router that takes the plan's old name afterwards
+        $plan = ORM::for_table('tbl_plans')->select('tbl_plans.*')->select('tbl_routers.id', '_router_id')
+            ->left_outer_join('tbl_routers', ['tbl_routers.name', '=', 'tbl_plans.routers'])
+            ->where('tbl_plans.id', $routes['3'])->find_one();
         if (empty($plan)) {
             r2(getUrl('order/package'), 'e', Lang::T("Plan Not found"));
         }
+        $planRouterId = ($plan['_router_id'] !== null && $plan['_router_id'] !== '') ? (int) $plan['_router_id'] : 0;
+        unset($plan['_router_id']); // not a column of the plan
         if (!$plan['enabled']) {
             r2(getUrl('home'), 'e', 'Plan is not exists');
+        }
+        // the plan's router name must be one router's only: two routers of that name would leave the join above (and the receipts and
+        // provisioning that follow it) on either one, so nothing is charged or sent until the duplicate is renamed
+        if ($plan['is_radius'] != '1' && ORM::for_table('tbl_routers')->where('name', $plan['routers'])->count() > 1) {
+            r2(getUrl('order/package'), 'e', Lang::T('More than one router has this plan\'s router name. Contact support.'));
         }
         if ($plan['is_radius'] == '1') {
             $routes['2'] = 0;
@@ -328,7 +363,10 @@ switch ($action) {
             if ($active && $active['plan_id'] != $plan['id']) {
                 r2(getUrl('order/package'), 'e', Lang::T("Target has active plan, different with current plant.") . " [ <b>$active[namebp]</b> ]");
             }
-            $result = Package::rechargeUser($target['id'], $router_name, $plan['id'], $user['username'], 'Balance');
+            
+            // the router the plan is on ($planRouterId, read with the plan above): a rename (or the old name taken by another router)
+            // during or after the recharge cannot change which router the two receipts follow
+            $result = Package::rechargeUser($target['id'], $router_name, $plan['id'], $user['username'], 'Balance', '', $planRouterId ?: null);
             if (!empty($result)) {
                 // if success, then get the balance
                 Balance::min($user['id'], $plan['price']);
@@ -339,7 +377,8 @@ switch ($action) {
                 $d->gateway = $target['username'];
                 $d->plan_id = $plan['id'];
                 $d->plan_name = $plan['name_plan'];
-                $d->routers_id = $routes['2'];
+                // the router read with the plan (not the id in the URL): the rename repair matches a receipt by this id
+                $d->routers_id = $plan['is_radius'] == '1' ? 0 : $planRouterId;
                 $d->routers = $router_name;
                 $d->price = $plan['price'];
                 $d->payment_method = "Balance";
@@ -352,6 +391,11 @@ switch ($action) {
                 $d->status = 2;
                 $d->save();
                 $trx_id = $d->id();
+                // a failure here must not stop the receiver's receipt below (the sender is charged already)
+                try {
+                    Package::followRename('tbl_payment_gateway', $trx_id, $router_name, $plan['id'], $planRouterId); // a router renamed meanwhile
+                } catch (Throwable $ignored) {
+                }
                 //receiver
                 $d = ORM::for_table('tbl_payment_gateway')->create();
                 $d->username = $target['username'];
@@ -359,7 +403,7 @@ switch ($action) {
                 $d->gateway = $user['username'];
                 $d->plan_id = $plan['id'];
                 $d->plan_name = $plan['name_plan'];
-                $d->routers_id = $routes['2'];
+                $d->routers_id = $plan['is_radius'] == '1' ? 0 : $planRouterId;
                 $d->routers = $router_name;
                 $d->price = $plan['price'];
                 $d->payment_method = "Balance";
@@ -371,6 +415,10 @@ switch ($action) {
                 $d->trx_invoice = $result;
                 $d->status = 2;
                 $d->save();
+                try {
+                    Package::followRename('tbl_payment_gateway', $d->id(), $router_name, $plan['id'], $planRouterId);
+                } catch (Throwable $ignored) {
+                }
                 r2(getUrl("order/view/$trx_id"), 's', Lang::T("Success to send package"));
             } else {
                 $errorMessage = "Send Package with Balance Failed\n\n#u$user[username] #send \n" . $plan['name_plan'] .
@@ -555,7 +603,10 @@ switch ($action) {
             r2(getUrl('order/gateway/') . $routes[2] . '/' . $routes[3], 'w', Lang::T("Please select Payment Gateway"));
         }
         run_hook('customer_buy_plan'); #HOOK
-        include $PAYMENTGATEWAY_PATH . DIRECTORY_SEPARATOR . $gateway . '.php';
+        if (GatewayLoader::runFile($gateway) === null) {
+            r2(getUrl('order/gateway/') . $routes[2] . '/' . $routes[3], 'w', Lang::T("No Payment Gateway Available"));
+        }
+        include_once GatewayLoader::runFile($gateway);
         call_user_func($gateway . '_validate_config');
 
         switch (_post('custom')) {
@@ -610,6 +661,20 @@ switch ($action) {
                     $router['name'] = 'balance';
                 }
                 if (empty($router) || empty($plan)) {
+                    r2(getUrl('order/package'), 'e', Lang::T("Plan Not found"));
+                }
+                // a router plan is ordered on its own router only: the router id in the link must be the one the plan is on (another
+                // router's id would be saved on the order, and the payment fulfilled for a router the plan is not for), and that name
+                // must be one router's only, or the order could be provisioned on either
+                // The plan and the routers of its name are read in one statement (one view of both), and compared by id: a rename
+                // between two reads cannot turn the right router away, another router's id is refused, and so is a name two routers share
+                // (both enabled, as read in that same statement)
+                if ($plan['is_radius'] != '1' && $routes['2'] > 0 && !orderRouterOk((int) $plan['id'], (int) $router['id'])) {
+                    r2(getUrl('order/package'), 'e', Lang::T("Plan Not found"));
+                }
+                // router 0 is a balance top-up: only a Balance plan may be bought that way, or a router plan would be fulfilled as a
+                // credit to the balance instead of its access
+                if ($plan['is_radius'] != '1' && $routes['2'] <= 0 && (string) $plan['type'] !== 'Balance') {
                     r2(getUrl('order/package'), 'e', Lang::T("Plan Not found"));
                 }
                 $d = ORM::for_table('tbl_payment_gateway')
@@ -670,6 +735,16 @@ switch ($action) {
                     $d->status = 1;
                     $d->save();
                     $id = $d->id();
+                    try {
+                        Package::followRename('tbl_payment_gateway', $id, $router['name'], $plan['id'], (int) $router['id']);
+                        $d = ORM::for_table('tbl_payment_gateway')->find_one($id) ?: $d; // the row as the rename left it
+                    } catch (Throwable $renameErr) {
+                        // the saved row is usable as it is, and the cron's repair (Package::repairRenames) picks the rename up later
+                        try {
+                            _log('Order #' . $id . ': router rename not reconciled: ' . $renameErr->getMessage(), 'Router');
+                        } catch (Throwable $ignored) {
+                        }
+                    }
                 } else {
                     $d->username = $user['username'];
                     $d->user_id = $user['id'];
@@ -693,6 +768,16 @@ switch ($action) {
                     $d->created_date = date('Y-m-d H:i:s');
                     $d->status = 1;
                     $d->save();
+                    $orderId = $d->id();
+                    try {
+                        Package::followRename('tbl_payment_gateway', $orderId, $router['name'], $plan['id'], (int) $router['id']);
+                        $d = ORM::for_table('tbl_payment_gateway')->find_one($orderId) ?: $d; // the row as the rename left it
+                    } catch (Throwable $renameErr) {
+                        try {
+                            _log('Order #' . $orderId . ': router rename not reconciled: ' . $renameErr->getMessage(), 'Router');
+                        } catch (Throwable $ignored) {
+                        }
+                    }
                 }
                 break;
         }
