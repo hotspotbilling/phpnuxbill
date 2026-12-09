@@ -68,6 +68,9 @@ class PaymentClaim
     /**
      * The key the seal is made with: made once and kept in the settings table (left out of $config), so it does not change with
      * the database password or any other setting. A retry after a crash then finds the mark an earlier attempt saved.
+     * The settings table has no unique setting name, so first use is serialized by a database lock, which every worker on any
+     * host shares (a file lock would not reach another host or another cache folder), and read again with a locking read, which
+     * sees what a competing request committed even from inside a transaction's older snapshot.
      */
     private static function key()
     {
@@ -75,18 +78,46 @@ class PaymentClaim
         if ($key !== null) {
             return $key;
         }
-        $find = function () {
-            return ORM::for_table('tbl_appconfig')->where('setting', 'payment_claim_key')->order_by_asc('id')->find_one();
+        $db = ORM::get_db();
+        $read = function ($locking) use ($db) {
+            $st = $db->prepare('SELECT value FROM tbl_appconfig WHERE setting = ? ORDER BY id LIMIT 1' . ($locking ? ' LOCK IN SHARE MODE' : ''));
+            $st->execute(['payment_claim_key']);
+            $v = $st->fetchColumn();
+            return ($v === false || $v === null || $v === '') ? null : (string) $v;
         };
-        $row = $find();
-        if (!$row) {
-            $new = ORM::for_table('tbl_appconfig')->create();
-            $new->setting = 'payment_claim_key';
-            $new->value = bin2hex(random_bytes(32));
-            $new->save();
-            $row = $find(); // the first one saved is the key, if two requests made one at once
+        $found = $read(false);
+        if ($found === null) {
+            $name = self::lockName('key');
+            if ((int) $db->query('SELECT GET_LOCK(' . $db->quote($name) . ', 10)')->fetchColumn() !== 1) {
+                throw new RuntimeException('The payment claim key is being made by another request');
+            }
+            try {
+                $found = $read(true); // another request may have made it while this one waited
+                if ($found === null) {
+                    $db->prepare('INSERT INTO tbl_appconfig (setting, value) VALUES (?, ?)')->execute(['payment_claim_key', bin2hex(random_bytes(32))]);
+                    $found = $read(true);
+                }
+            } finally {
+                $db->query('SELECT RELEASE_LOCK(' . $db->quote($name) . ')');
+            }
         }
-        return $key = (string) $row['value'];
+        if ($found === null) {
+            throw new RuntimeException('The payment claim key could not be made');
+        }
+        return $key = $found;
+    }
+
+    /**
+     * A database lock's name. GET_LOCK names are server-wide, so the schema is in it: two installs on one database server do not
+     * hold each other's payments (a name is at most 64 characters).
+     */
+    private static function lockName($what)
+    {
+        static $schema = null;
+        if ($schema === null) {
+            $schema = substr(md5((string) ORM::get_db()->query('SELECT DATABASE()')->fetchColumn()), 0, 12);
+        }
+        return 'pnb_pg_' . $schema . '_' . $what;
     }
 
     /**
@@ -97,13 +128,14 @@ class PaymentClaim
     {
         $id = (int) $id;
         $db = ORM::get_db();
-        $name = 'phpnuxbill_pg_' . $id;
         if (!self::$registered) {
             // a connection kept open between requests would keep the lock too: it is let go when this request ends
             self::$registered = true;
             register_shutdown_function([self::class, 'releaseAll']);
         }
         try {
+            self::key(); // made before the payment lock is taken, so no two locks are ever held for it at once
+            $name = self::lockName((string) $id);
             if ((int) $db->query('SELECT GET_LOCK(' . $db->quote($name) . ', 0)')->fetchColumn() !== 1) {
                 return false; // another request is crediting it right now
             }
@@ -119,7 +151,7 @@ class PaymentClaim
             }
             // credited by an attempt that died before it marked the payment paid: complete the record, do not credit again
             $st = $db->prepare('SELECT COUNT(*) FROM tbl_transactions WHERE note LIKE ?');
-            $st->execute(['%' . self::note($id) . '%']); // (the key is made here the first time, inside the try)
+            $st->execute(['%' . self::note($id) . '%']); // 
             if ((int) $st->fetchColumn() > 0) {
                 $db->prepare('UPDATE tbl_payment_gateway SET status = 2 WHERE id = ? AND status = 1')->execute([$id]);
                 self::unlock($name);

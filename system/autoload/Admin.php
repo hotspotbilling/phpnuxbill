@@ -20,8 +20,9 @@ class Admin
         }
         if ($enable_session_timeout && !empty($_SESSION['aid']) && !empty($_SESSION['aid_expiration'])) {
             if ($_SESSION['aid_expiration'] > time()) {
-                $isValid = self::validateToken($_SESSION['aid'], $_COOKIE['aid'] ?? '') && !self::revoked($_SESSION['aid']);
+                $isValid = self::sessionSigned($_SESSION['aid']) && self::validateToken($_SESSION['aid'], $_COOKIE['aid'] ?? '') && !self::revoked($_SESSION['aid']);
                 if (!$isValid) {
+                    self::dropSession();
                     self::removeCookie();
                     _alert(Lang::T('Token has expired. Please log in again.'), 'danger', "admin");
                     return 0;
@@ -37,8 +38,9 @@ class Admin
                 return 0;
             }
         } else if (!empty($_SESSION['aid'])) {
-            $isValid = self::validateToken($_SESSION['aid'], $_COOKIE['aid'] ?? '') && !self::revoked($_SESSION['aid']);
+            $isValid = self::sessionSigned($_SESSION['aid']) && self::validateToken($_SESSION['aid'], $_COOKIE['aid'] ?? '') && !self::revoked($_SESSION['aid']);
             if (!$isValid) {
+                self::dropSession();
                 self::removeCookie();
                 _alert(Lang::T('Token has expired. Please log in again.'), 'danger', "admin");
                 return 0;
@@ -48,7 +50,7 @@ class Admin
         // Check if the cookie is set and valid
         elseif (isset($_COOKIE['aid'])) {
             $tmp = explode('.', (string) $_COOKIE['aid']);
-            if (count($tmp) === 3 && ctype_digit($tmp[0]) && ctype_digit($tmp[1]) && hash_equals(sha1("$tmp[0].$tmp[1].$db_pass"), $tmp[2])) {
+            if (count($tmp) === 3 && ctype_digit($tmp[0]) && ctype_digit($tmp[1]) && hash_equals(self::sign($tmp[0], $tmp[1]), $tmp[2])) {
                 // Validate the token in the cookie
                 $isValid = self::validateToken($tmp[0], $_COOKIE['aid']);
                 if ($isApi) {
@@ -78,6 +80,34 @@ class Admin
         return 0;
     }
 
+    /**
+     * The signature of a staff sign-in (cookie, API token). Customers' are signed apart (User::sign): both used to be
+     * id.time.secret, so a customer's own cookie or token, with the type letter changed, was a valid one for the staff account with
+     * the same number. Every sign-in made with the old signature is therefore ended by this change. $secret: the API passes its own.
+     */
+    public static function sign($aid, $time, $secret = null)
+    {
+        global $db_pass;
+        return sha1('staff.' . $aid . '.' . $time . '.' . ($secret === null ? $db_pass : $secret));
+    }
+
+    /**
+     * Was this session opened with a staff signature of today's kind? The sign-in it was opened with is kept in it (aid_tok) and
+     * has to carry the signature for this account. A session from before staff and customer signatures were told apart has none,
+     * and a session a customer opened with their own cookie before then cannot have one: both end here, and sign in again.
+     */
+    private static function sessionSigned($aid)
+    {
+        $tok = explode('.', (string) ($_SESSION['aid_tok'] ?? ''));
+        return count($tok) === 3 && $tok[0] === (string) $aid && ctype_digit($tok[1]) && hash_equals(self::sign($tok[0], $tok[1]), $tok[2]);
+    }
+
+    /** What a staff session holds, forgotten (removeCookie() only does so for a request that sent the cookie) */
+    private static function dropSession()
+    {
+        unset($_SESSION['aid'], $_SESSION['aid_at'], $_SESSION['aid_tok'], $_SESSION['aid_expiration']);
+    }
+
     public static function setCookie($aid)
     {
         global $db_pass, $config;
@@ -86,7 +116,7 @@ class Admin
 
         if (isset($aid)) {
             $time = time();
-            $token = $aid . '.' . $time . '.' . sha1("$aid.$time.$db_pass");
+            $token = $aid . '.' . $time . '.' . self::sign($aid, $time);
 
             // Detect the current protocol
             $isSecure = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';

@@ -101,8 +101,9 @@ if (!empty($token)) {
         if ($tipe !== 'a' && $tipe !== 'c') {
             showResult(false, Lang::T("Unknown Token"), [], ['login' => true]);
         }
-        // a staff token is signed id.time.secret and a customer's carries the customer signature: the one cannot be passed off as the other
-        $expected = $tipe === 'c' ? User::sign($uid, $time, $api_secret) : sha1($uid . '.' . $time . '.' . $api_secret);
+        // staff and customer tokens are signed apart (Admin::sign, User::sign): the one cannot be passed off as the other, and a token
+        // from before they were (signed the same for both) is neither
+        $expected = $tipe === 'c' ? User::sign($uid, $time, $api_secret) : Admin::sign($uid, $time, $api_secret);
         if (!hash_equals($expected, trim($sha1))) {
             showResult(false, Lang::T("Token is invalid"));
         }
@@ -121,6 +122,7 @@ if (!empty($token)) {
 
         if ($tipe == 'a') {
             $_SESSION['aid'] = $uid;
+            $_SESSION['aid_tok'] = $uid . '.' . $time . '.' . Admin::sign($uid, $time); // the session is for this verified token
             $admin = Admin::_info();
         } else if ($tipe == 'c') {
             $_SESSION['uid'] = $uid;
