@@ -63,6 +63,9 @@ class Admin
                     // a cookie that was signed out, or issued before the password changed, is not accepted again
                     if (time() - $tmp[1] < 86400 * 7 && !self::tokenRevoked((string) $_COOKIE['aid']) && !self::cookieRevoked($tmp[0], (int) $tmp[1])) {
                         $_SESSION['aid'] = $tmp[0];
+                        // kept in the session: a later request without the cookie is still checked against a sign-out
+                        $_SESSION['aid_at'] = (int) $tmp[1];
+                        $_SESSION['aid_tok'] = (string) $_COOKIE['aid'];
                         if ($enable_session_timeout) {
                             $_SESSION['aid_expiration'] = time() + $session_timeout_duration;
                         }
@@ -99,6 +102,7 @@ class Admin
 
             $_SESSION['aid'] = $aid;
             $_SESSION['aid_at'] = $time; // when this sign-in began: a password change after it ends the session
+            $_SESSION['aid_tok'] = $token; // which cookie it is: a logout of that cookie ends it, whether or not a later request sends it
 
             if ($enable_session_timeout) {
                 $_SESSION['aid_expiration'] = $time + $session_timeout_duration;
@@ -219,7 +223,9 @@ class Admin
     private static function revoked($aid)
     {
         $cookie = (string) ($_COOKIE['aid'] ?? '');
-        if (self::tokenRevoked($cookie)) {
+        $stored = (string) ($_SESSION['aid_tok'] ?? '');
+        // (a session from before these were kept has neither: it stays good until it ends, as it did)
+        if (self::tokenRevoked($cookie) || ($stored !== '' && self::tokenRevoked($stored))) {
             return true;
         }
         $issued = (int) ($_SESSION['aid_at'] ?? 0);

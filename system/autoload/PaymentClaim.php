@@ -18,6 +18,10 @@
  *    knows an earlier one already credited the customer and died before marking the payment paid, and completes the
  *    record instead of crediting again.
  *
+ * The lock is a GET_LOCK, held next to the ones a recharge takes itself (the customer's credential lock): that needs a database
+ * that keeps several named locks at once (MySQL 5.7.5 or newer, MariaDB 10.0.2 or newer). On an older one taking the second
+ * releases the first, and two requests could credit the same payment, as they could before this class existed.
+ *
  * The payment is marked paid (status 2) only after the customer was credited, so one that failed stays payable and the
  * gateway's next call, or the customer's next visit, tries it again.
  *
@@ -58,8 +62,31 @@ class PaymentClaim
      */
     private static function seal($id)
     {
-        global $db_name, $db_pass;
-        return substr(hash_hmac('sha256', 'payment-claim:' . (int) $id, 'pnb|' . $db_name . '|' . $db_pass), 0, 16);
+        return substr(hash_hmac('sha256', 'payment-claim:' . (int) $id, self::key()), 0, 16);
+    }
+
+    /**
+     * The key the seal is made with: made once and kept in the settings table (left out of $config), so it does not change with
+     * the database password or any other setting. A retry after a crash then finds the mark an earlier attempt saved.
+     */
+    private static function key()
+    {
+        static $key = null;
+        if ($key !== null) {
+            return $key;
+        }
+        $find = function () {
+            return ORM::for_table('tbl_appconfig')->where('setting', 'payment_claim_key')->order_by_asc('id')->find_one();
+        };
+        $row = $find();
+        if (!$row) {
+            $new = ORM::for_table('tbl_appconfig')->create();
+            $new->setting = 'payment_claim_key';
+            $new->value = bin2hex(random_bytes(32));
+            $new->save();
+            $row = $find(); // the first one saved is the key, if two requests made one at once
+        }
+        return $key = (string) $row['value'];
     }
 
     /**
@@ -92,7 +119,7 @@ class PaymentClaim
             }
             // credited by an attempt that died before it marked the payment paid: complete the record, do not credit again
             $st = $db->prepare('SELECT COUNT(*) FROM tbl_transactions WHERE note LIKE ?');
-            $st->execute(['%' . self::note($id) . '%']);
+            $st->execute(['%' . self::note($id) . '%']); // (the key is made here the first time, inside the try)
             if ((int) $st->fetchColumn() > 0) {
                 $db->prepare('UPDATE tbl_payment_gateway SET status = 2 WHERE id = ? AND status = 1')->execute([$id]);
                 self::unlock($name);

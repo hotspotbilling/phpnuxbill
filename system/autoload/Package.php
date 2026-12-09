@@ -747,11 +747,6 @@ class Package
             }
             $t->save();
             self::followRename('tbl_transactions', $t->id(), $router_name, $plan_id, $router_id);
-            } catch (Throwable $txErr) {
-                self::txEnd($txOwn, false);
-                throw $txErr;
-            }
-            self::txEnd($txOwn, true);
 
             if ($p['validity_unit'] == 'Period') {
                 // insert price to fields for invoice next month
@@ -768,6 +763,17 @@ class Package
                     $fl->save();
                 }
             }
+
+            // the bills this purchase paid are counted in the same step: a payment recognised as credited is complete
+            if (is_array($bills) && count($bills) > 0) {
+                User::billsPaid($bills, $id_customer);
+                $bills = [];
+            }
+            } catch (Throwable $txErr) {
+                self::txEnd($txOwn, false);
+                throw $txErr;
+            }
+            self::txEnd($txOwn, true);
 
             Message::sendTelegram("#u$c[username] $c[fullname] #recharge #$p[type] \n" . $p['name_plan'] .
                 "\nRouter: " . $router_name .
@@ -879,11 +885,6 @@ class Package
             $t->type = $p['type'];
             $t->save();
             self::followRename('tbl_transactions', $t->id(), $router_name, $plan_id, $router_id);
-            } catch (Throwable $txErr) {
-                self::txEnd($txOwn, false);
-                throw $txErr;
-            }
-            self::txEnd($txOwn, true);
 
             if ($p['validity_unit'] == 'Period' && $p['price'] != 0) {
                 // insert price to fields for invoice next month
@@ -910,6 +911,17 @@ class Package
                     $fl->save();
                 }
             }
+
+            // the bills this purchase paid are counted in the same step: a payment recognised as credited is complete
+            if (is_array($bills) && count($bills) > 0) {
+                User::billsPaid($bills, $id_customer);
+                $bills = [];
+            }
+            } catch (Throwable $txErr) {
+                self::txEnd($txOwn, false);
+                throw $txErr;
+            }
+            self::txEnd($txOwn, true);
 
             Message::sendTelegram("#u$c[username] $c[fullname] #buy #$p[type] \n" . $p['name_plan'] .
                 "\nRouter: " . $router_name .
@@ -1423,6 +1435,13 @@ class Package
             || in_array($router_name, ['radius', 'balance', 'Custom Balance'], true)) {
             return;
         }
+        // inside a caller's transaction: if a failure below ended that whole transaction (a deadlock rolls it back), it escapes, so the
+        // caller does not go on to save its own rows outside the transaction; a failure of this one statement is still best effort
+        $txDb = ORM::get_db();
+        $inTx = $txDb->inTransaction();
+        $txLost = function () use ($txDb, $inTx) {
+            return $inTx && !$txDb->inTransaction();
+        };
         // a RADIUS plan uses no router: an id joined from a physical router name left in its routers column (a legacy plan) is not
         // its router, and its rows are never moved to that router's name
         try {
@@ -1431,6 +1450,9 @@ class Package
                 return;
             }
         } catch (Throwable $e) {
+            if ($txLost()) {
+                throw $e;
+            }
             // not known whether the plan is RADIUS: the row is left under the name it was saved with, never moved on a guess, and a
             // repair is queued for the cron (repairRenames), which reads the plan again and moves nothing for a RADIUS one
             try {
@@ -1453,12 +1475,18 @@ class Package
             // points today (the plan may have moved to another router since)
             ORM::raw_execute($sql, $args);
         } catch (Throwable $e) {
+            if ($txLost()) {
+                throw $e;
+            }
             // the recharge itself is saved. A failed move is tried once more (a lock wait or a dropped connection is usually brief),
             // so a rename that committed meanwhile does not leave the row on the old name; still failing, it keeps the saved row
             try {
                 usleep(200000);
                 ORM::raw_execute($sql, $args);
             } catch (Throwable $e2) {
+                if ($txLost()) {
+                    throw $e2;
+                }
                 try {
                     _log('Router rename not followed by ' . $table . ' ' . implode(',', $ids) . ': ' . $e2->getMessage(), 'Package');
                 } catch (Throwable $ignored) {

@@ -26,7 +26,7 @@
 class WebGuard
 {
     /** Raise this when the rules below change: the next request writes them again */
-    const VERSION = 3;
+    const VERSION = 4;
 
     /** After a failed attempt (a file that is not writable) the next one waits this long, so a repair is picked up without a file check on every request */
     const RETRY_AFTER = 3600;
@@ -65,7 +65,7 @@ class WebGuard
                 return; // another request finished while this one waited
             }
             $results = [
-                self::addBlock($root . '.htaccess', self::rootRules(), false),
+                self::addBlock(rtrim($root, '/\\') . DIRECTORY_SEPARATOR . '.htaccess', self::rootRules(), false),
                 self::addBlock($uploadDir . DIRECTORY_SEPARATOR . '.htaccess', self::uploadRules(), true),
             ];
             if (in_array(self::FAILED, $results, true)) {
@@ -81,17 +81,26 @@ class WebGuard
         }
     }
 
+    /**
+     * The files that are never served, as RewriteRules. They are in both .htaccess files: a folder with its own RewriteEngine
+     * rules (uploads) does not inherit the ones above it, so what the root denies would be served from there.
+     */
+    private static function denyRules()
+    {
+        return "    RewriteEngine On\n"
+            // any path segment that starts with a dot (.git, .env, .gitignore ...), except .well-known
+            . "    RewriteRule \"(^|/)\\.(?!well-known(/|\$))\" - [NC,F,L]\n"
+            . "    RewriteRule \"\\.(sql|md|lock|log|bak|sh|dist|sample|ya?ml)\$\" - [NC,F,L]\n"
+            . "    RewriteRule \"(^|/)(composer\\.json|Dockerfile|docker-compose[^/]*|config\\.sample\\.php)\$\" - [NC,F,L]\n";
+    }
+
     /** What the root .htaccess gets */
     public static function rootRules()
     {
         return self::BEGIN . "\n"
             . "# Repository, dependency and database files are never served.\n"
             . "<IfModule mod_rewrite.c>\n"
-            . "    RewriteEngine On\n"
-            // any path segment that starts with a dot (.git, .env, .gitignore ...), except .well-known
-            . "    RewriteRule \"(^|/)\\.(?!well-known(/|\$))\" - [NC,F,L]\n"
-            . "    RewriteRule \"\\.(sql|md|lock|log|bak|sh|dist|sample|ya?ml)\$\" - [NC,F,L]\n"
-            . "    RewriteRule \"(^|/)(composer\\.json|Dockerfile|docker-compose[^/]*|config\\.sample\\.php)\$\" - [NC,F,L]\n"
+            . self::denyRules()
             . "</IfModule>\n"
             . self::END;
     }
@@ -102,9 +111,9 @@ class WebGuard
         return self::BEGIN . "\n"
             . "# Uploads are images and documents: nothing in this folder may run as a script. An extension anywhere in the name\n"
             . "# counts (shell.php.jpg runs where Apache maps .php to PHP), in any case (shell.PHP), and so does one followed by a path\n"
-            . "# (shell.php/x runs shell.php where the handler accepts a trailing path).\n"
+            . "# (shell.php/x runs shell.php where the handler accepts a trailing path). The files the root denies are denied here too.\n"
             . "<IfModule mod_rewrite.c>\n"
-            . "    RewriteEngine On\n"
+            . self::denyRules()
             . "    RewriteRule \"\\.(php[0-9]*|phtml|pht|phps|phar|cgi|pl|py|sh|jsp|asp|aspx)(\\.|/|\$)\" - [NC,F,L]\n"
             . "</IfModule>\n"
             . self::END;
@@ -147,11 +156,24 @@ class WebGuard
      */
     private static function publish($file, $content, $exists)
     {
+        if (is_link($file)) {
+            // a link to the real file (a shared .htaccess): the real file is replaced, the link stays what it is
+            $real = realpath($file);
+            if ($real === false) {
+                return false;
+            }
+            $file = $real;
+        }
         $dir = dirname($file);
         if (is_writable($dir)) {
             $tmp = $dir . DIRECTORY_SEPARATOR . '.htaccess.tmp' . bin2hex(random_bytes(6)); // ".ht..." is never served
             if (@file_put_contents($tmp, $content) !== false) {
-                @chmod($tmp, $exists ? (@fileperms($file) & 0777) : 0644);
+                // the new file is the web server's to read, whoever it runs as: it keeps the old file's group when this process may
+                // (the old one may have been readable only through its group), and is readable by everyone, as an .htaccess is
+                if ($exists) {
+                    @chgrp($tmp, (int) @filegroup($file));
+                }
+                @chmod($tmp, ($exists ? (@fileperms($file) & 0777) : 0644) | 0444);
                 if (@rename($tmp, $file)) {
                     return true;
                 }

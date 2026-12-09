@@ -102,7 +102,7 @@ switch ($action) {
         } else if (_post('gh_url', '') != '') {
             $ghUrl = rtrim(trim((string) _post('gh_url', '')), '/');
             // only a repository on github.com: the address is fetched by the server, and the GitHub token below is sent to it
-            if (!preg_match('#^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$#', $ghUrl)) {
+            if (!preg_match('#^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$#', $ghUrl, $ghParts) || in_array('..', [$ghParts[1], $ghParts[2]], true) || in_array('.', [$ghParts[1], $ghParts[2]], true)) {
                 r2(getUrl('pluginmanager'), 'e', Lang::T('Only a https://github.com/owner/repository address can be installed'));
             }
             if (!empty($config['github_token']) && !empty($config['github_username'])) {

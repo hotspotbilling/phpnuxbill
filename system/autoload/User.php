@@ -22,7 +22,7 @@ class User
         } else if (isset($_COOKIE['uid'])) {
             // id.time.sha1
             $tmp = explode('.', (string) $_COOKIE['uid']);
-            if (count($tmp) === 3 && ctype_digit($tmp[0]) && ctype_digit($tmp[1]) && hash_equals(sha1($tmp[0] . '.' . $tmp[1] . '.' . $db_pass), $tmp[2])) {
+            if (count($tmp) === 3 && ctype_digit($tmp[0]) && ctype_digit($tmp[1]) && hash_equals(self::sign($tmp[0], $tmp[1]), $tmp[2])) {
                 if (time() - (int) $tmp[1] < 86400 * 30 && !self::cookieRevoked($tmp[0], (int) $tmp[1])) {
                     unset($_SESSION['uid_pv'], $_SESSION['uid_pv_id']); // a session opened from a cookie starts its own fingerprint
                     $_SESSION['uid'] = $tmp[0];
@@ -230,6 +230,17 @@ class User
         return [];
     }
 
+    /**
+     * The signature of a customer's sign-in token (cookie, link, API token). It is made for customers only: a staff cookie is
+     * signed id.time.secret, and a customer's was signed the same way, so a customer could present their own cookie as the
+     * staff cookie of the account with the same number. $secret: the API passes its own.
+     */
+    public static function sign($uid, $time, $secret = null)
+    {
+        global $db_pass;
+        return sha1('customer.' . $uid . '.' . $time . '.' . ($secret === null ? $db_pass : $secret));
+    }
+
     public static function generateToken($uid, $validDays = 30)
     {
         global $db_pass;
@@ -242,7 +253,7 @@ class User
 
         return [
             'time' => $time,
-            'token' => $uid . '.' . $time . '.' . sha1($uid . '.' . $time . '.' . $db_pass)
+            'token' => $uid . '.' . $time . '.' . self::sign($uid, $time)
         ];
     }
 

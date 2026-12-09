@@ -98,7 +98,12 @@ if (!empty($token)) {
             showResult(false, Lang::T("Token is invalid"));
         }
         list($tipe, $uid, $time, $sha1) = $tokenParts;
-        if (!hash_equals(sha1($uid . '.' . $time . '.' . $api_secret), trim($sha1))) {
+        if ($tipe !== 'a' && $tipe !== 'c') {
+            showResult(false, Lang::T("Unknown Token"), [], ['login' => true]);
+        }
+        // a staff token is signed id.time.secret and a customer's carries the customer signature: the one cannot be passed off as the other
+        $expected = $tipe === 'c' ? User::sign($uid, $time, $api_secret) : sha1($uid . '.' . $time . '.' . $api_secret);
+        if (!hash_equals($expected, trim($sha1))) {
             showResult(false, Lang::T("Token is invalid"));
         }
 
