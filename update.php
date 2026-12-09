@@ -51,6 +51,12 @@ function u_db()
 /** The signed-in staff member, or an error page. Only SuperAdmin may replace the program files. */
 function u_require_superadmin()
 {
+    // a demo site (config.php: $_app_stage = 'Demo') is never updated from the web, whoever is signed in
+    global $_app_stage;
+    if (isset($_app_stage) && $_app_stage == 'Demo') {
+        http_response_code(403);
+        u_page('Updater', '<div class="alert alert-danger">You cannot perform this action in Demo mode.</div><p><a href="./?_route=dashboard" class="btn">Back</a></p>');
+    }
     if (empty($_SESSION['aid'])) {
         $_SESSION['ntype'] = 'e';
         $_SESSION['notify'] = 'You are not admin';

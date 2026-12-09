@@ -7166,5 +7166,6 @@
     "Seen_by_RADIUS": "Seen by RADIUS",
     "Router_identities__System___Identity__that_RADIUS_has_heard_from__each_router_sends_its_identity_to_RADIUS_as_the_NAS_Identifier_": "Router identities (System > Identity) that RADIUS has heard from: each router sends its identity to RADIUS as the NAS-Identifier.",
     "Choose_one__or_type_it_below": "Choose one, or type it below",
-    "Join_it__one_line_pasted_on_the_router": "Join it: one line pasted on the router"
+    "Join_it__one_line_pasted_on_the_router": "Join it: one line pasted on the router",
+    "Token_has_expired__Please_log_in_again_": "Token has expired. Please log in again."
 }
