@@ -84,7 +84,7 @@
                             <select name="root" id="root" class="form-control">
                                 {foreach $agents as $agent}
                                 <option value="{$agent['id']}">
-                                    {$agent['username']} | {$agent['fullname']} | {$agent['phone']}
+                                    {$agent['username']|escape} | {$agent['fullname']|escape} | {$agent['phone']|escape}
                                 </option>
                                 {/foreach}
                             </select>

@@ -157,7 +157,7 @@
                             <a href="#" class="dropdown-toggle" data-toggle="dropdown">
                                 <img src="{$app_url}/{$UPLOAD_PATH}{$_admin['photo']}.thumb.jpg"
                                     onerror="this.src='https://www.gravatar.com/avatar/{$_admin['email']|default:'user@example.com'|md5}?d=mp'" alt="" class="user-image">
-                                <span class="hidden-xs">{$_admin['fullname']}</span>
+                                <span class="hidden-xs">{$_admin['fullname']|escape}</span>
                             </a>
                             <ul class="dropdown-menu">
                                 <li class="user-header">
@@ -165,7 +165,7 @@
                                         onerror="this.src='https://www.gravatar.com/avatar/{$_admin['email']|default:'user@example.com'|md5}?d=mp'"
                                         class="img-circle" alt="Avatar">
                                     <p>
-                                        {$_admin['fullname']}
+                                        {$_admin['fullname']|escape}
                                         <small>{Lang::T($_admin['user_type'])}</small>
                                     </p>
                                 </li>

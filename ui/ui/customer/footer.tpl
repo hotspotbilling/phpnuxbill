@@ -59,7 +59,7 @@
                 'service': '{$_user['service_type']}',
                 'balance': '{$_user['balance']}',
                 'account': '{$_user['account_type']}',
-                'phone': '{$_user['phonenumber']}'
+                'phone': '{$_user['phonenumber']|escape:'javascript'}'
                 }, function (error) {
                 console.log(error)
             });
@@ -68,9 +68,9 @@
     };
     var Tawk_LoadStart = new Date();
     Tawk_API.visitor = {
-        name: '{$_user['fullname']}',
-        email: '{$_user['email']}',
-        phone: '{$_user['phonenumber']}'
+        name: '{$_user['fullname']|escape:'javascript'}',
+        email: '{$_user['email']|escape:'javascript'}',
+        phone: '{$_user['phonenumber']|escape:'javascript'}'
             };
     (function () {
         var s1 = document.createElement("script"),

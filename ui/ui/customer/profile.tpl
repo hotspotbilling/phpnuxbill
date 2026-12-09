@@ -49,14 +49,14 @@
                         <label class="col-md-3 control-label">{Lang::T('Full Name')}</label>
                         <div class="col-md-9">
                             <input type="text" class="form-control" id="fullname" name="fullname"
-                                value="{$_user['fullname']}">
+                                value="{$_user['fullname']|escape}">
                         </div>
                     </div>
 
                     <div class="form-group">
                         <label class="col-md-3 control-label">{Lang::T('Home Address')}</label>
                         <div class="col-md-9">
-                            <textarea name="address" id="address" class="form-control">{$_user['address']}</textarea>
+                            <textarea name="address" id="address" class="form-control">{$_user['address']|escape}</textarea>
                         </div>
                     </div>
                     {if $_c['allow_phone_otp'] != 'yes'}
@@ -67,7 +67,7 @@
                                     <span class="input-group-addon" id="basic-addon1"><i
                                             class="glyphicon glyphicon-phone-alt"></i></span>
                                     <input type="text" class="form-control" name="phonenumber" id="phonenumber"
-                                        value="{$_user['phonenumber']}"
+                                        value="{$_user['phonenumber']|escape}"
                                         placeholder="{if $_c['country_code_phone']!= ''}{$_c['country_code_phone']}{/if} {Lang::T('Phone Number')}">
                                 </div>
                             </div>
@@ -80,7 +80,7 @@
                                     <span class="input-group-addon" id="basic-addon1"><i
                                             class="glyphicon glyphicon-phone-alt"></i></span>
                                     <input type="text" class="form-control" name="phonenumber" id="phonenumber"
-                                        value="{$_user['phonenumber']}" readonly
+                                        value="{$_user['phonenumber']|escape}" readonly
                                         placeholder="{if $_c['country_code_phone']!= ''}{$_c['country_code_phone']}{/if} {Lang::T('Phone Number')}">
                                     <span class="input-group-btn">
                                         <a href="{Text::url('accounts/phone-update')}" type="button"
@@ -94,7 +94,7 @@
                         <div class="form-group">
                             <label class="col-md-3 control-label">{Lang::T('Email Address')}</label>
                             <div class="col-md-9">
-                                <input type="text" class="form-control" id="email" name="email" value="{$_user['email']}">
+                                <input type="text" class="form-control" id="email" name="email" value="{$_user['email']|escape}">
                             </div>
                         </div>
                     {else}
@@ -104,7 +104,7 @@
                                 <div class="input-group">
                                     <span class="input-group-addon"><i class="glyphicon glyphicon-envelope"></i></span>
                                     <input type="text" class="form-control" name="email" id="email"
-                                        value="{$_user['email']}" readonly>
+                                        value="{$_user['email']|escape}" readonly>
                                     <span class="input-group-btn">
                                         <a href="{Text::url('accounts/email-update')}" type="button"
                                             class="btn btn-info btn-flat">{Lang::T('Change')}</a>

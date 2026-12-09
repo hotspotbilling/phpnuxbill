@@ -711,13 +711,13 @@ switch ($action) {
             r2(getUrl('customers/add'), 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
         }
         $username = alphanumeric(_post('username'), ":+_.@-");
-        $fullname = _post('fullname');
+        $fullname = _post_text('fullname');
         $password = trim(_post('password'));
         $pppoe_username = trim(_post('pppoe_username'));
         $pppoe_password = trim(_post('pppoe_password'));
         $pppoe_ip = trim(_post('pppoe_ip'));
         $email = _post('email');
-        $address = _post('address');
+        $address = _post_text('address');
         $phonenumber = _post('phonenumber');
         $service_type = _post('service_type');
         $account_type = _post('account_type');
@@ -845,7 +845,7 @@ switch ($action) {
             r2(getUrl('customers/edit/') . $id, 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
         }
         $username = alphanumeric(_post('username'), ":+_.@-");
-        $fullname = _post('fullname');
+        $fullname = _post_text('fullname');
         $account_type = _post('account_type');
         $password = trim(_post('password'));
         // a form that still holds the portal password it was opened with did not change it (it may have been changed since, by
@@ -859,7 +859,7 @@ switch ($action) {
         $pppoe_password = trim(_post('pppoe_password'));
         $pppoe_ip = trim(_post('pppoe_ip'));
         $email = _post('email');
-        $address = _post('address');
+        $address = _post_text('address');
         $phonenumber = Lang::phoneFormat(_post('phonenumber'));
         $service_type = _post('service_type');
         $coordinates = _post('coordinates');

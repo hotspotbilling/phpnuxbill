@@ -152,13 +152,16 @@ switch ($action) {
         break;
     case 'customer_select2':
 
-        $s = addslashes(_get('s'));
-        if (empty($s)) {
+        $s = _get('s');
+        if (!is_string($s) || $s === '') {
             $c = ORM::for_table('tbl_customers')->limit(30)->find_many();
         } else {
-            $c = ORM::for_table('tbl_customers')->where_raw("(`username` LIKE '%$s%' OR `fullname` LIKE '%$s%' OR `phonenumber` LIKE '%$s%' OR `email` LIKE '%$s%')")->limit(30)->find_many();
+            // bound value: addslashes is not a safe way to put text into SQL
+            $like = '%' . addcslashes($s, '\\%_') . '%';
+            $c = ORM::for_table('tbl_customers')->where_raw('(`username` LIKE ? OR `fullname` LIKE ? OR `phonenumber` LIKE ? OR `email` LIKE ?)', [$like, $like, $like, $like])->limit(30)->find_many();
         }
         header('Content-Type: application/json');
+        $json = [];
         foreach ($c as $cust) {
             $json[] = [
                 'id' => $cust['id'],

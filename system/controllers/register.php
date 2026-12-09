@@ -79,10 +79,10 @@ switch ($do) {
         $otp_code = _post('otp_code');
         $username = alphanumeric(_post('username'), "+_.@-");
         $email = _post('email');
-        $fullname = _post('fullname');
+        $fullname = _post_text('fullname');
         $password = _post('password');
         $cpassword = _post('cpassword');
-        $address = _post('address');
+        $address = _post_text('address');
         $referral_code = _post('referral_code') ?: ($referral_code ?? null);
 
         // Separate phone number input if OTP is required

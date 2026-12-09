@@ -244,7 +244,7 @@
                     <div class="input-wrapper">
                         <i class="fas fa-map-marker-alt input-icon"></i>
                         <textarea id="address" class="form-control" name="address" {if $_c['man_fields_address']
-                            neq 'no' }required{/if} aria-label="{Lang::T('Home Address')}">{$address}</textarea>
+                            neq 'no' }required{/if} aria-label="{Lang::T('Home Address')}">{$address|escape}</textarea>
                     </div>
                 </div>
                 {if $_c.referral_enabled neq 'no'}

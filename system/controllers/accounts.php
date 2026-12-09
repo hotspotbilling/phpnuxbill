@@ -127,8 +127,8 @@ switch ($action) {
         if (!Csrf::check($csrf_token)) {
             r2(getUrl('accounts/profile'), 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
         }
-        $fullname = _post('fullname');
-        $address = _post('address');
+        $fullname = _post_text('fullname');
+        $address = _post_text('address');
         $email = _post('email');
         $phonenumber = _post('phonenumber');
         run_hook('customer_edit_profile'); #HOOK

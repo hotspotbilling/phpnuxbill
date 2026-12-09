@@ -1,6 +1,7 @@
 {include file="sections/header.tpl"}
 
 <form class="form-horizontal st" method="post" role="form" action="{Text::url('')}customfield/save">
+    <input type="hidden" name="csrf_token" value="{$csrf_token}">
     <div class="row">
         <div class="col-md-6">
             <div class="panel panel-success panel-hovered panel-stacked mb30">

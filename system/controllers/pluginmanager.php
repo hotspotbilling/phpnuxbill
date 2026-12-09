@@ -100,7 +100,11 @@ switch ($action) {
             File::deleteFolder($cache);
             r2(getUrl('pluginmanager'), 's', 'Installation success');
         } else if (_post('gh_url', '') != '') {
-            $ghUrl = _post('gh_url', '');
+            $ghUrl = rtrim(trim((string) _post('gh_url', '')), '/');
+            // only a repository on github.com: the address is fetched by the server, and the GitHub token below is sent to it
+            if (!preg_match('#^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$#', $ghUrl)) {
+                r2(getUrl('pluginmanager'), 'e', Lang::T('Only a https://github.com/owner/repository address can be installed'));
+            }
             if (!empty($config['github_token']) && !empty($config['github_username'])) {
                 $ghUrl = str_replace('https://github.com', 'https://' . $config['github_username'] . ':' . $config['github_token'] . '@github.com', $ghUrl);
             }

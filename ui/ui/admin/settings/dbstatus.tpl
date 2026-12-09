@@ -34,6 +34,7 @@
     </form>
 
     <form method="post" action="{Text::url('')}settings/dbrestore" enctype="multipart/form-data" class="ls-card st-db__restore">
+        <input type="hidden" name="csrf_token" value="{$csrf_token}">
         <header class="st-card-head">
             <div><h3><i class="fa fa-upload" aria-hidden="true"></i> {Lang::T('Restore Database')}</h3>
                 <small>{Lang::T('A backup file downloaded from this page (.json)')}</small></div>

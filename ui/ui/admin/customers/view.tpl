@@ -12,7 +12,7 @@
                 </a>
                 <div class="customer-title-block">
                     <h3 class="customer-name-heading">
-                        <span>{$d['fullname']}</span>
+                        <span>{$d['fullname']|escape}</span>
                         {if $d['status'] == 'Active'}
                             <span class="c-badge c-badge-success"><span class="c-dot c-dot-success"></span> {Lang::T('Active')}</span>
                         {else}
@@ -23,11 +23,11 @@
                         <span class="customer-sub-item"><i class="fa fa-user"></i> @{$d['username']}</span>
                         {if $d['phonenumber']}
                             <span class="customer-sub-divider">•</span>
-                            <span class="customer-sub-item"><i class="fa fa-phone"></i> {$d['phonenumber']}</span>
+                            <span class="customer-sub-item"><i class="fa fa-phone"></i> {$d['phonenumber']|escape}</span>
                         {/if}
                         {if $d['email']}
                             <span class="customer-sub-divider">•</span>
-                            <span class="customer-sub-item"><i class="fa fa-envelope"></i> {$d['email']}</span>
+                            <span class="customer-sub-item"><i class="fa fa-envelope"></i> {$d['email']|escape}</span>
                         {/if}
                     </div>
                 </div>
@@ -82,7 +82,7 @@
                         {/if}
                         <span class="profile-avatar-badge {if $d['status']=='Active'}c-dot-success{else}c-dot-danger{/if}"></span>
                     </div>
-                    <h4 class="profile-hero-name">{$d['fullname']}</h4>
+                    <h4 class="profile-hero-name">{$d['fullname']|escape}</h4>
                     <span class="profile-username-tag">
                         <span>@{$d['username']}</span>
                         <button type="button" class="btn-tag-copy" onclick="copyText(this, '{$d['username']|escape:'javascript'|escape:'html'}')" title="{Lang::T('Copy Username')}">
@@ -205,7 +205,7 @@
                         <span class="cv-list-label"><i class="fa fa-phone"></i> {Lang::T('Phone Number')}</span>
                         <span class="cv-list-val">
                             {if $d['phonenumber']}
-                                <a href="tel:{$d['phonenumber']}" style="color: inherit; text-decoration: none; font-weight: 600;">{$d['phonenumber']}</a>
+                                <a href="tel:{$d['phonenumber']|escape}" style="color: inherit; text-decoration: none; font-weight: 600;">{$d['phonenumber']|escape}</a>
                                 <button type="button" class="btn-cred-action" onclick="copyText(this, '{$d['phonenumber']|escape:'javascript'|escape:'html'}')" title="{Lang::T('Copy')}">
                                     <i class="fa fa-clone"></i>
                                 </button>
@@ -218,7 +218,7 @@
                         <span class="cv-list-label"><i class="fa fa-envelope"></i> {Lang::T('Email')}</span>
                         <span class="cv-list-val">
                             {if $d['email']}
-                                <a href="mailto:{$d['email']}" style="color: inherit; text-decoration: none; font-weight: 600;">{$d['email']}</a>
+                                <a href="mailto:{$d['email']|escape}" style="color: inherit; text-decoration: none; font-weight: 600;">{$d['email']|escape}</a>
                                 <button type="button" class="btn-cred-action" onclick="copyText(this, '{$d['email']|escape:'javascript'|escape:'html'}')" title="{Lang::T('Copy')}">
                                     <i class="fa fa-clone"></i>
                                 </button>

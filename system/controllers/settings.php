@@ -11,6 +11,22 @@ $ui->assign('_system_menu', 'settings');
 $action = $routes['1'];
 $ui->assign('_admin', $admin);
 
+// Staff types the signed-in user may give to someone else. This mirrors what the add/edit forms offer, but it is
+// enforced here: a posted user_type outside the list is refused, so nobody can promote an account to SuperAdmin
+// by changing the form.
+$assignableTypes = function ($actorType) {
+    if ($actorType == 'SuperAdmin') {
+        return ['SuperAdmin', 'Admin', 'Report', 'Agent', 'Sales', 'Asset', 'Support'];
+    }
+    if ($actorType == 'Admin') {
+        return ['Report', 'Agent', 'Sales', 'Asset', 'Support'];
+    }
+    if ($actorType == 'Agent') {
+        return ['Sales'];
+    }
+    return [];
+};
+
 switch ($action) {
     case 'docs':
         $d = ORM::for_table('tbl_appconfig')->where('setting', 'docs_clicked')->find_one();
@@ -703,6 +719,7 @@ switch ($action) {
         if (empty($id)) {
             $id = $admin['id'];
         }
+        $d = null;
         //allow see himself
         if ($admin['id'] == $id) {
             $d = ORM::for_table('tbl_users')->where('id', $id)->find_array()[0];
@@ -711,8 +728,8 @@ switch ($action) {
                 // Super Admin can see anyone
                 $d = ORM::for_table('tbl_users')->where('id', $id)->find_array()[0];
             } else if ($admin['user_type'] == 'Agent') {
-                // Agent can see Sales
-                $d = ORM::for_table('tbl_users')->where_any_is([['root' => $admin['id']], ['id' => $id]])->find_array()[0];
+                // Agent can see only the Sales accounts under them
+                $d = ORM::for_table('tbl_users')->where('root', $admin['id'])->where('id', $id)->find_array()[0] ?? null;
             }
         }
         if ($d) {
@@ -795,11 +812,20 @@ switch ($action) {
         if ($_app_stage == 'Demo') {
             r2(getUrl('settings/users'), 'e', 'You cannot perform this action in Demo mode');
         }
+        // a form post with the CSRF token: a plain link could be followed by another site
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !Csrf::sameOrigin() || !Csrf::check(_post('csrf_token'))) {
+            r2(getUrl('settings/users'), 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
+        }
         $id = $routes['2'];
         if (($admin['id']) == $id) {
             r2(getUrl('settings/users'), 'e', 'Sorry You can\'t delete yourself');
         }
-        $d = ORM::for_table('tbl_users')->find_one($id);
+        if ($admin['user_type'] == 'SuperAdmin') {
+            $d = ORM::for_table('tbl_users')->find_one($id);
+        } else {
+            // an Admin removes the accounts below them, never an Admin or SuperAdmin
+            $d = ORM::for_table('tbl_users')->where_in('user_type', $assignableTypes('Admin'))->find_one($id);
+        }
         if ($d) {
             run_hook('delete_admin'); #HOOK
             $d->delete();
@@ -817,7 +843,8 @@ switch ($action) {
             r2(getUrl('settings/users-add'), 'e', 'You cannot perform this action in Demo mode');
         }
         $csrf_token = _post('csrf_token');
-        if (!Csrf::check($csrf_token)) {
+        // the origin is checked too: the CSRF setting can be off, and staff accounts must not be made from another site
+        if (!Csrf::sameOrigin() || !Csrf::check($csrf_token)) {
             r2(getUrl('settings/users-add'), 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
         }
         $username = _post('username');
@@ -832,6 +859,9 @@ switch ($action) {
         $send_notif = _post('send_notif');
         $root = _post('root');
         $msg = '';
+        if (!in_array($user_type, $assignableTypes($admin['user_type']), true)) {
+            $msg .= Lang::T('You do not have permission to assign this user type') . '<br>';
+        }
         if (Validator::Length($username, 45, 2) == false) {
             $msg .= Lang::T('Username should be between 3 to 45 characters') . '<br>';
         }
@@ -888,7 +918,7 @@ switch ($action) {
             r2(getUrl('settings/users-edit/'), 'e', 'You cannot perform this action in Demo mode');
         }
         $csrf_token = _post('csrf_token');
-        if (!Csrf::check($csrf_token)) {
+        if (!Csrf::sameOrigin() || !Csrf::check($csrf_token)) {
             r2(getUrl('settings/users-edit/'), 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
         }
         $username = _post('username');
@@ -939,6 +969,15 @@ switch ($action) {
         }
         if (!$d) {
             $msg .= Lang::T('Data Not Found') . '<br>';
+        } else if ($admin['id'] == $id) {
+            // nobody changes their own type or status from this form
+            $user_type = $d['user_type'];
+            // a new password for your own account needs the current one, so a copied session cannot lock you out
+            if ($password != '' && !Password::_verify(_post('current_password'), $d['password'])) {
+                $msg .= Lang::T('Incorrect Current Password') . '<br>';
+            }
+        } else if (!in_array($user_type, $assignableTypes($admin['user_type']), true)) {
+            $msg .= Lang::T('You do not have permission to assign this user type') . '<br>';
         }
 
         if ($d['username'] != $username) {
@@ -1007,28 +1046,44 @@ switch ($action) {
 
             $d->fullname = $fullname;
             if (($admin['id']) != $id) {
-                $user_type = _post('user_type');
-                $d->user_type = $user_type;
+                $d->user_type = $user_type; // checked against $assignableTypes above
             }
             $d->phone = $phone;
             $d->email = $email;
             $d->city = $city;
             $d->subdistrict = $subdistrict;
             $d->ward = $ward;
-            if (isset($_POST['status'])) {
+            if (isset($_POST['status']) && $admin['id'] != $id && in_array($status, ['Active', 'Inactive'], true)) {
                 $d->status = $status;
             }
 
-            if ($admin['user_type'] == 'Agent') {
-                // Prevent hacking from form
-                $d->root = $admin['id'];
-            } else if ($user_type == 'Sales') {
-                $d->root = $root;
+            // the Agent a Sales account belongs to decides what that Agent can see, so nobody changes it for their own account
+            if ($admin['id'] != $id) {
+                if ($admin['user_type'] == 'Agent') {
+                    // Prevent hacking from form
+                    $d->root = $admin['id'];
+                } else if ($user_type == 'Sales') {
+                    $d->root = $root;
+                }
             }
 
             $d->save();
 
             _log('[' . $admin['username'] . ']: $username ' . Lang::T('User Updated Successfully'), $admin['user_type'], $admin['id']);
+            if ($password != '') {
+                $ended = Admin::revokeCookies($id); // the old password's sign-ins end
+                $notEnded = Lang::T('The password was changed, but the earlier sign-ins could not be ended. Check that system/cache is writable.');
+                if ($admin['id'] == $id) {
+                    Admin::removeCookie();
+                    if ($ended) {
+                        r2(getUrl('admin'), 's', Lang::T('Password changed successfully, Please login again'));
+                    }
+                    r2(getUrl('admin'), 'w', $notEnded);
+                }
+                if (!$ended) {
+                    r2(getUrl('settings/users-view/') . $id, 'w', $notEnded);
+                }
+            }
             r2(getUrl('settings/users-view/') . $id, 's', 'User Updated Successfully');
         } else {
             r2(getUrl('settings/users-edit/') . $id, 'e', $msg);
@@ -1070,8 +1125,14 @@ switch ($action) {
                     $npass = Password::_crypt($npass);
                     $d->password = $npass;
                     $d->save();
+                    $ended = Admin::revokeCookies($d['id']); // every sign-in made with the old password ends, API tokens included
+                    Admin::removeCookie(); // this one too, before the message and the redirect
 
-                    _msglog('s', Lang::T('Password changed successfully, Please login again'));
+                    if ($ended) {
+                        _msglog('s', Lang::T('Password changed successfully, Please login again'));
+                    } else {
+                        _msglog('w', Lang::T('The password was changed, but the earlier sign-ins could not be ended. Check that system/cache is writable.'));
+                    }
                     _log('[' . $admin['username'] . ']: Password changed successfully', $admin['user_type'], $admin['id']);
 
                     r2(getUrl('admin'));
@@ -1201,10 +1262,19 @@ switch ($action) {
         if (!in_array($admin['user_type'], ['SuperAdmin'])) {
             _alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
         }
-        if (file_exists($_FILES['json']['tmp_name'])) {
+        // wipes and refills the database: only from this site's own form, with its token
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !Csrf::sameOrigin() || !Csrf::check(_post('csrf_token'))) {
+            r2(getUrl('settings/dbstatus'), 'e', Lang::T('Invalid or Expired CSRF Token') . '.');
+        }
+        if (isset($_FILES['json']['tmp_name']) && file_exists($_FILES['json']['tmp_name'])) {
             $suc = 0;
             $fal = 0;
             $json = json_decode(file_get_contents($_FILES['json']['tmp_name']), true);
+            if (!is_array($json)) {
+                // before anything is switched off or emptied
+                r2(getUrl('settings/dbstatus'), 'e', Lang::T('The file is not a database backup'));
+            }
+            $knownTables = ORM::get_db()->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
             try {
                 ORM::raw_execute("SET FOREIGN_KEY_CHECKS=0;");
             } catch (Throwable $e) {
@@ -1215,8 +1285,13 @@ switch ($action) {
             } catch (Throwable $e) {
             } catch (Exception $e) {
             }
+            // only tables this database has, and only plain table names: the name is part of the TRUNCATE below
             foreach ($json as $table => $records) {
-                ORM::raw_execute("TRUNCATE $table;");
+                if (!is_string($table) || !preg_match('/^[A-Za-z0-9_]+$/', $table) || !in_array($table, $knownTables, true) || !is_array($records)) {
+                    $fal++;
+                    continue;
+                }
+                ORM::raw_execute("TRUNCATE `$table`;");
                 foreach ($records as $rec) {
                     try {
                         $t = ORM::for_table($table)->create();

@@ -905,7 +905,7 @@
                             <input type="text" class="form-control" id="radius_rest_secret" name="radius_rest_secret"
                                 autocomplete="off" value="{$_c['radius_rest_secret']|escape}">
                         </div>
-                        <p class="help-block col-md-4">{Lang::T('When set, radius.php only answers FreeRADIUS requests that send it as the X-Radius-Token header or as ?token= in the REST uri')}</p>
+                        <p class="help-block col-md-4">{Lang::T('When set, radius.php only answers FreeRADIUS requests that send it as the X-Radius-Token header or as ?token= in the REST uri')}{if empty($_c['radius_rest_secret'])}<br><span class="text-danger"><i class="fa fa-exclamation-triangle"></i> {Lang::T('No secret is set: anyone who can reach radius.php can send it forged accounting and login requests. Set a secret here and the same value in the FreeRADIUS rest module.')}</span>{/if}</p>
                     </div>
                     <div class="form-group">
                         <label class="col-md-3 control-label">{Lang::T('Log every accounting packet')}</label>

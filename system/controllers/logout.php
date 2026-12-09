@@ -20,6 +20,9 @@ if (!empty($_SESSION['uid'])) {
     User::revokeCookies($_SESSION['uid']); // a copied remember-me cookie must not outlive the logout
 }
 if (session_status() == PHP_SESSION_NONE) session_start();
+if (!empty($_SESSION['aid']) && !empty($_COOKIE['aid'])) {
+    Admin::revokeToken((string) $_COOKIE['aid']); // a copied staff cookie must not outlive the logout either
+}
 Admin::removeCookie();
 User::removeCookie();
 session_destroy();

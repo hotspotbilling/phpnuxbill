@@ -81,26 +81,37 @@ $routes = explode('/', $req);
 $handler = $routes[0];
 
 if (!empty($token)) {
-    if ($token == $config['api_key']) {
-        $admin = ORM::for_table('tbl_users')->where('user_type', 'SuperAdmin')->find_one($id);
+    $apiKey = (string) ($config['api_key'] ?? '');
+    if ($apiKey !== '' && hash_equals($apiKey, (string) $token)) {
+        // the API key acts as the first SuperAdmin (else the first Admin)
+        $admin = ORM::for_table('tbl_users')->where('user_type', 'SuperAdmin')->order_by_asc('id')->find_one();
         if (empty($admin)) {
-            $admin = ORM::for_table('tbl_users')->where('user_type', 'Admin')->find_one($id);
+            $admin = ORM::for_table('tbl_users')->where('user_type', 'Admin')->order_by_asc('id')->find_one();
             if (empty($admin)) {
                 showResult(false, Lang::T("Token is invalid"));
             }
         }
     } else {
-        # validate token
-        list($tipe, $uid, $time, $sha1) = explode('.', $token);
-        if (trim($sha1) != sha1($uid . '.' . $time . '.' . $api_secret)) {
+        # validate token: type.id.time.signature
+        $tokenParts = explode('.', (string) $token);
+        if (count($tokenParts) !== 4) {
+            showResult(false, Lang::T("Token is invalid"));
+        }
+        list($tipe, $uid, $time, $sha1) = $tokenParts;
+        if (!hash_equals(sha1($uid . '.' . $time . '.' . $api_secret), trim($sha1))) {
             showResult(false, Lang::T("Token is invalid"));
         }
 
         #cek token expiration
         // 3 bulan
         if ($time != 0 && time() - $time > 7776000) {
-            die("$time != " . (time() - $time));
             showResult(false, Lang::T("Token Expired"), [], ['login' => true]);
+        }
+
+        // a staff token from before a password change (or a logout of that very sign-in) is no longer good;
+        // a token made outside the app with time 0 has no issue time to compare
+        if ($tipe == 'a' && (int) $time > 0 && Admin::cookieRevoked($uid, (int) $time)) {
+            showResult(false, Lang::T("Token is invalid"), [], ['login' => true]);
         }
 
         if ($tipe == 'a') {

@@ -479,6 +479,7 @@ INSERT INTO
 VALUES (1, 'CompanyName', 'PHPNuxBill'), (2, 'currency_code', 'Rp.'), (3, 'language', 'english'), (4, 'show-logo', '1'), (5, 'nstyle', 'blue'), (6, 'timezone', 'Asia/Jakarta'), (7, 'dec_point', ','), (8, 'thousands_sep', '.'), (9, 'rtl', '0'), (10, 'address', ''), (11, 'phone', ''), (12, 'date_format', 'd M Y'), (13, 'note', 'Thank you...');
 
 INSERT INTO `tbl_appconfig` (`setting`, `value`) VALUES
+('plugin_routes_mode', 'enforce'),
 ('referral_enabled', 'yes'),
 ('referrer_reward_type', 'balance'),
 ('referrer_reward_amount', '10.00'),

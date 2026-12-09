@@ -40,6 +40,26 @@ class Package
      */
     const REDEEM_PARTIAL = 2;
 
+    /** Starts a transaction unless one is already running; true when this call started it (see txEnd) */
+    private static function txBegin()
+    {
+        $db = ORM::get_db();
+        if ($db->inTransaction()) {
+            return false;
+        }
+        $db->beginTransaction();
+        return true;
+    }
+
+    /** Ends what txBegin() started: kept ($ok) or taken back. Nothing when an outer transaction owns it. */
+    private static function txEnd($own, $ok)
+    {
+        $db = ORM::get_db();
+        if ($own && $db->inTransaction()) {
+            $ok ? $db->commit() : $db->rollBack();
+        }
+    }
+
     /** True once the last recharge started to change things: a voucher it was for must then stay used, whatever happened after */
     public static function rechargeWrote()
     {
@@ -658,6 +678,10 @@ class Package
             }
             //}
 
+            // the renewed recharge and the transaction that records it (the note a gateway payment is recognised by) are saved
+            // together: a request that stops between them leaves neither, never a renewal with nothing to show it was paid
+            $txOwn = self::txBegin();
+            try {
             // if contains 'mikrotik', 'hotspot', 'pppoe', 'radius' then recharge it
             if (Validator::containsKeyword($p['device'])) {
                 $b->customer_id = $id_customer;
@@ -723,6 +747,11 @@ class Package
             }
             $t->save();
             self::followRename('tbl_transactions', $t->id(), $router_name, $plan_id, $router_id);
+            } catch (Throwable $txErr) {
+                self::txEnd($txOwn, false);
+                throw $txErr;
+            }
+            self::txEnd($txOwn, true);
 
             if ($p['validity_unit'] == 'Period') {
                 // insert price to fields for invoice next month
@@ -788,6 +817,9 @@ class Package
                 }
             }
 
+            // saved together with the transaction below, as for a renewal
+            $txOwn = self::txBegin();
+            try {
             // if contains 'mikrotik', 'hotspot', 'pppoe', 'radius' then recharge it
             if (Validator::containsKeyword($p['device'])) {
                 $d = ORM::for_table('tbl_user_recharges')->create();
@@ -823,8 +855,9 @@ class Package
                 // its already paid
             } else {
                 if ($p['validity_unit'] == 'Period') {
-                    // Postpaid price always zero for first time
-                    $note = '';
+                    // Postpaid price always zero for first time. The note goes, but not a payment's mark: it is how a gateway
+                    // payment that was credited is recognised
+                    $note = PaymentClaim::mark($note);
                     $bills = [];
                     $t->price = 0;
                 } else {
@@ -846,6 +879,11 @@ class Package
             $t->type = $p['type'];
             $t->save();
             self::followRename('tbl_transactions', $t->id(), $router_name, $plan_id, $router_id);
+            } catch (Throwable $txErr) {
+                self::txEnd($txOwn, false);
+                throw $txErr;
+            }
+            self::txEnd($txOwn, true);
 
             if ($p['validity_unit'] == 'Period' && $p['price'] != 0) {
                 // insert price to fields for invoice next month
@@ -980,18 +1018,29 @@ class Package
         } else {
             $t->admin_id = '0';
         }
-        $t->save();
+        // the invoice and the credit are saved together (a gateway payment runs this with no transaction around it): a request
+        // that stops between them leaves neither, never an invoice, which is what a payment is recognised as credited by, with no credit
+        $txOwn = self::txBegin();
+        try {
+            $t->save();
 
-        // a credit that was not saved stops here (thrown), and the invoice saved for it is taken back (a gateway payment runs this
-        // with no transaction around it): the payment stays unpaid, and its next status check credits it once, with an invoice of its own.
-        // The balance before is the one the credit itself was added to (Balance::plus), not the one read with the customer earlier
-        if (Balance::plus($customer['id'], $plan['price'], $balance_before) === false) {
-            try {
-                $t->delete();
-            } catch (Throwable $ignored) {
+            // a credit that was not saved stops here (thrown), and the invoice saved for it is taken back (rolled back, or deleted when a
+            // caller's own transaction is running): the payment stays unpaid, and its next status check credits it once, with an invoice of its own.
+            // The balance before is the one the credit itself was added to (Balance::plus), not the one read with the customer earlier
+            if (Balance::plus($customer['id'], $plan['price'], $balance_before) === false) {
+                if (!$txOwn) {
+                    try {
+                        $t->delete();
+                    } catch (Throwable $ignored) {
+                    }
+                }
+                throw new Exception(Lang::T('The balance could not be credited.'));
             }
-            throw new Exception(Lang::T('The balance could not be credited.'));
+        } catch (Throwable $txErr) {
+            self::txEnd($txOwn, false);
+            throw $txErr;
         }
+        self::txEnd($txOwn, true);
         if ($balance_before === null) {
             $balance_before = $customer['balance']; // not read back (see Balance::plus): the balance read with the customer
         }

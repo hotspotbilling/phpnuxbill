@@ -219,7 +219,7 @@
                                 {if $_c['enable_balance'] == 'yes'}
                                 <span class="cm-balance">{Lang::moneyFormat($_user['balance'])}</span>
                                 {else}
-                                <span class="cm-balance cm-balance-name">{$_user['fullname']}</span>
+                                <span class="cm-balance cm-balance-name">{$_user['fullname']|escape}</span>
                                 {/if}
                                 <img src="{$app_url}/{$UPLOAD_PATH}{$_user['photo']}.thumb.jpg"
                                     onerror="this.src='https://www.gravatar.com/avatar/{$_user['email']|default:'user@example.com'|md5}?d=mp'" class="user-image"
@@ -232,9 +232,9 @@
                                         class="img-circle" alt="User Image">
 
                                     <p>
-                                        {$_user['fullname']}
-                                        <small>{$_user['phonenumber']}<br>
-                                            {$_user['email']}</small>
+                                        {$_user['fullname']|escape}
+                                        <small>{$_user['phonenumber']|escape}<br>
+                                            {$_user['email']|escape}</small>
                                     </p>
                                 </li>
                                 <li class="user-body">

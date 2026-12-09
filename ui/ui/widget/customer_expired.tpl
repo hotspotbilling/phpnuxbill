@@ -30,11 +30,11 @@
                     <tr>
                         <td><a href="{Text::url('customers/view/',$expired['id'])}">
                                 {if $cookie['expdef'] == 'fullname'}
-                                    {$expired['fullname']}
+                                    {$expired['fullname']|escape}
                                 {elseif $cookie['expdef'] == 'phone'}
-                                    {$expired['phonenumber']}
+                                    {$expired['phonenumber']|escape}
                                 {elseif $cookie['expdef'] == 'email'}
-                                    {$expired['email']}
+                                    {$expired['email']|escape}
                                 {else}
                                     {$expired['username']}
                                 {/if}

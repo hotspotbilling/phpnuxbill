@@ -29,7 +29,7 @@
                         <label class="col-md-3 control-label">{Lang::T('Full Name')}</label>
                         <div class="col-md-9">
                             <input type="text" class="form-control" id="fullname" name="fullname"
-                                value="{$d['fullname']}">
+                                value="{$d['fullname']|escape}">
                         </div>
                     </div>
                     <div class="form-group">
@@ -41,7 +41,7 @@
                     <div class="form-group">
                         <label class="col-md-3 control-label">{Lang::T('Email')}</label>
                         <div class="col-md-9">
-                            <input type="text" class="form-control" id="email" name="email" value="{$d['email']}">
+                            <input type="text" class="form-control" id="email" name="email" value="{$d['email']|escape}">
                         </div>
                     </div>
                     <div class="form-group">
@@ -113,7 +113,7 @@
                                 <select name="root" id="root" class="form-control">
                                     {foreach $agents as $agent}
                                         <option value="{$agent['id']}" {if $d['root'] eq $agent['id']}selected="selected"{/if}>
-                                            {$agent['username']} | {$agent['fullname']} | {$agent['phone']}
+                                            {$agent['username']|escape} | {$agent['fullname']|escape} | {$agent['phone']|escape}
                                         </option>
                                     {/foreach}
                                 </select>
@@ -142,6 +142,16 @@
                             <span class="help-block">{Lang::T('Keep Blank to do not change Password')}</span>
                         </div>
                     </div>
+                    {if $_admin['id'] eq $d['id']}
+                    <div class="form-group">
+                        <label class="col-md-3 control-label">{Lang::T('Current Password')}</label>
+                        <div class="col-md-9">
+                            <input type="password" class="form-control" id="current_password" name="current_password"
+                                autocomplete="current-password">
+                            <span class="help-block">{Lang::T('Needed only when you set a new password')}</span>
+                        </div>
+                    </div>
+                    {/if}
                 </div>
             </div>
         </div>

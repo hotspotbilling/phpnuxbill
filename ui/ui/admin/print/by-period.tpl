@@ -37,7 +37,7 @@
                     {foreach $d as $ds}
                         <tr>
                             <td>{$ds['username']}</td>
-                            <td>{$ds['fullname']}</td>
+                            <td>{$ds['fullname']|escape}</td>
                             <td class="text-center">{$ds['plan_name']}</td>
                             <td class="text-center">{$ds['type']}</td>
                             <td class="text-right">{Lang::moneyFormat($ds['price'])}</td>

@@ -10,7 +10,7 @@
                 </a>
                 <div class="customer-title-block">
                     <h3 class="customer-name-heading">
-                        <span>{Lang::T('Edit Customer')}: {$d['fullname']}</span>
+                        <span>{Lang::T('Edit Customer')}: {$d['fullname']|escape}</span>
                         {if $d['status'] == 'Active'}
                             <span class="c-badge c-badge-success"><span class="c-dot c-dot-success"></span> {Lang::T('Active')}</span>
                         {else}
@@ -21,11 +21,11 @@
                         <span class="customer-sub-item"><i class="fa fa-user"></i> @{$d['username']}</span>
                         {if $d['phonenumber']}
                             <span class="customer-sub-divider">•</span>
-                            <span class="customer-sub-item"><i class="fa fa-phone"></i> {$d['phonenumber']}</span>
+                            <span class="customer-sub-item"><i class="fa fa-phone"></i> {$d['phonenumber']|escape}</span>
                         {/if}
                         {if $d['email']}
                             <span class="customer-sub-divider">•</span>
-                            <span class="customer-sub-item"><i class="fa fa-envelope"></i> {$d['email']}</span>
+                            <span class="customer-sub-item"><i class="fa fa-envelope"></i> {$d['email']|escape}</span>
                         {/if}
                     </div>
                 </div>
@@ -107,7 +107,7 @@
                     <!-- Full Name -->
                     <div class="form-group">
                         <label class="control-label">{Lang::T('Full Name')} <span class="text-danger">*</span></label>
-                        <input type="text" class="form-control" id="fullname" name="fullname" value="{$d['fullname']}" required>
+                        <input type="text" class="form-control" id="fullname" name="fullname" value="{$d['fullname']|escape}" required>
                     </div>
 
                     <!-- Email & Phone Number -->
@@ -115,7 +115,7 @@
                         <div class="col-sm-6">
                             <div class="form-group">
                                 <label class="control-label">{Lang::T('Email')}</label>
-                                <input type="email" class="form-control" id="email" name="email" value="{$d['email']}">
+                                <input type="email" class="form-control" id="email" name="email" value="{$d['email']|escape}">
                             </div>
                         </div>
                         <div class="col-sm-6">
@@ -127,7 +127,7 @@
                                     {else}
                                         <span class="input-group-addon"><i class="glyphicon glyphicon-phone-alt"></i></span>
                                     {/if}
-                                    <input type="text" class="form-control" name="phonenumber" value="{$d['phonenumber']}"
+                                    <input type="text" class="form-control" name="phonenumber" value="{$d['phonenumber']|escape}"
                                         placeholder="{if $_c['country_code_phone']!= ''}{$_c['country_code_phone']}{/if} {Lang::T('Phone Number')}">
                                 </div>
                             </div>
@@ -247,7 +247,7 @@
                 <div class="edit-card-body">
                     <div class="form-group">
                         <label class="control-label">{Lang::T('Home / Street Address')}</label>
-                        <textarea name="address" id="address" class="form-control" rows="3" placeholder="{Lang::T('Home Address')}">{$d['address']}</textarea>
+                        <textarea name="address" id="address" class="form-control" rows="3" placeholder="{Lang::T('Home Address')}">{$d['address']|escape}</textarea>
                     </div>
 
                     <div class="row">

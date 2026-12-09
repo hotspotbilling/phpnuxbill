@@ -22,7 +22,15 @@ switch ($action) {
     case 'customer':
         if(!empty(_req('search'))){
             $search = _req('search');
-            $query = ORM::for_table('tbl_customers')->whereRaw("coordinates != '' AND fullname LIKE '%$search%' OR username LIKE '%$search%' OR email LIKE '%$search%' OR phonenumber LIKE '%$search%'")->order_by_desc('fullname');
+            if (!is_string($search)) {
+                $search = ''; // ?search[]=x
+            }
+            // the search text is a bound value, never part of the SQL; the coordinates filter covers every match
+            $like = '%' . addcslashes($search, '\\%_') . '%';
+            $query = ORM::for_table('tbl_customers')
+                ->where_not_equal('coordinates', '')
+                ->whereRaw('(fullname LIKE ? OR username LIKE ? OR email LIKE ? OR phonenumber LIKE ?)', [$like, $like, $like, $like])
+                ->order_by_desc('fullname');
             $c = Paginator::findMany($query, ['search' => $search], 50);
         }else{
             $query = ORM::for_table('tbl_customers')->where_not_equal('coordinates','');

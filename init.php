@@ -69,6 +69,8 @@ require_once $root_path . 'config.php';
 require_once $root_path . File::pathFixer('system/orm.php');
 require_once $root_path . File::pathFixer('system/autoload/PEAR2/Autoload.php');
 include $root_path . File::pathFixer('system/autoload/Hookers.php');
+// make sure the web server is told not to serve repository files or run uploads as scripts (one file check once it is done)
+WebGuard::ensure($root_path, $UPLOAD_PATH, $CACHE_PATH);
 
 if ($db_password != null && ($db_pass == null || empty($db_pass))) {
     // compability for old version
@@ -207,6 +209,14 @@ function _post($param, $defvalue = '')
     } else {
         return safedata($_POST[$param]);
     }
+}
+
+// Plain-text form value (names, addresses): HTML tags are removed so the value is safe wherever it is printed later,
+// and an array posted under the same name is treated as empty
+function _post_text($param, $defvalue = '')
+{
+    $value = _post($param, $defvalue);
+    return is_array($value) ? '' : trim(strip_tags($value));
 }
 
 function _get($param, $defvalue = '')

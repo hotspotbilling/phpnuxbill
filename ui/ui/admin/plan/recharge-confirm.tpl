@@ -12,16 +12,16 @@
                             <b>{Lang::T('Username')}</b> <span class="pull-right">{$cust['username']}</span>
                         </li>
                         <li class="list-group-item">
-                            <b>{Lang::T('Name')}</b> <span class="pull-right">{$cust['fullname']}</span>
+                            <b>{Lang::T('Name')}</b> <span class="pull-right">{$cust['fullname']|escape}</span>
                         </li>
                         <li class="list-group-item">
-                            <b>{Lang::T('Phone Number')}</b> <span class="pull-right">{$cust['phonenumber']}</span>
+                            <b>{Lang::T('Phone Number')}</b> <span class="pull-right">{$cust['phonenumber']|escape}</span>
                         </li>
                         <li class="list-group-item">
-                            <b>{Lang::T('Email')}</b> <span class="pull-right">{$cust['email']}</span>
+                            <b>{Lang::T('Email')}</b> <span class="pull-right">{$cust['email']|escape}</span>
                         </li>
                         <li class="list-group-item">
-                            <b>{Lang::T('Address')}</b> <span class="pull-right">{$cust['address']}</span>
+                            <b>{Lang::T('Address')}</b> <span class="pull-right">{$cust['address']|escape}</span>
                         </li>
                         <li class="list-group-item">
                             <b>{Lang::T('Balance')}</b> <span
