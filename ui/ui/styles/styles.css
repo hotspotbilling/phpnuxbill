@@ -9023,6 +9023,70 @@ body.dark-mode .ls-pill--banned,
 body.dark-mode .ls-pill--suspended {
   color: #f87171;
 }
+/* online now (Check if Customer Online): a labelled pill in the Connection column, and a dot on the Online tab; shared by the
+   default and shadcn lists, a customer's page and the active plans list (autoload_online_badge, customer-online.js) */
+.cust-online-none {
+  color: #94a3b8;
+}
+.cust-online {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  vertical-align: middle;
+  border: 1px solid transparent;
+}
+.cust-online::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.cust-online--online {
+  background: rgba(22, 163, 74, 0.12);
+  border-color: rgba(22, 163, 74, 0.3);
+  color: #15803d;
+}
+.cust-online--online::before {
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.2);
+}
+.cust-online--offline {
+  background: rgba(100, 116, 139, 0.1);
+  border-color: rgba(100, 116, 139, 0.25);
+  color: #475569;
+}
+.cust-online--error {
+  background: rgba(220, 38, 38, 0.1);
+  border-color: rgba(220, 38, 38, 0.28);
+  color: #b91c1c;
+  cursor: help;
+}
+body.dark-mode .cust-online--online {
+  color: #4ade80;
+}
+body.dark-mode .cust-online--offline {
+  color: #cbd5e1;
+}
+body.dark-mode .cust-online--error {
+  color: #f87171;
+}
+.cust-online-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.2);
+  margin-right: 6px;
+  vertical-align: 1px;
+}
 .ls-row-actions {
   display: inline-flex;
   gap: 6px;

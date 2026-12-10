@@ -17,6 +17,10 @@
     <div class="ls-tabs" role="tablist" aria-label="{Lang::T('Status')}">
         {$tabUrl = "&order={$order|escape:'url'}&orderby={$orderby|escape:'url'}&search={$search|escape:'url'}&filter="}
         <a class="ls-tab{if $filter eq 'All'} is-on{/if}" href="{Text::url('customers', $tabUrl, 'All')}" role="tab" aria-selected="{if $filter eq 'All'}true{else}false{/if}">{Lang::T('All')} <small>{$total_customers|number_format}</small></a>
+        {if $online_check}
+        {* connected now: counted by customer-online.js (CustomerOnline), so the page does not wait on the routers *}
+        <a class="ls-tab{if $filter eq 'Online'} is-on{/if}" href="{Text::url('customers', $tabUrl, 'Online')}" role="tab" aria-selected="{if $filter eq 'Online'}true{else}false{/if}"><span class="cust-online-dot" aria-hidden="true"></span>{Lang::T('Online')} <small data-online-count>{if isset($status_counts['Online'])}{$status_counts['Online']|number_format}{else}…{/if}</small></a>
+        {/if}
         {foreach $statuses as $status}
         <a class="ls-tab{if $filter eq $status} is-on{/if}" href="{Text::url('customers', $tabUrl, $status|escape:'url')}" role="tab" aria-selected="{if $filter eq $status}true{else}false{/if}">{Lang::T($status)} <small>{$status_counts[$status]|default:0|number_format}</small></a>
         {/foreach}
@@ -61,7 +65,7 @@
         </div>
 
         <div class="ls-scroll">
-            <table id="customerTable" class="ls-table ls-click table-with-loader">
+            <table id="customerTable" class="ls-table ls-click table-with-loader"{if $online_check} data-online-url="{Text::url('autoload/customers_online')}" data-online-none="{Lang::T('No active plan')|escape}"{/if}>
                 <thead>
                     <tr>
                         <th class="ls-check"><input type="checkbox" id="select-all" aria-label="{Lang::T('Select all')}"></th>
@@ -71,6 +75,7 @@
                         <th>{Lang::T('Service Type')}</th>
                         <th class="ls-num">{Lang::T('Balance')}</th>
                         <th>{Lang::T('Status')}</th>
+                        {if $online_check}<th>{Lang::T('Connection')}</th>{/if}
                         <th>{Lang::T('Created On')}</th>
                         <th class="ls-end">{Lang::T('Manage')}</th>
                     </tr>
@@ -105,6 +110,7 @@
                         </td>
                         <td data-label="{Lang::T('Balance')}" class="ls-num">{Lang::moneyFormat($ds['balance'])}</td>
                         <td data-label="{Lang::T('Status')}"><span class="ls-pill ls-pill--{$ds['status']|lower|escape}">{Lang::T($ds['status'])}</span></td>
+                        {if $online_check}<td data-label="{Lang::T('Connection')}" class="cust-online-cell" data-online-for="{$ds['id']}"><span class="ls-dim">…</span></td>{/if}
                         <td data-label="{Lang::T('Created On')}" class="ls-dim ls-when" title="{Lang::dateTimeFormat($ds['created_at'])}">{Lang::dateFormat($ds['created_at'])}</td>
                         <td class="ls-end">
                             <div class="ls-row-actions">
@@ -121,9 +127,10 @@
                         </td>
                     </tr>
                     {foreachelse}
-                    <tr class="ls-none"><td colspan="9">
-                        <div class="ls-empty"><b>{Lang::T('No customers found')}</b>
-                            {if $search neq ''}{Lang::T('Nothing matches your search in this status.')} <a href="{Text::url('customers', '&filter=All')}">{Lang::T('Search all statuses')}</a>
+                    <tr class="ls-none"><td colspan="{if $online_check}10{else}9{/if}">
+                        <div class="ls-empty"><b>{if $filter eq 'Online' && $search eq ''}{Lang::T('Nobody is online right now')}{else}{Lang::T('No customers found')}{/if}</b>
+                            {if $filter eq 'Online' && $search eq ''}
+                            {elseif $search neq ''}{Lang::T('Nothing matches your search in this status.')} <a href="{Text::url('customers', '&filter=All')}">{Lang::T('Search all statuses')}</a>
                             {else}<a href="{Text::url('customers/add')}">{Lang::T('Add')}</a>{/if}
                         </div>
                     </td></tr>
@@ -178,6 +185,7 @@
     </div>
 </div>
 <script src="{$app_url}/ui/ui/scripts/jquery.min.js"></script>
+{if $online_check}<script src="{$app_url}/ui/ui/scripts/customer-online.js?2026.12.10d" defer></script>{/if}
 
 <script>
     document.addEventListener('DOMContentLoaded', function () {

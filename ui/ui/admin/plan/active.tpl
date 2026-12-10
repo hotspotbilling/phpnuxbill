@@ -17,6 +17,10 @@
         <a class="ls-tab{if $status eq '' || $status eq '-'} is-on{/if}" href="{Text::url('plan/list', $tabUrl, '-')}" role="tab">{Lang::T('All')} <small>{($counts['on'] + $counts['off'])|number_format}</small></a>
         <a class="ls-tab{if $status eq 'on'} is-on{/if}" href="{Text::url('plan/list', $tabUrl, 'on')}" role="tab">{Lang::T('Active')} <small>{$counts['on']|number_format}</small></a>
         <a class="ls-tab{if $status eq 'off'} is-on{/if}" href="{Text::url('plan/list', $tabUrl, 'off')}" role="tab">{Lang::T('Expired')} <small>{$counts['off']|number_format}</small></a>
+        {if $online_check}
+        {* active plans whose customer is connected now: counted by customer-online.js, so the page does not wait on the routers *}
+        <a class="ls-tab{if $status eq 'online'} is-on{/if}" href="{Text::url('plan/list', $tabUrl, 'online')}" role="tab"><span class="cust-online-dot" aria-hidden="true"></span>{Lang::T('Online')} <small data-online-count>…</small></a>
+        {/if}
     </div>
 
     <div class="ls-card">
@@ -49,7 +53,7 @@
         </form>
 
         <div class="ls-scroll">
-            <table id="datatable" class="ls-table ls-nocheck table-with-loader">
+            <table id="datatable" class="ls-table ls-nocheck table-with-loader"{if $online_check} data-online-url="{Text::url('autoload/customers_online')}" data-online-param="recharges" data-online-none="{Lang::T('Not active')|escape}"{/if}>
                 <thead>
                     <tr>
                         <th>{Lang::T('Username')}</th>
@@ -58,6 +62,7 @@
                         <th>{Lang::T('Created On')}</th>
                         <th>{Lang::T('Expires On')}</th>
                         <th>{Lang::T('Status')}</th>
+                        {if $online_check}<th>{Lang::T('Connection')}</th>{/if}
                         <th>{Lang::T('Method')}</th>
                         <th><a href="{Text::url('')}routers/list">{Lang::T('Location')}</a></th>
                         <th class="ls-end">{Lang::T('Manage')}</th>
@@ -77,10 +82,8 @@
                             <span>
                             {if $ds['type'] == 'Hotspot'}
                             <a href="{Text::url('')}services/edit/{$ds['plan_id']}">{$ds['namebp']|escape}</a>
-                            <span api-get-text="{Text::url('')}autoload/customer_is_active/{$ds['username']|escape:'url'}/{$ds['plan_id']}"></span>
                             {elseif $ds['type'] == 'PPPOE'}
                             <a href="{Text::url('')}services/pppoe-edit/{$ds['plan_id']}">{$ds['namebp']|escape}</a>
-                            <span api-get-text="{Text::url('')}autoload/customer_is_active/{$ds['username']|escape:'url'}/{$ds['plan_id']}"></span>
                             {elseif $ds['type'] == 'VPN'}
                             <a href="{Text::url('')}services/vpn-edit/{$ds['plan_id']}">{$ds['namebp']|escape}</a>
                             {else}{$ds['namebp']|escape}{/if}
@@ -93,6 +96,7 @@
                             {if $ds['status'] == 'off'}<span class="ls-pill ls-pill--banned">{Lang::T('Expired')}</span>
                             {else}<span class="ls-pill ls-pill--active">{Lang::T('Active')}</span>{/if}
                         </td>
+                        {if $online_check}<td data-label="{Lang::T('Connection')}" data-online-for="{$ds['id']}"><span class="ls-dim">…</span></td>{/if}
                         <td data-label="{Lang::T('Method')}" class="ls-dim">{$ds['method']|escape}</td>
                         <td data-label="{Lang::T('Location')}">{$ds['routers']|escape}</td>
                         <td class="ls-end">
@@ -109,9 +113,10 @@
                         </td>
                     </tr>
                     {foreachelse}
-                    <tr class="ls-none"><td colspan="9">
-                        <div class="ls-empty"><b>{Lang::T('No customers found')}</b>
-                            <a href="{Text::url('plan/recharge')}">{Lang::T('Recharge Account')}</a></div>
+                    <tr class="ls-none"><td colspan="{if $online_check}10{else}9{/if}">
+                        <div class="ls-empty">{if $status eq 'online'}<b>{Lang::T('Nobody is online right now')}</b>
+                            {else}<b>{Lang::T('No customers found')}</b>
+                            <a href="{Text::url('plan/recharge')}">{Lang::T('Recharge Account')}</a>{/if}</div>
                     </td></tr>
                     {/foreach}
                 </tbody>
@@ -121,6 +126,7 @@
     </div>
 </div>
 
+{if $online_check}<script src="{$app_url}/ui/ui/scripts/customer-online.js?2026.12.10d" defer></script>{/if}
 <script>
     function extend(idP) {
         var res = prompt("Extend for many days?", "3");

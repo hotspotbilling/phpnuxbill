@@ -1471,7 +1471,9 @@ switch ($action) {
         }
         $orderby = strtolower(_req('orderby', 'asc')) === 'desc' ? 'desc' : 'asc';
         $filter = _req('filter', 'Active');
-        if ($filter !== 'All' && !in_array($filter, $statuses, true)) {
+        // Online: those connected now (Settings > Miscellaneous > Check if Customer Online), found by CustomerOnline
+        $onlineCheck = ($config['check_customer_online'] ?? '') == 'yes';
+        if ($filter !== 'All' && !in_array($filter, $statuses, true) && !($filter === 'Online' && $onlineCheck)) {
             $filter = 'Active';
         }
         $order_pos = [
@@ -1486,7 +1488,11 @@ switch ($action) {
         $append_url = "&order=" . urlencode($order) . "&filter=" . urlencode($filter) . "&orderby=" . urlencode($orderby);
 
         $query = ORM::for_table('tbl_customers');
-        if ($filter !== 'All') {
+        $onlineIds = null;
+        if ($filter === 'Online') {
+            $onlineIds = CustomerOnline::onlineIds();
+            $query->where_in('id', $onlineIds ?: [0]);
+        } elseif ($filter !== 'All') {
             $query->where("status", $filter);
         }
         if ($search != '') {
@@ -1603,8 +1609,12 @@ switch ($action) {
         foreach (ORM::for_table('tbl_customers')->raw_query('SELECT status, COUNT(*) AS n FROM tbl_customers GROUP BY status')->find_array() as $r) {
             $counts[$r['status']] = (int) $r['n'];
         }
-        $ui->assign('status_counts', $counts);
         $ui->assign('total_customers', array_sum($counts));
+        if ($onlineIds !== null) {
+            $counts['Online'] = count($onlineIds);
+        }
+        $ui->assign('status_counts', $counts);
+        $ui->assign('online_check', $onlineCheck);
         $ui->assign('filter', $filter);
         $ui->assign('search', $search);
         $ui->assign('order', $order);

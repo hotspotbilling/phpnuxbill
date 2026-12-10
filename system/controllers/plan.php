@@ -2296,7 +2296,14 @@ switch ($action) {
         if (!empty($plan)) {
             $query->where('plan_id', $plan);
         }
-        if (!empty($status) && $status != '-') {
+        // online: active plans whose customer is connected now (Check if Customer Online, CustomerOnline)
+        $onlineCheck = ($config['check_customer_online'] ?? '') == 'yes';
+        if ($status === 'online' && !$onlineCheck) {
+            $status = '';
+        }
+        if ($status === 'online') {
+            $query->where_in('id', CustomerOnline::onlineRechargeIds() ?: [0]);
+        } elseif (!empty($status) && $status != '-') {
             $query->where('status', $status);
         }
         // how many recharges each tab holds
@@ -2308,6 +2315,8 @@ switch ($action) {
         $d = Paginator::findMany($query, ['search' => $search], 25, $append_url);
         run_hook('view_list_billing'); #HOOK
         $ui->assign('d', $d);
+        $ui->assign('online_check', $onlineCheck);
+        $ui->assign('status', $status);
         $ui->display('admin/plan/active.tpl');
         break;
 }

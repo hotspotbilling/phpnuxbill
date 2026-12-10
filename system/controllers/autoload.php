@@ -16,6 +16,20 @@ $ui->assign('_system_menu', 'network');
 $action = $routes['1'];
 $ui->assign('_admin', $admin);
 
+/**
+ * A customer's online state as a small labelled pill (CustomerOnline's states; styles.css .cust-online): Online,
+ * Offline, or Can't check (a router not answering, RADIUS not readable) with the reason as the tooltip; nothing for no active plan.
+ */
+function autoload_online_badge(array $s)
+{
+    $labels = ['online' => Lang::T('Online'), 'offline' => Lang::T('Offline'), 'error' => Lang::T("Can't check")];
+    if (!isset($labels[$s['state']])) {
+        return '';
+    }
+    $title = htmlspecialchars($s['message'] !== '' ? $s['message'] : $labels[$s['state']], ENT_QUOTES);
+    return '<span class="cust-online cust-online--' . $s['state'] . '" title="' . $title . '">' . htmlspecialchars($labels[$s['state']]) . '</span>';
+}
+
 switch ($action) {
     case 'pool':
         $routers = _get('routers');
@@ -103,47 +117,39 @@ switch ($action) {
         $ui->display('admin/autoload/plan.tpl');
         break;
     case 'customer_is_active':
+        // one customer on one plan (their page, the active plans list): from the shared snapshot (CustomerOnline)
+        $status = '';
         if ($config['check_customer_online'] == 'yes') {
             $c = ORM::for_table('tbl_customers')->where('username', $routes['2'])->find_one();
             $p = ORM::for_table('tbl_plans')->find_one($routes['3']);
-            $dvc = Package::getDevice($p);
-            $status = "";
-            if ($_app_stage != 'Demo') {
-                if (file_exists($dvc)) {
-                    require_once $dvc;
-                    try {
-                        //don't wait more than 5 seconds for response from device, otherwise we get timeout error.
-                        ini_set('default_socket_timeout', 5);
-                        $status = (new $p['device'])->online_customer($c, $p['routers'])
-                            ? '<span style="color: green;" title="online">&bull;</span>'
-                            : '<span style="color: yellow;" title="offline">&bull;</span>';
-                    } catch (Exception $e) {
-                        $status = '<span style="color: red;" title="'.$e->getMessage().'">&bull;</span>';
-                    }
-                }
-            }
+            $status = autoload_online_badge(CustomerOnline::forPlan($c, $p));
         }
         echo $status;
         break;
+    case 'customers_online':
+        // the customer list: everyone on the page at once (ids=1,2,3), as JSON; the Online tab's count with it
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        if ($config['check_customer_online'] != 'yes') {
+            die(json_encode(['enabled' => false]));
+        }
+        // mode=customers: ids are customers (the customer list); mode=recharges: plans (the active customers list, a row a
+        // plan). ids may be empty (a page with no rows: the count alone)
+        $byRecharge = _get('mode') === 'recharges';
+        $ids = array_slice(array_filter(array_map('intval', explode(',', (string) _get('ids')))), 0, 1000);
+        $states = [];
+        foreach (($byRecharge ? CustomerOnline::recharges($ids) : CustomerOnline::statuses($ids)) as $id => $st) {
+            $states[$id] = ['state' => $st['state'], 'message' => $st['message'], 'html' => autoload_online_badge($st)];
+        }
+        die(json_encode(['enabled' => true, 'states' => (object) $states, 'online' => _get('count') ? count($byRecharge ? CustomerOnline::onlineRechargeIds() : CustomerOnline::onlineIds()) : null]));
     case 'plan_is_active':
+        // the customer's plans (the customer list); whether they are online is shown beside their status (customers_online)
         $ds = ORM::for_table('tbl_user_recharges')->where('customer_id', $routes['2'])->find_array();
         if ($ds) {
             $ps = [];
-            $c = ORM::for_table('tbl_customers')->find_one($routes['2']);
             foreach ($ds as $d) {
-                if ($d['status'] == 'on') {
-                    $status = '';
-                    if ($config['check_customer_online'] == 'yes') {
-                        $p = ORM::for_table('tbl_plans')->find_one($d['plan_id']);
-                        $dvc = Package::getDevice($p);
-                        $status = (new $p['device'])->online_customer($c, $p['routers']) 
-                            ? '<span style="color: green;" title="online">&bull;</span>'
-                            : '<span style="color: yellow;" title="offline">&bull;</span>';
-                    }
-                    $ps[] = '<span class="label label-primary m-1" title="Expired ' . Lang::dateAndTimeFormat($d['expiration'], $d['time']) . '">' . $d['namebp'] . ' ' . $status . '</span>';
-                } else {
-                    $ps[] = '<span class="label label-danger m-1" title="Expired ' . Lang::dateAndTimeFormat($d['expiration'], $d['time']) . '">' . $d['namebp'] . '</span>';
-                }
+                $title = htmlspecialchars('Expired ' . Lang::dateAndTimeFormat($d['expiration'], $d['time']), ENT_QUOTES);
+                $ps[] = '<span class="label ' . ($d['status'] == 'on' ? 'label-primary' : 'label-danger') . ' m-1" title="' . $title . '">' . htmlspecialchars($d['namebp']) . '</span>';
             }
             echo implode("<br>", $ps);
         } else {

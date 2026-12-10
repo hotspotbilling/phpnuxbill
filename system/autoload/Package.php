@@ -606,8 +606,10 @@ class Package
             $lastExpired = Lang::dateAndTimeFormat($b['expiration'], $b['time']);
             $isChangePlan = false;
             if ($b['namebp'] == $p['name_plan'] && $b['status'] == 'on' && $config['extend_expiry'] == 'yes') {
-                // if it same internet plan, expired will extend
-                switch ($p['validity_unit']) {
+                // if it same internet plan, expired will extend; an expiry already past (the expiry cron has not
+                // turned it off yet) is not extended from: the new period starts now, as worked out above
+                $stillRunning = strtotime($b['expiration'] . ' ' . $b['time']) > time();
+                switch ($stillRunning ? $p['validity_unit'] : '') {
                     case 'Months':
                         $date_exp = date("Y-m-d", strtotime($b['expiration'] . ' +' . $p['validity'] . ' months'));
                         $time = $b['time'];
