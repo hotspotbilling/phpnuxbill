@@ -114,7 +114,7 @@
                     </tr>
                     {foreachelse}
                     <tr class="ls-none"><td colspan="{if $online_check}10{else}9{/if}">
-                        <div class="ls-empty">{if $status eq 'online'}<b>{Lang::T('Nobody is online right now')}</b>
+                        <div class="ls-empty">{if $status eq 'online'}<b>{if $search neq '' || $router neq '' || $plan neq ''}{Lang::T('No online customers match these filters.')}{else}{Lang::T('Nobody is online right now')}{/if}</b>
                             {else}<b>{Lang::T('No customers found')}</b>
                             <a href="{Text::url('plan/recharge')}">{Lang::T('Recharge Account')}</a>{/if}</div>
                     </td></tr>

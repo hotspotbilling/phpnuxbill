@@ -7355,5 +7355,6 @@
     "Router_not_answering": "Router not answering",
     "No_active_plan": "No active plan",
     "Not_active": "Not active",
-    "Can_t_check": "Can't check"
+    "Can_t_check": "Can't check",
+    "No_online_customers_match_these_filters_": "No online customers match these filters."
 }

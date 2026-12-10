@@ -552,7 +552,10 @@ class Package
         }
 
         if ($p['validity_unit'] == 'Months') {
-            $date_exp = date("Y-m-d", strtotime('+' . $p['validity'] . ' month'));
+            // date and time from one clock reading taken now: the hook above may have run past midnight since $time was set
+            $now = time();
+            $date_exp = date("Y-m-d", strtotime('+' . $p['validity'] . ' month', $now));
+            $time = date("H:i:s", $now);
         } else if ($p['validity_unit'] == 'Period') {
             $current_date = new DateTime($date_only);
             $exp_date = clone $current_date;

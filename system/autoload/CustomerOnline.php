@@ -184,16 +184,22 @@ class CustomerOnline
             $device = $p['device'];
             if (in_array($device, self::RADIUS_DEVICES, true)) {
                 $checked = true;
-                foreach ($names as $n) {
-                    if (isset($snap['radius'][$n])) {
-                        return ['state' => 'online', 'message' => ''];
+                // the sources that can hold the plan's sessions: RadiusRest's only rad_acct; the others' FreeRADIUS's radacct, or
+                // rad_acct when FreeRADIUS sends its accounting to radius.php (which stores it whatever the plan's device)
+                $sources = $device === 'RadiusRest' ? ['rest'] : ['mysql', 'rest'];
+                foreach ($sources as $source) {
+                    foreach ($names as $n) {
+                        if (isset($snap['radius'][$source][$n])) {
+                            return ['state' => 'online', 'message' => ''];
+                        }
                     }
                 }
-                // not found, and its own sessions could not be read: not known to be offline (RadiusRest's are in
-                // rad_acct, the others' in FreeRADIUS's radacct)
-                $source = $device === 'RadiusRest' ? 'rest' : 'mysql';
-                if (isset($snap['radius_failed'][$source])) {
-                    $error = $snap['radius_failed'][$source];
+                // not found, and a source of its sessions could not be read: not known to be offline
+                foreach ($sources as $source) {
+                    if (isset($snap['radius_failed'][$source])) {
+                        $error = $snap['radius_failed'][$source];
+                        break;
+                    }
                 }
                 continue;
             }
@@ -252,7 +258,7 @@ class CustomerOnline
     }
 
     /**
-     * Everyone online, kept TTL seconds: ['radius' => [username => true], 'routers' => [router name => ['hotspot' =>
+     * Everyone online, kept TTL seconds: ['radius' => ['rest' => [username => true], 'mysql' => [...]], 'routers' => [router name => ['hotspot' =>
      * [user => true], 'ppp' => [...], 'queue' => [...]] or ['error' => message]]]. Usernames lowercase.
      */
     public static function snapshot(): array
@@ -261,9 +267,9 @@ class CustomerOnline
             return self::compute();
         };
         if (class_exists('RedisCache') && RedisCache::isConnected()) {
-            $res = RedisCache::remember('customers_online', self::TTL, $compute);
+            $res = RedisCache::remember('customers_online_v2', self::TTL, $compute);
         } else {
-            $res = RedisCache::rememberFile('customers_online', self::TTL, $compute);
+            $res = RedisCache::rememberFile('customers_online_v2', self::TTL, $compute);
         }
         return is_array($res) ? $res : self::compute();
     }
@@ -273,14 +279,14 @@ class CustomerOnline
         global $config;
         // radius_failed: a source that is set up but could not be read ('rest' or 'mysql' => message), so its customers show
         // an error rather than offline
-        $out = ['radius' => [], 'radius_failed' => [], 'routers' => []];
+        $out = ['radius' => ['rest' => [], 'mysql' => []], 'radius_failed' => [], 'routers' => []];
 
         // RADIUS: REST sessions (rad_acct, in PHPNuxBill's own database) and FreeRADIUS's own (radacct, only with RADIUS
         // set up), each on its own so one failing keeps the other
         try {
             foreach (ORM::for_table('rad_acct')->select('username')->distinct()
                 ->where_raw("(acctstatustype = 'Start' OR acctstatustype = 'Interim-Update' OR acctstatustype IS NULL)")->find_array() as $r) {
-                $out['radius'][strtolower((string) $r['username'])] = true;
+                $out['radius']['rest'][strtolower((string) $r['username'])] = true;
             }
         } catch (Throwable $e) {
             $out['radius_failed']['rest'] = Lang::T('RADIUS sessions could not be read') . ': ' . $e->getMessage();
@@ -291,7 +297,7 @@ class CustomerOnline
                 try {
                     $q = $conn ? ORM::for_table($tbl, $conn) : ORM::for_table($tbl);
                     foreach ($q->select('username')->distinct()->where_null('acctstoptime')->find_array() as $r) {
-                        $out['radius'][strtolower((string) $r['username'])] = true;
+                        $out['radius']['mysql'][strtolower((string) $r['username'])] = true;
                     }
                     $failed = '';
                     break;
