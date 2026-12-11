@@ -183,7 +183,7 @@
             <div class="box-footer">
                 If you Download manual the update file, sometime update change database, after uploading, click this
                 button to update database structure.
-                <a href="./update.php?step=4" class="btn btn-default btn-sm btn-block">Update Database</a>
+                <a href="./update.php" class="btn btn-default btn-sm btn-block">Update Database</a>
             </div>
         </div>
     </div>

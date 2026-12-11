@@ -10,6 +10,14 @@ if (file_exists(__DIR__ . '/../config.php')) {
     http_response_code(403);
     exit('The installer is disabled because config.php already exists. Remove install/ after setup.');
 }
+session_start([
+    'cookie_httponly' => true,
+    'cookie_samesite' => 'Lax',
+]);
+// One-time token required by step5.php so its destructive file operations
+// (copy pages_template -> pages, delete pages_template) cannot be triggered
+// by an unauthenticated direct request after installation.
+$_SESSION['install_token'] = bin2hex(random_bytes(32));
 $appurl = $_POST['appurl'];
 $db_host = $_POST['dbhost'];
 $db_user = $_POST['dbuser'];
@@ -132,6 +140,7 @@ if($_app_stage!="Live"){
             ?>
                 <p><strong>Config File Created and Database Imported.</strong><br></p>
                 <form action="step5.php" method="post">
+                    <input type="hidden" name="install_token" value="<?= htmlspecialchars($_SESSION['install_token'], ENT_QUOTES) ?>">
                     <fieldset>
                         <legend>Click Continue</legend>
                         <button type='submit' class='btn btn-primary'>Continue</button>

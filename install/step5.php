@@ -1,3 +1,19 @@
+<?php
+session_start([
+    'cookie_httponly' => true,
+    'cookie_samesite' => 'Lax',
+]);
+// step5 performs destructive file operations and was previously reachable by
+// anyone at any time. Require the one-time token issued by step4.php in this
+// same browser session, and consume it on success so it cannot be replayed.
+// (Must run before any output, hence at the very top of the file.)
+$expectedInstallToken = (string)($_SESSION['install_token'] ?? '');
+$providedInstallToken = (string)($_POST['install_token'] ?? '');
+if ($expectedInstallToken === '' || $providedInstallToken === '' || !hash_equals($expectedInstallToken, $providedInstallToken)) {
+    http_response_code(403);
+    exit('This installer step is no longer available. If the installation already completed, delete the install/ directory.');
+}
+?>
 <!DOCTYPE html>
 <html lang="en">
 
@@ -14,8 +30,10 @@
     <link type='text/css' href="css/bootstrap.min.css" rel="stylesheet">
 </head>
 <?php
-$sourceDir = $_SERVER['DOCUMENT_ROOT'].'/pages_template';
-$targetDir = $_SERVER['DOCUMENT_ROOT'].'/pages';
+$sourceDir = __DIR__ . '/../pages_template';
+$targetDir = __DIR__ . '/../pages';
+$generatedAdminPassword = null;
+$installError = null;
 
 function copyDir($src, $dst) {
     $dir = opendir($src);
@@ -68,8 +86,44 @@ try {
     copyDir($sourceDir, $targetDir);
     removeDir($sourceDir);
 
+    // Consume the one-time token so this step cannot be re-run.
+    $_SESSION['install_token'] = '';
+    unset($_SESSION['install_token']);
+
+    // Destroy the publicly-known seeded credential (admin/admin, SHA-1 in
+    // install/phpnuxbill.sql): if the default hash is still in place, replace
+    // it with a random password shown once below and force its use at login.
+    $configFile = __DIR__ . '/../config.php';
+    if (file_exists($configFile)) {
+        include $configFile;
+        if (empty($db_pass) && !empty($db_password)) {
+            $db_pass = $db_password;
+        }
+        $dbh = new PDO("mysql:host=$db_host;dbname=$db_name", $db_user, $db_pass, [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_TIMEOUT => 10,
+        ]);
+        $stmt = $dbh->prepare("SELECT id, password FROM tbl_users WHERE username = 'admin' ORDER BY id ASC LIMIT 1");
+        $stmt->execute();
+        $adminRow = $stmt->fetch(PDO::FETCH_ASSOC);
+        $defaultAdminHash = 'd033e22ae348aeb5660fc2140aec35850c4da997'; // sha1('admin') seeded in phpnuxbill.sql
+        if ($adminRow !== false && hash_equals($defaultAdminHash, strtolower((string)$adminRow['password']))) {
+            $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+            $generatedAdminPassword = '';
+            for ($i = 0; $i < 16; $i++) {
+                $generatedAdminPassword .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+            }
+            $upd = $dbh->prepare("UPDATE tbl_users SET password = ?, login_token = '' WHERE id = ?");
+            $upd->execute([password_hash($generatedAdminPassword, PASSWORD_DEFAULT), $adminRow['id']]);
+        }
+    }
+
 } catch (Exception $e) {
-    echo 'Error: ', $e->getMessage(), "\n";
+    $installError = $e->getMessage();
+    echo 'Error: ', htmlspecialchars($e->getMessage(), ENT_QUOTES), "\n";
+} catch (Throwable $e) {
+    $installError = $e->getMessage();
+    echo 'Error: ', htmlspecialchars($e->getMessage(), ENT_QUOTES), "\n";
 }
 ?>
 <body style='background-color: #FBFBFB;'>
@@ -101,7 +155,15 @@ try {
                 ?>
                 <br>
                 Username: admin<br>
-                Password: admin<br>
+                <?php if ($generatedAdminPassword) { ?>
+                    Password: <strong><?= htmlspecialchars($generatedAdminPassword, ENT_QUOTES) ?></strong>
+                    (randomly generated because the public default password was still in use —
+                    save it now, log in, and change it immediately)
+                <?php } else { ?>
+                    Password: <strong>you must change the default password now</strong>
+                    (if it is still the public default <code>admin</code>, change it immediately after login)
+                <?php } ?>
+                <br>
                 For security, Delete the <b>install</b> directory inside system folder.
             </p>
         </div>
