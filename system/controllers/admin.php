@@ -77,14 +77,40 @@ switch ($do) {
             if ($d) {
                 $d_pass = $d['password'];
                 if (Password::_verify($password, $d_pass) == true) {
+                    if (!$isApi && session_status() === PHP_SESSION_ACTIVE) {
+                        session_regenerate_id(true);
+                    }
                     $_SESSION['aid'] = $d['id'];
                     $token = Admin::setCookie($d['id']);
                     $d->last_login = date('Y-m-d H:i:s');
                     $d->save();
+                    if (Password::needsRehash($d_pass)) {
+                        $newHash = Password::_crypt($password);
+                        try {
+                            $d->password = $newHash;
+                            $d->save();
+                            $stored = ORM::for_table('tbl_users')->select('password')->find_one($d['id']);
+                            if (!$stored || !hash_equals((string) $stored['password'], $newHash)) {
+                                throw new RuntimeException('Password hash was not stored intact');
+                            }
+                        } catch (Throwable $e) {
+                            // Never leave the account with a truncated hash.
+                            try {
+                                $d->password = $d_pass;
+                                $d->save();
+                            } catch (Throwable $restoreError) {
+                                error_log('PHPNuxBill password restore failed: ' . $restoreError->getMessage());
+                            }
+                            error_log('PHPNuxBill admin password upgrade skipped: ' . $e->getMessage());
+                        }
+                    }
                     _log($username . ' ' . Lang::T('Login Successful'), $d['user_type'], $d['id']);
                     if ($isApi) {
                         if ($token) {
-                            showResult(true, Lang::T('Login Successful'), ['token' => "a." . $token]);
+                            // Bind API tokens to the current password and login generation.
+                            $api_time = time();
+                            $api_token = 'a.' . $d['id'] . '.' . $api_time . '.' . Admin::signApiToken($d['id'], $api_time);
+                            showResult(true, Lang::T('Login Successful'), ['token' => $api_token]);
                         } else {
                             showResult(false, Lang::T('Invalid Username or Password'));
                         }

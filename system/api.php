@@ -8,16 +8,32 @@
  **/
 
 
-if ($_SERVER['REQUEST_METHOD'] === "OPTIONS" || $_SERVER['REQUEST_METHOD'] === "HEAD") {
-    header('Access-Control-Allow-Origin: *');
-    header("Access-Control-Allow-Headers: Origin, X-Requested-With, Content-Type, Accept, Access-Control-Request-Method, Access-Control-Request-Headers, Authorization");
-    header("HTTP/1.1 200 OK");
-    die();
-}
-
 $isApi = true;
 
 include "../init.php";
+
+// CORS: only the origins listed in $config['api_cors_origins'] receive
+// cross-origin headers. The default (empty) sends none at all.
+$api_cors_allowed = [];
+foreach (explode(',', (string) ($config['api_cors_origins'] ?? '')) as $api_cors_origin) {
+    $api_cors_origin = rtrim(trim($api_cors_origin), '/');
+    if ($api_cors_origin !== '') {
+        $api_cors_allowed[] = $api_cors_origin;
+    }
+}
+$api_cors_request = rtrim((string) ($_SERVER['HTTP_ORIGIN'] ?? ''), '/');
+if ($api_cors_request !== '' && in_array($api_cors_request, $api_cors_allowed, true)) {
+    header('Access-Control-Allow-Origin: ' . $api_cors_request);
+    header('Vary: Origin');
+    header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+    header('Access-Control-Allow-Headers: Origin, X-Requested-With, Content-Type, Accept, Authorization');
+    header('Access-Control-Max-Age: 600');
+}
+
+if ($_SERVER['REQUEST_METHOD'] === "OPTIONS" || $_SERVER['REQUEST_METHOD'] === "HEAD") {
+    header("HTTP/1.1 200 OK");
+    die();
+}
 
 // Dummy Class
 $ui = new class($key)
@@ -81,31 +97,35 @@ $routes = explode('/', $req);
 $handler = $routes[0];
 
 if (!empty($token)) {
-    if ($token == $config['api_key']) {
-        $admin = ORM::for_table('tbl_users')->where('user_type', 'SuperAdmin')->find_one($id);
+    if (!empty($config['api_key']) && hash_equals((string) $config['api_key'], (string) $token)) {
+        $admin = ORM::for_table('tbl_users')->where('user_type', 'SuperAdmin')->find_one();
         if (empty($admin)) {
-            $admin = ORM::for_table('tbl_users')->where('user_type', 'Admin')->find_one($id);
+            $admin = ORM::for_table('tbl_users')->where('user_type', 'Admin')->find_one();
             if (empty($admin)) {
                 showResult(false, Lang::T("Token is invalid"));
             }
         }
     } else {
         # validate token
-        list($tipe, $uid, $time, $sha1) = explode('.', $token);
-        if (trim($sha1) != sha1($uid . '.' . $time . '.' . $api_secret)) {
+        $parts = explode('.', (string) $token);
+        if (count($parts) !== 4 || !ctype_digit($parts[1]) || !ctype_digit($parts[2]) || (int) $parts[2] > time() + 300) {
+            showResult(false, Lang::T("Token is invalid"));
+        }
+        list($tipe, $uid, $time, $sha1) = $parts;
+        $expected = $tipe === 'a' ? Admin::signApiToken($uid, $time) : sha1($uid . '.' . $time . '.' . $api_secret);
+        if ($expected === '' || !hash_equals($expected, $sha1)) {
             showResult(false, Lang::T("Token is invalid"));
         }
 
         #cek token expiration
         // 3 bulan
         if ($time != 0 && time() - $time > 7776000) {
-            die("$time != " . (time() - $time));
             showResult(false, Lang::T("Token Expired"), [], ['login' => true]);
         }
 
         if ($tipe == 'a') {
             $_SESSION['aid'] = $uid;
-            $admin = Admin::_info();
+            $admin = Admin::_info($uid);
         } else if ($tipe == 'c') {
             $_SESSION['uid'] = $uid;
         } else {

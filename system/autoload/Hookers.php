@@ -7,6 +7,19 @@
 
 $menu_registered = array();
 
+// Explicit endpoint registry for plugin routes (?_route=plugin/<function>).
+// Menu functions are registered automatically in system/boot.php; plugins with
+// non-menu endpoints (e.g. AJAX handlers) must call register_plugin_endpoint().
+$GLOBALS['plugin_entrypoints'] = array();
+
+function register_plugin_endpoint($function, $admin = true, $auth = [])
+{
+    $GLOBALS['plugin_entrypoints'][$function] = [
+        'admin' => (bool)$admin,
+        'auth' => is_array($auth) ? $auth : [],
+    ];
+}
+
 /**
  * Register for global menu
  * @param string name Name of the menu

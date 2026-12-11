@@ -35,13 +35,19 @@
                     <td class="small mb15 text-bold">
                         {Lang::moneyFormat($_user['balance'])}
                         {if $_user['auto_renewal'] == 1}
-                            <a class="label label-success pull-right" href="{Text::url('home&renewal=0')}"
-                                onclick="return ask(this, '{Lang::T('Disable auto renewal?')}')">{Lang::T('Auto Renewal
-                                On')}</a>
+                            <form method="post" action="{Text::url('home')}" class="pull-right">
+                                <input type="hidden" name="home_action" value="renewal">
+                                <input type="hidden" name="renewal" value="0">
+                                <input type="hidden" name="csrf_token" value="{$csrf_token}">
+                                <button type="submit" class="label label-success" onclick="return confirm('{Lang::T('Disable auto renewal?')}')">{Lang::T('Auto Renewal On')}</button>
+                            </form>
                         {else}
-                            <a class="label label-danger pull-right" href="{Text::url('home&renewal=1')}"
-                                onclick="return ask(this, '{Lang::T('Enable auto renewal?')}')">{Lang::T('Auto Renewal
-                                Off')}</a>
+                            <form method="post" action="{Text::url('home')}" class="pull-right">
+                                <input type="hidden" name="home_action" value="renewal">
+                                <input type="hidden" name="renewal" value="1">
+                                <input type="hidden" name="csrf_token" value="{$csrf_token}">
+                                <button type="submit" class="label label-danger" onclick="return confirm('{Lang::T('Enable auto renewal?')}')">{Lang::T('Auto Renewal Off')}</button>
+                            </form>
                         {/if}
                     </td>
                 </tr>

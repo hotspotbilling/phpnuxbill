@@ -10,22 +10,44 @@ class Password
 
     public static function _crypt($password)
     {
-        return sha1($password);
+        return password_hash((string) $password, PASSWORD_DEFAULT);
     }
 
     public static function _verify($user_input, $hashed_password)
     {
-        if (sha1($user_input) == $hashed_password) {
+        $hashed_password = (string) $hashed_password;
+        if ($hashed_password === '') {
+            return false;
+        }
+        if (password_verify((string) $user_input, $hashed_password)) {
             return true;
+        }
+        // Legacy unsalted SHA-1 hashes are still accepted until they are upgraded.
+        if (preg_match('/^[0-9a-f]{40}$/i', $hashed_password)) {
+            return hash_equals(strtolower($hashed_password), sha1((string) $user_input));
         }
         return false;
     }
-    public static function _uverify($user_input, $hashed_password)
+
+    /**
+     * True when the stored hash should be replaced with a modern hash after a successful login.
+     */
+    public static function needsRehash($hashed_password)
     {
-        if ($user_input == $hashed_password) {
+        $hashed_password = (string) $hashed_password;
+        if ($hashed_password === '' || preg_match('/^[0-9a-f]{40}$/i', $hashed_password)) {
             return true;
         }
-        return false;
+        return password_needs_rehash($hashed_password, PASSWORD_DEFAULT);
+    }
+
+    /**
+     * Customer passwords are kept as cleartext because the Radius and Mikrotik
+     * drivers send them to the NAS, but the comparison must still be constant time.
+     */
+    public static function _uverify($user_input, $hashed_password)
+    {
+        return hash_equals((string) $hashed_password, (string) $user_input);
     }
     public static function _gen()
     {
@@ -41,10 +63,23 @@ class Password
      * @return bool
      */
     public static function chap_verify($realPassword, $CHAPassword, $CHAPChallenge){
-        $CHAPassword = substr($CHAPassword, 2);
+        $CHAPassword = (string)$CHAPassword;
+        $CHAPChallenge = (string)$CHAPChallenge;
+        if (strlen($CHAPassword) < 34 || strlen($CHAPChallenge) < 18) {
+            return false;
+        }
         $chapid = substr($CHAPassword, 0, 2);
-        $result = hex2bin($chapid) . $realPassword . hex2bin(substr($CHAPChallenge, 2));
-        $response = $chapid . md5($result);
-        return ($response == $CHAPassword);
+        $receivedHash = substr($CHAPassword, 2);
+        $challengeHex = substr($CHAPChallenge, 2);
+        if (!ctype_xdigit($chapid) || !ctype_xdigit($challengeHex) || !ctype_xdigit($receivedHash)) {
+            return false;
+        }
+        $idBin = hex2bin($chapid);
+        $challengeBin = hex2bin($challengeHex);
+        if ($idBin === false || $challengeBin === false) {
+            return false;
+        }
+        $response = $chapid . md5($idBin . (string)$realPassword . $challengeBin);
+        return hash_equals($response, $CHAPassword);
     }
 }

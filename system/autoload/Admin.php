@@ -9,9 +9,57 @@
 class Admin
 {
 
+    /**
+     * Secret used to sign persistent login cookies. Generated once and stored in
+     * tbl_appconfig so it survives restarts and is never derived from the DB password.
+     */
+    private static function appSecret()
+    {
+        global $config;
+        static $secret = null;
+        if ($secret !== null) {
+            return $secret;
+        }
+        if (!empty($config['auth_secret'])) {
+            return $secret = (string) $config['auth_secret'];
+        }
+        try {
+            $row = ORM::for_table('tbl_appconfig')->where('setting', 'auth_secret')->order_by_asc('id')->find_one();
+            if (!$row) {
+                $row = ORM::for_table('tbl_appconfig')->create();
+                $row->setting = 'auth_secret';
+                $row->value = bin2hex(random_bytes(32));
+                $row->save();
+                // Re-read so concurrent first logins agree on the same secret.
+                $row = ORM::for_table('tbl_appconfig')->where('setting', 'auth_secret')->order_by_asc('id')->find_one();
+            }
+            $secret = $row ? (string) $row->value : '';
+            $config['auth_secret'] = $secret;
+        } catch (Throwable $e) {
+            error_log('PHPNuxBill could not read or create the auth secret: ' . $e->getMessage());
+            $secret = '';
+        }
+        return $secret;
+    }
+
+    private static function sign($aid, $time)
+    {
+        $secret = self::appSecret();
+        if ($secret === '') {
+            return '';
+        }
+        return hash_hmac('sha256', $aid . '.' . $time, $secret);
+    }
+
+    private static function checkSignature($aid, $time, $signature)
+    {
+        $expected = self::sign($aid, $time);
+        return $expected !== '' && hash_equals($expected, (string) $signature);
+    }
+
     public static function getID()
     {
-        global $db_pass, $config, $isApi;
+        global $config, $isApi;
 
         $enable_session_timeout = $config['enable_session_timeout'] == 1;
         $session_timeout_duration = $config['session_timeout_duration'] ? intval($config['session_timeout_duration'] * 60) : intval(60 * 60); // Convert minutes to seconds
@@ -20,7 +68,7 @@ class Admin
         }
         if ($enable_session_timeout && !empty($_SESSION['aid']) && !empty($_SESSION['aid_expiration'])) {
             if ($_SESSION['aid_expiration'] > time()) {
-                $isValid = self::validateToken($_SESSION['aid'], $_COOKIE['aid']);
+                $isValid = self::validateToken($_SESSION['aid'], $_COOKIE['aid'] ?? '');
                 if (!$isValid) {
                     self::removeCookie();
                     _alert(Lang::T('Token has expired. Please log in again.'), 'danger', "admin");
@@ -37,27 +85,28 @@ class Admin
                 return 0;
             }
         } else if (!empty($_SESSION['aid'])) {
-            $isValid = self::validateToken($_SESSION['aid'], $_COOKIE['aid']);
+            $isValid = self::validateToken($_SESSION['aid'], $_COOKIE['aid'] ?? '');
             if (!$isValid) {
                 self::removeCookie();
-                _alert(Lang::T('Token has expired. Please log in again.') . '.'.$_SESSION['aid'], 'danger', "admin");
+                _alert(Lang::T('Token has expired. Please log in again.'), 'danger', "admin");
                 return 0;
             }
             return $_SESSION['aid'];
         }
         // Check if the cookie is set and valid
         elseif (isset($_COOKIE['aid'])) {
-            $tmp = explode('.', $_COOKIE['aid']);
-            if (sha1("$tmp[0].$tmp[1].$db_pass") == $tmp[2]) {
+            $tmp = explode('.', (string) $_COOKIE['aid']);
+            if (
+                count($tmp) === 3
+                && ctype_digit($tmp[0]) && ctype_digit($tmp[1])
+                && (int) $tmp[1] <= time() + 300
+                && self::checkSignature($tmp[0], $tmp[1], $tmp[2])
+            ) {
                 // Validate the token in the cookie
                 $isValid = self::validateToken($tmp[0], $_COOKIE['aid']);
-                if ($isApi) {
-                    // For now API need to always return true, next need to add revoke token API
-                    $isValid = true;
-                }
                 if (!empty($_COOKIE['aid']) && !$isValid) {
                     self::removeCookie();
-                    _alert(Lang::T('Token has expired. Please log in again.') . '..', 'danger', "admin");
+                    _alert(Lang::T('Token has expired. Please log in again.'), 'danger', "admin");
                     return 0;
                 } else {
                     if (time() - $tmp[1] < 86400 * 7) {
@@ -76,13 +125,13 @@ class Admin
 
     public static function setCookie($aid)
     {
-        global $db_pass, $config;
+        global $config;
         $enable_session_timeout = $config['enable_session_timeout'];
         $session_timeout_duration = intval($config['session_timeout_duration']) * 60; // Convert minutes to seconds
 
         if (isset($aid)) {
             $time = time();
-            $token = $aid . '.' . $time . '.' . sha1("$aid.$time.$db_pass");
+            $token = $aid . '.' . $time . '.' . self::sign($aid, $time);
 
             // Detect the current protocol
             $isSecure = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
@@ -113,6 +162,13 @@ class Admin
     public static function removeCookie()
     {
         global $_app_stage;
+        if (!empty($_SESSION['aid'])) {
+            $account = ORM::for_table('tbl_users')->find_one($_SESSION['aid']);
+            if ($account) {
+                $account->login_token = '';
+                $account->save();
+            }
+        }
         if (isset($_COOKIE['aid'])) {
             $isSecure = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
             setcookie('aid', '', [
@@ -149,9 +205,25 @@ class Admin
         $query->save();
     }
 
+    public static function signApiToken($aid, $time)
+    {
+        $account = ORM::for_table('tbl_users')->find_one($aid);
+        if (!$account || empty($account['login_token']) || $account['status'] !== 'Active') {
+            return '';
+        }
+        return hash_hmac('sha256', $aid . '.' . $time . '.' . $account['password'] . '.' . $account['login_token'], self::appSecret());
+    }
+
     public static function validateToken($aid, $cookieToken)
     {
-        global $config;
+        global $config, $isApi;
+        if ($isApi) {
+            $parts = explode('.', (string) _req('token'));
+            if (count($parts) === 4 && $parts[0] === 'a' && (string) $aid === $parts[1]) {
+                $expected = self::signApiToken($aid, $parts[2]);
+                return $expected !== '' && hash_equals($expected, $parts[3]);
+            }
+        }
         $query =  ORM::for_table('tbl_users')->select('login_token')->findOne($aid);
         if ($config['single_session'] != 'yes') {
             return true; // For multi-session, any token is valid
@@ -159,6 +231,6 @@ class Admin
         if (empty($query)) {
             return true;
         }
-        return $query->login_token === sha1($cookieToken);
+        return hash_equals((string) $query->login_token, sha1($cookieToken));
     }
 }

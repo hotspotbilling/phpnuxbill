@@ -5,6 +5,7 @@
         <div class="panel panel-primary">
             <div class="panel-heading">{Lang::T('Backup Database')}</div>
             <form method="post" action="{Text::url('')}settings/dbbackup">
+                <input type="hidden" name="csrf_token" value="{$csrf_token}">
                 <div class="table-responsive">
                     <table class="table table-bordered">
                         <thead>
@@ -42,6 +43,7 @@
         <div class="panel panel-primary">
             <div class="panel-heading">{Lang::T('Restore Database')}</div>
             <form method="post" action="{Text::url('')}settings/dbrestore" enctype="multipart/form-data">
+                <input type="hidden" name="csrf_token" value="{$csrf_token}">
                 <div class="panel-body">
                     <div class="row">
                         <div class="col-md-7"><input type="file" name="json" accept="application/json"></div>

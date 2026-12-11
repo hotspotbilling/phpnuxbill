@@ -10,6 +10,7 @@
     onsubmit="return ask(this, 'Warning, installing unknown source can damage your server, continue?')"
     action="{Text::url('')}pluginmanager/dlinstall">
     <div class="panel panel-primary panel-hovered">
+        <input type="hidden" name="csrf_token" value="{$csrf_token}">
         <div class="panel-heading">
             {Lang::T('Plugin Installer')}
             <div class="btn-group pull-right">
@@ -77,15 +78,16 @@
                                         class="btn btn-info"><i class="glyphicon glyphicon-align-left"></i> Source</a>
                                 </div>
                                 <div class="btn-group btn-group-justified" role="group" aria-label="...">
-                                    <a href="{Text::url('')}pluginmanager/delete/plugin/{$plugin['id']}"
-                                        onclick="return ask(this, '{Lang::T('Delete')}?')" class="btn btn-danger"><i
-                                            class="glyphicon glyphicon-trash"></i> Delete</a>
-                                    <a {if $zipExt } href="{Text::url('')}pluginmanager/install/plugin/{$plugin['id']}"
-                                            onclick="return ask(this, 'Installing plugin will take some time to complete, do not close the page while it loading to install the plugin')"
-                                        {else} href="#" onclick="alert('PHP ZIP extension is not installed')"
-                                        {/if}
-                                        style="color: black;" class="btn btn-success"><i
-                                            class="glyphicon glyphicon-circle-arrow-down"></i> Install</a>
+                                    <form method="post" action="{Text::url('')}pluginmanager/delete/plugin/{$plugin['id']}" class="inline-block">
+                                        <input type="hidden" name="csrf_token" value="{$csrf_token}">
+                                        <button type="submit" onclick="return confirm('{Lang::T('Delete')}?')" class="btn btn-danger"><i class="glyphicon glyphicon-trash"></i> Delete</button>
+                                    </form>
+                                    {if $zipExt}
+                                        <form method="post" action="{Text::url('')}pluginmanager/install/plugin/{$plugin['id']}" class="inline-block">
+                                            <input type="hidden" name="csrf_token" value="{$csrf_token}">
+                                            <button type="submit" onclick="return confirm('Installing plugin will take some time to complete, do not close the page while it loading to install the plugin')" style="color: black;" class="btn btn-success"><i class="glyphicon glyphicon-circle-arrow-down"></i> Install</button>
+                                        </form>
+                                    {else}<button type="button" onclick="alert('PHP ZIP extension is not installed')" class="btn btn-success">Install</button>{/if}
                                 </div>
                             </div>
                         </div>
@@ -115,12 +117,12 @@
                                     </a>
                                     <a href="{$pg['github']}" target="_blank" style="color: black;" class="btn btn-info"><i
                                             class="glyphicon glyphicon-align-left"></i> Source</a>
-                                    <a {if $zipExt } href="{Text::url('')}pluginmanager/install/payment/{$pg['id']}"
-                                            onclick="return ask(this, 'Installing plugin will take some time to complete, do not close the page while it loading to install the plugin')"
-                                        {else} href="#" onclick="alert('PHP ZIP extension is not available')"
-                                        {/if}
-                                        style="color: black;" class="btn btn-success"><i
-                                            class="glyphicon glyphicon-circle-arrow-down"></i> Install</a>
+                                    {if $zipExt}
+                                        <form method="post" action="{Text::url('')}pluginmanager/install/payment/{$pg['id']}" class="inline-block">
+                                            <input type="hidden" name="csrf_token" value="{$csrf_token}">
+                                            <button type="submit" onclick="return confirm('Installing plugin will take some time to complete, do not close the page while it loading to install the plugin')" style="color: black;" class="btn btn-success"><i class="glyphicon glyphicon-circle-arrow-down"></i> Install</button>
+                                        </form>
+                                    {else}<button type="button" onclick="alert('PHP ZIP extension is not available')" class="btn btn-success">Install</button>{/if}
                                 </div>
                             </div>
                         </div>
@@ -150,12 +152,12 @@
                                     </a>
                                     <a href="{$dvc['github']}" target="_blank" style="color: black;" class="btn btn-info"><i
                                             class="glyphicon glyphicon-align-left"></i> Source</a>
-                                    <a {if $zipExt } href="{Text::url('')}pluginmanager/install/device/{$dvc['id']}"
-                                            onclick="return ask(this, 'Installing plugin will take some time to complete, do not close the page while it loading to install the plugin')"
-                                        {else} href="#" onclick="alert('PHP ZIP extension is not available')"
-                                        {/if}
-                                        style="color: black;" class="btn btn-success"><i
-                                            class="glyphicon glyphicon-circle-arrow-down"></i> Install</a>
+                                    {if $zipExt}
+                                        <form method="post" action="{Text::url('')}pluginmanager/install/device/{$dvc['id']}" class="inline-block">
+                                            <input type="hidden" name="csrf_token" value="{$csrf_token}">
+                                            <button type="submit" onclick="return confirm('Installing plugin will take some time to complete, do not close the page while it loading to install the plugin')" style="color: black;" class="btn btn-success"><i class="glyphicon glyphicon-circle-arrow-down"></i> Install</button>
+                                        </form>
+                                    {else}<button type="button" onclick="alert('PHP ZIP extension is not available')" class="btn btn-success">Install</button>{/if}
                                 </div>
                             </div>
                         </div>

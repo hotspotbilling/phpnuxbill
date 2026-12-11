@@ -42,7 +42,7 @@
                 <a href="javascript::history.back()" onclick="history.back()" class="btn btn-default btn-sm"><i
                         class="fa fa-arrow-left"></i> {Lang::T('Back')}</a>
                 <span class="nux-spacer"></span>
-                <a href="./update.php?step=4" class="btn btn-default btn-sm">{Lang::T('Update')} Database</a>
+                <a href="./update.php" class="btn btn-default btn-sm">{Lang::T('Update')} Database</a>
                 <a href="{Text::url('community#update')}" class="btn btn-primary btn-sm">{Lang::T('Update PHPNuxBill')}</a>
             </div>
             <div class="nux-error-help">

@@ -12,6 +12,29 @@ $ui->assign('_system_menu', 'logs');
 $action = $routes['1'];
 $ui->assign('_admin', $admin);
 
+function write_safe_csv($rows)
+{
+    $output = fopen('php://output', 'w');
+    if (!$output) {
+        return;
+    }
+    if (!empty($rows)) {
+        fputcsv($output, array_keys($rows[0]), ';', '"', '\\');
+    }
+    foreach ($rows as $row) {
+        $values = [];
+        foreach ($row as $value) {
+            $value = (string) $value;
+            if (preg_match('/^[=+@\-\t\r]/', $value)) {
+                $value = "'" . $value;
+            }
+            $values[] = $value;
+        }
+        fputcsv($output, $values, ';', '"', '\\');
+    }
+    fclose($output);
+}
+
 if (!in_array($admin['user_type'], ['SuperAdmin', 'Admin'])) {
     _alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
 }
@@ -27,7 +50,6 @@ switch ($action) {
             ->select('userid')
             ->select('ip')
             ->order_by_asc('id')->find_array();
-        $h = false;
         set_time_limit(-1);
         header('Pragma: public');
         header('Expires: 0');
@@ -35,19 +57,7 @@ switch ($action) {
         header("Content-type: text/csv");
         header('Content-Disposition: attachment;filename="activity-logs_' . date('Y-m-d_H_i') . '.csv"');
         header('Content-Transfer-Encoding: binary');
-        foreach ($logs as $log) {
-            $ks = [];
-            $vs = [];
-            foreach ($log as $k => $v) {
-                $ks[] = $k;
-                $vs[] = $v;
-            }
-            if (!$h) {
-                echo '"' . implode('";"', $ks) . "\"\n";
-                $h = true;
-            }
-            echo '"' . implode('";"', $vs) . "\"\n";
-        }
+        write_safe_csv($logs);
         break;
     case 'radius-csv':
         $logs = ORM::for_table('radpostauth')
@@ -57,7 +67,6 @@ switch ($action) {
             ->select('reply')
             ->select('authdate')
             ->order_by_asc('id')->find_array();
-        $h = false;
         set_time_limit(-1);
         header('Pragma: public');
         header('Expires: 0');
@@ -65,19 +74,7 @@ switch ($action) {
         header("Content-type: text/csv");
         header('Content-Disposition: attachment;filename="radius-logs_' . date('Y-m-d_H_i') . '.csv"');
         header('Content-Transfer-Encoding: binary');
-        foreach ($logs as $log) {
-            $ks = [];
-            $vs = [];
-            foreach ($log as $k => $v) {
-                $ks[] = $k;
-                $vs[] = $v;
-            }
-            if (!$h) {
-                echo '"' . implode('";"', $ks) . "\"\n";
-                $h = true;
-            }
-            echo '"' . implode('";"', $vs) . "\"\n";
-        }
+        write_safe_csv($logs);
         break;
 
     case 'message-csv':
@@ -90,7 +87,6 @@ switch ($action) {
             ->select('error_message')
             ->select('sent_at')
             ->order_by_asc('id')->find_array();
-        $h = false;
         set_time_limit(-1);
         header('Pragma: public');
         header('Expires: 0');
@@ -98,25 +94,17 @@ switch ($action) {
         header("Content-type: text/csv");
         header('Content-Disposition: attachment;filename="message-logs_' . date('Y-m-d_H_i') . '.csv"');
         header('Content-Transfer-Encoding: binary');
-        foreach ($logs as $log) {
-            $ks = [];
-            $vs = [];
-            foreach ($log as $k => $v) {
-                $ks[] = $k;
-                $vs[] = $v;
-            }
-            if (!$h) {
-                echo '"' . implode('";"', $ks) . "\"\n";
-                $h = true;
-            }
-            echo '"' . implode('";"', $vs) . "\"\n";
-        }
+        write_safe_csv($logs);
         break;
 
     case 'list':
         $q = (_post('q') ? _post('q') : _get('q'));
         $keep = _post('keep');
         if (!empty($keep)) {
+            $keep = filter_var($keep, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 3650]]);
+            if ($keep === false) {
+                r2(getUrl('logs/list/'), 'e', Lang::T('Retention period must be between 1 and 3650 days'));
+            }
             ORM::raw_execute("DELETE FROM tbl_logs WHERE UNIX_TIMESTAMP(date) < UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL $keep DAY))");
             r2(getUrl('logs/list/'), 's', "Delete logs older than $keep days");
         }

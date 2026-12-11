@@ -18,6 +18,29 @@ $db_user    = "root"; # Database Username
 $db_pass    = ""; # Database Password
 $db_name    = "phpnuxbill"; # Database Name
 
+// Set to true in config.php to disable plugin/device/payment gateway installation and deletion.
+$disable_plugin_installer = false;
+
+// Shared secret required by radius.php (FreeRADIUS REST calls).
+// Send it as header "X-Radius-Secret: <secret>" or "Authorization: Bearer <secret>".
+// On Live installs radius.php rejects ALL calls when neither this secret nor
+// $radius_rest_allowed_ips below is configured.
+// $radius_rest_secret = "change-me-long-random-string";
+// $radius_rest_allowed_ips = "127.0.0.1,10.0.0.5"; // FreeRADIUS server IPs
+
+// Optional pinned SHA-256 checksum for update.php downloads.
+// If unset, the SuperAdmin must supply the checksum in the updater form.
+// $update_sha256 = "64 hex characters";
+
+// Optional: fixed secret used to sign admin login cookies.
+// Leave unset and one is generated and stored in tbl_appconfig automatically.
+// $config['auth_secret'] = "";
+
+// Comma-separated list of origins allowed to call the API from a browser,
+// for example "https://admin.example.com,https://billing.example.com".
+// Leave empty (default) to send no cross-origin headers at all.
+$config['api_cors_origins'] = "";
+
 
 
 

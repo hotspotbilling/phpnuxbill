@@ -8,9 +8,13 @@
 try {
     require_once 'init.php';
 } catch (Throwable $e) {
-    die($e->getMessage() . '<br><pre>' . $e->getTraceAsString() . '</pre>');
+    error_log(sprintf("PHPNuxBill bootstrap exception: %s in %s:%d\n%s", $e->getMessage(), $e->getFile(), $e->getLine(), $e->getTraceAsString()));
+    http_response_code(500);
+    die('An internal error occurred. Please try again later.');
 } catch (Exception $e) {
-    die($e->getMessage() . '<br><pre>' . $e->getTraceAsString() . '</pre>');
+    error_log(sprintf("PHPNuxBill bootstrap exception: %s in %s:%d\n%s", $e->getMessage(), $e->getFile(), $e->getLine(), $e->getTraceAsString()));
+    http_response_code(500);
+    die('An internal error occurred. Please try again later.');
 }
 
 function _notify($msg, $type = 'e')
@@ -125,6 +129,23 @@ try {
         foreach ($menus as $k => $v) {
             $ui->assign('_MENU_' . $k, $v);
         }
+        // Snapshot the registered plugin endpoints before the registry is
+        // discarded, so system/controllers/plugin.php can enforce an allowlist
+        // instead of invoking arbitrary function names.
+        if (!isset($GLOBALS['plugin_entrypoints']) || !is_array($GLOBALS['plugin_entrypoints'])) {
+            $GLOBALS['plugin_entrypoints'] = [];
+        }
+        foreach ($menu_registered as $menu) {
+            if (!empty($menu['function']) && is_string($menu['function'])) {
+                $entry = ['admin' => !empty($menu['admin']), 'auth' => $menu['auth'] ?? []];
+                $fname = $menu['function'];
+                // An endpoint registered for both realms stays admin-restricted.
+                if (isset($GLOBALS['plugin_entrypoints'][$fname]) && $GLOBALS['plugin_entrypoints'][$fname]['admin']) {
+                    $entry['admin'] = true;
+                }
+                $GLOBALS['plugin_entrypoints'][$fname] = $entry;
+            }
+        }
         unset($menus, $menu_registered);
         include($sys_render);
     } else {
@@ -139,30 +160,36 @@ try {
         }
     }
 } catch (Throwable $e) {
-    Message::sendTelegram(
-        "Sistem Error.\n" .
-            $e->getMessage() . "\n" .
-            $e->getTraceAsString()
-    );
+    error_log(sprintf("PHPNuxBill exception: %s in %s:%d\n%s", $e->getMessage(), $e->getFile(), $e->getLine(), $e->getTraceAsString()));
+    if (function_exists('_log')) {
+        try {
+            _log('Unhandled exception; details recorded in the PHP error log', 'System');
+        } catch (Throwable $loggingError) {
+            error_log('PHPNuxBill database exception logging failed: ' . $loggingError->getMessage());
+        }
+    }
     if (empty($_SESSION['aid'])) {
         $ui->display('customer/error.tpl');
         die();
     }
-    $ui->assign("error_message", $e->getMessage() . '<br><pre>' . $e->getTraceAsString() . '</pre>');
+    $ui->assign("error_message", Lang::T('Sorry, the software failed to process the request, if it still happening, please tell'));
     $ui->assign("error_title", "PHPNuxBill Crash");
     $ui->display('admin/error.tpl');
     die();
 } catch (Exception $e) {
-    Message::sendTelegram(
-        "Sistem Error.\n" .
-            $e->getMessage() . "\n" .
-            $e->getTraceAsString()
-    );
+    error_log(sprintf("PHPNuxBill exception: %s in %s:%d\n%s", $e->getMessage(), $e->getFile(), $e->getLine(), $e->getTraceAsString()));
+    if (function_exists('_log')) {
+        try {
+            _log('Unhandled exception; details recorded in the PHP error log', 'System');
+        } catch (Throwable $loggingError) {
+            error_log('PHPNuxBill database exception logging failed: ' . $loggingError->getMessage());
+        }
+    }
     if (empty($_SESSION['aid'])) {
         $ui->display('customer/error.tpl');
         die();
     }
-    $ui->assign("error_message", $e->getMessage() . '<br><pre>' . $e->getTraceAsString() . '</pre>');
+    $ui->assign("error_message", Lang::T('Sorry, the software failed to process the request, if it still happening, please tell'));
     $ui->assign("error_title", "PHPNuxBill Crash");
     $ui->display('admin/error.tpl');
     die();

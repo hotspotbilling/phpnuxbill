@@ -125,14 +125,14 @@
                     <div class="form-group">
                         <label class="col-md-3 control-label">{Lang::T('Password')}</label>
                         <div class="col-md-9">
-                            <input type="password" class="form-control" id="password" name="password">
+                            <input type="password" class="form-control" id="password" maxlength="72" name="password">
                             <span class="help-block">{Lang::T('Keep Blank to do not change Password')}</span>
                         </div>
                     </div>
                     <div class="form-group">
                         <label class="col-md-3 control-label">{Lang::T('Password')}</label>
                         <div class="col-md-9">
-                            <input type="password" class="form-control" id="cpassword" name="cpassword"
+                            <input type="password" class="form-control" id="cpassword" name="cpassword" maxlength="72"
                                 placeholder="{Lang::T('Confirm Password')}">
                             <span class="help-block">{Lang::T('Keep Blank to do not change Password')}</span>
                         </div>
