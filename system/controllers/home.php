@@ -24,69 +24,140 @@ if (_post('home_action') === 'renewal') {
 }
 
 if (_post('send') == 'balance') {
-    if ($config['enable_balance'] == 'yes' && $config['allow_balance_transfer'] == 'yes') {
-        if ($user['status'] != 'Active') {
-            _alert(Lang::T('This account status') . ' : ' . Lang::T($user['status']), 'danger', "");
-        }
-        $target = ORM::for_table('tbl_customers')->where('username', _post('username'))->find_one();
-        if (!$target) {
-            r2(getUrl('home'), 'd', Lang::T('Username not found'));
-        }
-        $username = _post('username');
-        $balance = _post('balance');
-        if ($user['balance'] < $balance) {
-            r2(getUrl('home'), 'd', Lang::T('insufficient balance'));
-        }
-        if (!empty($config['minimum_transfer']) && intval($balance) < intval($config['minimum_transfer'])) {
-            r2(getUrl('home'), 'd', Lang::T('Minimum Transfer') . ' ' . Lang::moneyFormat($config['minimum_transfer']));
-        }
-        if ($user['username'] == $target['username']) {
-            r2(getUrl('home'), 'd', Lang::T('Cannot send to yourself'));
-        }
-        if (Balance::transfer($user['id'], $username, $balance)) {
-            //sender
-            $d = ORM::for_table('tbl_payment_gateway')->create();
-            $d->username = $user['username'];
-            $d->gateway = $target['username'];
-            $d->plan_id = 0;
-            $d->plan_name = 'Send Balance';
-            $d->routers_id = 0;
-            $d->routers = 'balance';
-            $d->price = $balance;
-            $d->payment_method = "Customer";
-            $d->payment_channel = "Balance";
-            $d->created_date = date('Y-m-d H:i:s');
-            $d->paid_date = date('Y-m-d H:i:s');
-            $d->expired_date = date('Y-m-d H:i:s');
-            $d->pg_url_payment = 'balance';
-            $d->status = 2;
-            $d->save();
-            //receiver
-            $d = ORM::for_table('tbl_payment_gateway')->create();
-            $d->username = $target['username'];
-            $d->gateway = $user['username'];
-            $d->plan_id = 0;
-            $d->plan_name = 'Receive Balance';
-            $d->routers_id = 0;
-            $d->routers = 'balance';
-            $d->payment_method = "Customer";
-            $d->payment_channel = "Balance";
-            $d->price = $balance;
-            $d->created_date = date('Y-m-d H:i:s');
-            $d->paid_date = date('Y-m-d H:i:s');
-            $d->expired_date = date('Y-m-d H:i:s');
-            $d->pg_url_payment = 'balance';
-            $d->status = 2;
-            $d->save();
-            //
-            Message::sendBalanceNotification($user, $target, $balance, ($user['balance'] - $balance), Lang::getNotifText('balance_send'), $config['user_notification_payment']);
-            Message::sendBalanceNotification($target, $user, $balance, ($target['balance'] + $balance), Lang::getNotifText('balance_received'), $config['user_notification_payment']);
-            Message::sendTelegram("#u$user[username] send balance to #u$target[username] \n" . Lang::moneyFormat($balance));
-            r2(getUrl('home'), 's', Lang::T('Sending balance success'));
-        }
-    } else {
+    if ($config['enable_balance'] != 'yes' || $config['allow_balance_transfer'] != 'yes') {
         r2(getUrl('home'), 'd', Lang::T('Failed, balance is not available'));
     }
+    if (!Csrf::check(_post('csrf_token'))) {
+        r2(getUrl('home'), 'e', Lang::T('Invalid or Expired CSRF Token'));
+    }
+    if ($user['status'] != 'Active') {
+        _alert(Lang::T('This account status') . ' : ' . Lang::T($user['status']), 'danger', "");
+    }
+
+    $targetName = trim((string) _post('username'));
+    if ($targetName === '') {
+        r2(getUrl('home'), 'd', Lang::T('Username not found'));
+    }
+    $target = ORM::for_table('tbl_customers')->where('username', $targetName)->find_one();
+    if (!$target) {
+        r2(getUrl('home'), 'd', Lang::T('Username not found'));
+    }
+    if ((int) $target['id'] === (int) $user['id'] || $targetName === $user['username']) {
+        r2(getUrl('home'), 'd', Lang::T('Cannot send to yourself'));
+    }
+
+    // Strict amount: digits with at most 2 decimals, matching decimal(15,2).
+    $rawBalance = $_POST['balance'] ?? '';
+    if (!is_string($rawBalance) || !preg_match('/\A[0-9]{1,9}(?:\.[0-9]{1,2})?\z/', $rawBalance)) {
+        r2(getUrl('home'), 'e', Lang::T('Invalid amount'));
+    }
+    $amountParts = explode('.', $rawBalance);
+    $amountCents = (int) $amountParts[0] * 100 + (int) str_pad($amountParts[1] ?? '', 2, '0');
+    $balance = $amountCents / 100;
+    if ($balance <= 0) {
+        r2(getUrl('home'), 'e', Lang::T('Invalid amount'));
+    }
+    // Hard cap for a single transfer, independent of the stored balance.
+    $maxTransfer = 1000000;
+    if ($balance > $maxTransfer) {
+        r2(getUrl('home'), 'e', Lang::T('Maximum transfer is') . ' ' . Lang::moneyFormat($maxTransfer));
+    }
+    if (!empty($config['minimum_transfer']) && $balance < (float) $config['minimum_transfer']) {
+        r2(getUrl('home'), 'd', Lang::T('Minimum Transfer') . ' ' . Lang::moneyFormat($config['minimum_transfer']));
+    }
+    if ((float) $user['balance'] < $balance) {
+        r2(getUrl('home'), 'd', Lang::T('insufficient balance'));
+    }
+
+    $db = ORM::get_db();
+    $senderBalance = 0;
+    $targetBalance = 0;
+    try {
+        $db->beginTransaction();
+        // Lock both rows in primary key order so concurrent transfers cannot overspend.
+        $stmt = $db->prepare('SELECT id, balance FROM tbl_customers WHERE id IN (?, ?) ORDER BY id FOR UPDATE');
+        $stmt->execute([(int) $user['id'], (int) $target['id']]);
+        $locked = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $locked[(int) $row['id']] = $row['balance'];
+        }
+        if (!isset($locked[(int) $user['id']], $locked[(int) $target['id']])) {
+            throw new RuntimeException('Customer no longer exists');
+        }
+        $toCents = static function ($value) {
+            $negative = substr((string) $value, 0, 1) === '-';
+            $parts = explode('.', ltrim((string) $value, '-'));
+            $cents = (int) $parts[0] * 100 + (int) str_pad($parts[1] ?? '', 2, '0');
+            return $negative ? -$cents : $cents;
+        };
+        $senderCents = $toCents($locked[(int) $user['id']]);
+        $targetCents = $toCents($locked[(int) $target['id']]);
+        $senderBalance = $senderCents / 100;
+        $targetBalance = $targetCents / 100;
+        if ($senderCents < $amountCents || $targetCents > 999999999999999 - $amountCents) {
+            throw new RuntimeException('Insufficient balance at commit time');
+        }
+        $amountSql = intdiv($amountCents, 100) . '.' . str_pad((string) ($amountCents % 100), 2, '0', STR_PAD_LEFT);
+        $stmt = $db->prepare('UPDATE tbl_customers SET balance = balance - ? WHERE id = ?');
+        $stmt->execute([$amountSql, (int) $user['id']]);
+        $stmt = $db->prepare('UPDATE tbl_customers SET balance = balance + ? WHERE id = ?');
+        $stmt->execute([$amountSql, (int) $target['id']]);
+        //sender
+        $d = ORM::for_table('tbl_payment_gateway')->create();
+        $d->username = $user['username'];
+        $d->gateway = $target['username'];
+        $d->plan_id = 0;
+        $d->plan_name = 'Send Balance';
+        $d->routers_id = 0;
+        $d->routers = 'balance';
+        $d->price = $amountSql;
+        $d->payment_method = "Customer";
+        $d->payment_channel = "Balance";
+        $d->created_date = date('Y-m-d H:i:s');
+        $d->paid_date = date('Y-m-d H:i:s');
+        $d->expired_date = date('Y-m-d H:i:s');
+        $d->pg_url_payment = 'balance';
+        $d->status = 2;
+        if (!$d->save()) {
+            throw new RuntimeException('Sender ledger write failed');
+        }
+        //receiver
+        $d = ORM::for_table('tbl_payment_gateway')->create();
+        $d->username = $target['username'];
+        $d->gateway = $user['username'];
+        $d->plan_id = 0;
+        $d->plan_name = 'Receive Balance';
+        $d->routers_id = 0;
+        $d->routers = 'balance';
+        $d->price = $amountSql;
+        $d->payment_method = "Customer";
+        $d->payment_channel = "Balance";
+        $d->created_date = date('Y-m-d H:i:s');
+        $d->paid_date = date('Y-m-d H:i:s');
+        $d->expired_date = date('Y-m-d H:i:s');
+        $d->pg_url_payment = 'balance';
+        $d->status = 2;
+        if (!$d->save()) {
+            throw new RuntimeException('Receiver ledger write failed');
+        }
+        $db->commit();
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        error_log('PHPNuxBill balance transfer failed: ' . $e->getMessage());
+        r2(getUrl('home'), 'e', Lang::T('Sending balance failed, no changes were made'));
+    }
+
+    // Notifications run after commit and may never undo the transfer.
+    try {
+        Message::sendBalanceNotification($user, $target, $balance, ($senderBalance - $balance), Lang::getNotifText('balance_send'), $config['user_notification_payment'] ?? '');
+        Message::sendBalanceNotification($target, $user, $balance, ($targetBalance + $balance), Lang::getNotifText('balance_received'), $config['user_notification_payment'] ?? '');
+        Message::sendTelegram("#u$user[username] send balance to #u$target[username] \n" . Lang::moneyFormat($balance));
+    } catch (Throwable $e) {
+        error_log('PHPNuxBill balance transfer notification failed: ' . $e->getMessage());
+    }
+    r2(getUrl('home'), 's', Lang::T('Sending balance success'));
 } else if (_post('send') == 'plan') {
     if ($user['status'] != 'Active') {
         _alert(Lang::T('This account status') . ' : ' . Lang::T($user['status']), 'danger', "");
@@ -327,6 +398,7 @@ if (!empty($_SESSION['nux-mac']) && !empty($_SESSION['nux-ip'] && !empty($_SESSI
 
 
 $widgets = ORM::for_table('tbl_widgets')->where("enabled", 1)->where('user', 'Customer')->order_by_asc("orders")->findArray();
+$ui->assign('csrf_token', Csrf::generateAndStoreToken());
 $count = count($widgets);
 for ($i = 0; $i < $count; $i++) {
     try{
@@ -345,7 +417,6 @@ for ($i = 0; $i < $count; $i++) {
 $ui->assign('widgets', $widgets);
 
 $ui->assign('code', alphanumeric(_get('code'), "-"));
-$ui->assign('csrf_token', Csrf::generateAndStoreToken());
 
 run_hook('view_customer_dashboard'); #HOOK
 $ui->display('customer/dashboard.tpl');

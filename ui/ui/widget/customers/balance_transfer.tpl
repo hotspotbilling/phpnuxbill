@@ -6,6 +6,7 @@
         </div>
         <div class="box-body p-0">
             <form method="post" onsubmit="return askConfirm()" role="form" action="{Text::url('home')}">
+                <input type="hidden" name="csrf_token" value="{$csrf_token|escape:'html'}">
                 <div class="form-group">
                     <div class="col-sm-5">
                         <input type="text" id="username" name="username" class="form-control" required
@@ -13,7 +14,7 @@
                     </div>
                     <div class="col-sm-5">
                         <input type="number" id="balance" name="balance" autocomplete="off" class="form-control"
-                            required placeholder="{Lang::T('Balance Amount')}">
+                            required step="0.01" min="0.01" max="1000000" placeholder="{Lang::T('Balance Amount')}">
                     </div>
                     <div class="form-group col-sm-2" align="center">
                         <button class="btn btn-success btn-block" id="sendBtn" type="submit" name="send"
