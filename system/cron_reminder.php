@@ -7,13 +7,35 @@
  * 0 7 * * * /usr/bin/php /var/www/system/cron_reminder.php
  **/
 
+// CLI-only: this script sends SMS/WhatsApp/email reminders. It must never
+// run from a web request.
+if (php_sapi_name() !== 'cli') {
+    http_response_code(403);
+    exit;
+}
+
 include "../init.php";
 
-$isCli = true;
-if (php_sapi_name() !== 'cli') {
-    $isCli = false;
-    echo "<pre>";
+// Single-instance lock so overlapping runs cannot double-send reminders.
+$lockFile = $CACHE_PATH . DIRECTORY_SEPARATOR . "cron_reminder.lock";
+if (!is_dir($CACHE_PATH)) {
+    echo "Directory '$CACHE_PATH' does not exist. Exiting...\n";
+    exit(1);
 }
+$lock = fopen($lockFile, 'c');
+if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
+    echo "Script is already running. Exiting...\n";
+    if ($lock !== false) {
+        fclose($lock);
+    }
+    exit(1);
+}
+register_shutdown_function(function () use ($lock) {
+    flock($lock, LOCK_UN);
+    fclose($lock);
+});
+
+$isCli = true; // guaranteed CLI by the guard at the top of this file
 
 $d = ORM::for_table('tbl_user_recharges')->where('status', 'on')->whereNotEqual('customer_id', '0')->find_many();
 

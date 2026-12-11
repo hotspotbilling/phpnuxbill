@@ -1,5 +1,12 @@
 <?php
 
+// CLI-only: this script expires customers, disconnects routers and debits
+// balances for auto-renewal. It must never run from a web request.
+if (php_sapi_name() !== 'cli') {
+    http_response_code(403);
+    exit;
+}
+
 include "../init.php";
 $lockFile = "$CACHE_PATH/router_monitor.lock";
 
@@ -22,11 +29,7 @@ if (!flock($lock, LOCK_EX | LOCK_NB)) {
 }
 
 
-$isCli = true;
-if (php_sapi_name() !== 'cli') {
-    $isCli = false;
-    echo "<pre>";
-}
+$isCli = true; // guaranteed CLI by the guard at the top of this file
 echo "PHP Time\t" . date('Y-m-d H:i:s') . "\n";
 $res = ORM::raw_execute('SELECT NOW() AS WAKTU;');
 $statement = ORM::get_last_statement();
@@ -159,7 +162,6 @@ if ($config['router_check']) {
         echo "No active routers found in the database.\n";
         flock($lock, LOCK_UN);
         fclose($lock);
-        unlink($lockFile);
         exit;
     }
 
@@ -243,7 +245,8 @@ if ($config['router_check']) {
 
 flock($lock, LOCK_UN);
 fclose($lock);
-unlink($lockFile);
+// Intentionally keep the lock file: unlinking it races with a concurrent
+// run that has just opened/created a new lock file.
 
 $timestampFile = "$UPLOAD_PATH/cron_last_run.txt";
 file_put_contents($timestampFile, time());

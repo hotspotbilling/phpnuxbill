@@ -3,17 +3,11 @@
     Deny from all
 </Files>
 
-<Files cron.php>
-    Order Allow,Deny
-    Allow from all
-</Files>
-
 <Files api.php>
     Order Allow,Deny
     Allow from all
 </Files>
 
-<Files cron_reminder.php>
-    Order Allow,Deny
-    Allow from all
-</Files>
+# cron.php and cron_reminder.php are CLI-only (they refuse non-CLI SAPIs)
+# and intentionally have NO web allowance here. On Nginx, mirror this file
+# with location rules -- see docs/security-web-server.md.
