@@ -30,6 +30,49 @@ header("Content-Type: application/json");
 
 include "init.php";
 
+// --- REST caller authentication -------------------------------------------
+// This endpoint mutates state (voucher redemption, accounting). It must not
+// be callable by unauthenticated clients. Configure ONE of:
+//   $radius_rest_secret        in config.php (preferred), or the
+//                              RADIUS_REST_SECRET environment variable, or
+//                              $config['radius_rest_secret'] in tbl_appconfig
+//   $radius_rest_allowed_ips   comma-separated IP allowlist in config.php /
+//                              tbl_appconfig (e.g. the FreeRADIUS server IP)
+// Callers send the secret as header "X-Radius-Secret: <secret>" or
+// "Authorization: Bearer <secret>" (FreeRADIUS REST `header` option).
+// Fail-closed on Live installs when neither is configured.
+$radiusRestSecret = '';
+if (!empty($radius_rest_secret)) {
+    $radiusRestSecret = (string)$radius_rest_secret;
+} elseif (!empty(getenv('RADIUS_REST_SECRET'))) {
+    $radiusRestSecret = (string)getenv('RADIUS_REST_SECRET');
+} elseif (!empty($config['radius_rest_secret'])) {
+    $radiusRestSecret = (string)$config['radius_rest_secret'];
+}
+$radiusAllowedIpsRaw = $radius_rest_allowed_ips ?? ($config['radius_rest_allowed_ips'] ?? '');
+$radiusAllowedIps = array_values(array_filter(array_map('trim', explode(',', (string)$radiusAllowedIpsRaw))));
+$providedRadiusSecret = (string)($_SERVER['HTTP_X_RADIUS_SECRET'] ?? '');
+if ($providedRadiusSecret === '' && !empty($_SERVER['HTTP_AUTHORIZATION']) && stripos((string)$_SERVER['HTTP_AUTHORIZATION'], 'Bearer ') === 0) {
+    $providedRadiusSecret = trim(substr((string)$_SERVER['HTTP_AUTHORIZATION'], 7));
+}
+$remoteIp = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+$radiusIpOk = empty($radiusAllowedIps) || in_array($remoteIp, $radiusAllowedIps, true);
+$radiusSecretOk = $radiusRestSecret !== '' && $providedRadiusSecret !== '' && hash_equals($radiusRestSecret, $providedRadiusSecret);
+$radiusAuthorized = false;
+if ($radiusRestSecret !== '') {
+    $radiusAuthorized = $radiusSecretOk && $radiusIpOk;
+} elseif (!empty($radiusAllowedIps)) {
+    $radiusAuthorized = $radiusIpOk;
+} elseif (($_app_stage ?? 'Live') !== 'Live') {
+    error_log('PHPNuxBill radius.php: accepting unauthenticated REST calls because no secret/IP allowlist is configured (non-Live stage)');
+    $radiusAuthorized = true;
+}
+if (!$radiusAuthorized) {
+    error_log('PHPNuxBill radius.php: rejected unauthenticated REST call from ' . ($remoteIp !== '' ? $remoteIp : 'unknown'));
+    header("HTTP/1.1 401 Unauthorized");
+    die(json_encode(['control:Auth-Type' => 'Reject', 'reply:Reply-Message' => 'Authentication failed']));
+}
+
 $action = $_SERVER['HTTP_X_FREERADIUS_SECTION'];
 if (empty($action)) {
     $action = _get('action');
@@ -77,7 +120,7 @@ try {
                                 $isVoucher = true;
                                 $password = $username;
                             } else {
-                                show_radius_result(['Reply-Message' => 'Username or Password is wrong'], 401);
+                                show_radius_result(['Reply-Message' => 'Authentication failed'], 401);
                             }
                         }
                     }
@@ -90,17 +133,21 @@ try {
                 } else if (empty($username) || empty($password)) {
                     show_radius_result([
                         "control:Auth-Type" => "Reject",
-                        "reply:Reply-Message" => 'Login invalid......'
+                        "reply:Reply-Message" => 'Authentication failed'
                     ], 401);
                 }
             }
-            if ($username == $password) {
+            if ((string)$username === (string)$password) {
                 $username = Text::alphanumeric($username, "-_.,");
                 $d = ORM::for_table('tbl_voucher')->whereRaw("BINARY code = ?", array($username))->find_one();
             } else {
                 $d = ORM::for_table('tbl_customers')->whereRaw("BINARY username = ? AND status = 'Active'", array($username))->find_one();
-                if ($d['password'] != $password) {
-                    if ($d['pppoe_password'] != $password) {
+                if ($d) {
+                    $storedPw = (string)($d['password'] ?? '');
+                    $storedPppoePw = (string)($d['pppoe_password'] ?? '');
+                    $pwOk = ($storedPw !== '' && hash_equals($storedPw, (string)$password))
+                        || ($storedPppoePw !== '' && hash_equals($storedPppoePw, (string)$password));
+                    if (!$pwOk) {
                         unset($d);
                     }
                 }
@@ -111,14 +158,14 @@ try {
             } else {
                 show_radius_result([
                     "control:Auth-Type" => "Reject",
-                    "reply:Reply-Message" => 'Login invalid......'
+                    "reply:Reply-Message" => 'Authentication failed'
                 ], 401);
             }
             break;
         case 'authorize':
             $username = _req('username');
             $password = _req('password');
-            $isVoucher = ($username == $password);
+            $isVoucher = ((string)$username === (string)$password);
             $CHAPassword = _req('CHAPassword');
             $CHAPchallenge = _req('CHAPchallenge');
             $isCHAP = false;
@@ -147,7 +194,7 @@ try {
                                 $isVoucher = true;
                                 $password = $inputUsername;
                             } else {
-                                show_radius_result(['Reply-Message' => 'Username or Password is wrong'], 401);
+                                show_radius_result(['Reply-Message' => 'Authentication failed'], 401);
                             }
                         }
                     }
@@ -160,7 +207,7 @@ try {
                 } else if (empty($username) || empty($password)) {
                     show_radius_result([
                         "control:Auth-Type" => "Reject",
-                        "reply:Reply-Message" => 'Login invalid......'
+                        "reply:Reply-Message" => 'Authentication failed'
                     ], 401);
                 }
             }
@@ -174,23 +221,24 @@ try {
                 }
             }
             if ($tur) {
-                if (!$isVoucher && !$isCHAP) {
+                // Voucher-shaped credentials (username == password, or empty
+                // password) only skip the password check for voucher-only
+                // recharges (customer_id = 0, username is the voucher code).
+                // For a real customer recharge they must still prove the
+                // account password -- otherwise knowing a username would be
+                // enough to authenticate with an empty/equal password.
+                $isVoucherOnly = $isVoucher && (int)($tur['customer_id'] ?? 0) === 0;
+                if (!$isVoucherOnly && !$isCHAP) {
                     $d = ORM::for_table('tbl_customers')->select('password')->select('pppoe_password')->whereRaw("BINARY username = ? AND status = 'Active'", array($username))->find_one();
-                    if ($d) {
-                        if ($d['password'] != $password) {
-                            if ($d['pppoe_password'] != $password) {
-                                show_radius_result(['Reply-Message' => 'Username or Password is wrong'], 401);
-                            }
-                        }
-                    } else {
+                    if (!$d) {
                         $d = ORM::for_table('tbl_customers')->select('password')->select('pppoe_password')->whereRaw("BINARY pppoe_username = ? AND status = 'Active'", array($username))->find_one();
-                        if ($d) {
-                            if ($d['password'] != $password) {
-                                if ($d['pppoe_password'] != $password) {
-                                    show_radius_result(['Reply-Message' => 'Username or Password is wrong'], 401);
-                                }
-                            }
-                        }
+                    }
+                    $storedPw = $d ? (string)($d['password'] ?? '') : '';
+                    $storedPppoePw = $d ? (string)($d['pppoe_password'] ?? '') : '';
+                    $pwOk = ($storedPw !== '' && hash_equals($storedPw, (string)$password))
+                        || ($storedPppoePw !== '' && hash_equals($storedPppoePw, (string)$password));
+                    if (!$pwOk) {
+                        show_radius_result(['control:Auth-Type' => 'Reject', 'reply:Reply-Message' => 'Authentication failed'], 401);
                     }
                 }
                 process_radiust_rest($tur, $code);
@@ -208,19 +256,19 @@ try {
                                 if ($tur) {
                                     process_radiust_rest($tur, $code);
                                 } else {
-                                    show_radius_result(['Reply-Message' => 'Voucher activation failed'], 401);
+                                    show_radius_result(['Reply-Message' => 'Authentication failed'], 401);
                                 }
                             } else {
-                                show_radius_result(['Reply-Message' => 'Voucher activation failed.'], 401);
+                                show_radius_result(['Reply-Message' => 'Authentication failed'], 401);
                             }
                         } else {
-                            show_radius_result(['Reply-Message' => 'Voucher Expired...'], 401);
+                            show_radius_result(['Reply-Message' => 'Authentication failed'], 401);
                         }
                     } else {
-                        show_radius_result(['Reply-Message' => 'Invalid Voucher..'], 401);
+                        show_radius_result(['Reply-Message' => 'Authentication failed'], 401);
                     }
                 } else {
-                    show_radius_result(['Reply-Message' => 'Internet Plan Expired..'], 401);
+                    show_radius_result(['Reply-Message' => 'Authentication failed'], 401);
                 }
             }
             break;
@@ -229,7 +277,7 @@ try {
             if (empty($username)) {
                 show_radius_result([
                     "control:Auth-Type" => "Reject",
-                    "reply:Reply-Message" => 'Username empty'
+                    "reply:Reply-Message" => 'Authentication failed'
                 ], 200);
                 die();
             }
@@ -282,7 +330,7 @@ try {
                         $attrs['reply:Mikrotik-Total-Limit'] = Text::convertDataUnit($plan['data_limit'], $plan['data_unit']) - $totalUsage;
                         if ($attrs['reply:Mikrotik-Total-Limit'] < 0) {
                             $attrs['reply:Mikrotik-Total-Limit'] = 0;
-                            show_radius_result(["control:Auth-Type" => "Reject", 'Reply-Message' => 'You have exceeded your data limit.'], 401);
+                            show_radius_result(["control:Auth-Type" => "Reject", 'Reply-Message' => 'Authentication failed'], 401);
                         }
                     }
                 }
@@ -301,16 +349,16 @@ try {
             $e->getMessage() . "\n" .
             $e->getTraceAsString()
     );
-    show_radius_result(['Reply-Message' => 'Command Failed : ' . $action], 401);
+    show_radius_result(['Reply-Message' => 'Authentication failed'], 401);
 } catch (Exception $e) {
     Message::sendTelegram(
         "Sistem Error.\n" .
             $e->getMessage() . "\n" .
             $e->getTraceAsString()
     );
-    show_radius_result(['Reply-Message' => 'Command Failed : ' . $action], 401);
+    show_radius_result(['Reply-Message' => 'Authentication failed'], 401);
 }
-show_radius_result(['Reply-Message' => 'Invalid Command : ' . $action], 401);
+show_radius_result(['Reply-Message' => 'Authentication failed'], 401);
 
 function process_radiust_rest($tur, $code)
 {
@@ -328,9 +376,9 @@ function process_radiust_rest($tur, $code)
     // Check if user reached shared_users limit, Hotspot only, and current IP is not already active
     if ($plan['type'] == 'Hotspot' && count($USRon) >= (int)$plan['shared_users'] && !in_array(_post('framedIPAddress'), $ips, true)) {
         if ((int)$plan['shared_users'] == 1) {
-            show_radius_result(["control:Auth-Type" => "Reject", 'Reply-Message' => 'You are already logged in from another location, Please wait for 5 minutes.'], 401);
+            show_radius_result(["control:Auth-Type" => "Reject", 'Reply-Message' => 'Authentication failed'], 401);
         } else {
-            show_radius_result(["control:Auth-Type" => "Reject", 'Reply-Message' => 'You have reached your shared device limit, Please disconnect other devices and try again.'], 401);
+            show_radius_result(["control:Auth-Type" => "Reject", 'Reply-Message' => 'Authentication failed'], 401);
         }
     }
 
@@ -359,7 +407,7 @@ function process_radiust_rest($tur, $code)
     if ($timeexp < time()) {
         show_radius_result([
             "control:Auth-Type" => "Reject",
-            "reply:Reply-Message" => "Sorry, your account's active period has expired (" . $tur['expiration'] . ")"
+            "reply:Reply-Message" => "Authentication failed"
         ], 401);
         exit;
     }
@@ -389,7 +437,7 @@ function process_radiust_rest($tur, $code)
             $attrs['reply:Mikrotik-Total-Limit'] = Text::convertDataUnit($plan['data_limit'], $plan['data_unit']) - $totalUsage;
             if ($attrs['reply:Mikrotik-Total-Limit'] < 0) {
                 $attrs['reply:Mikrotik-Total-Limit'] = 0;
-                show_radius_result(["control:Auth-Type" => "Accept", 'Reply-Message' => 'You have exceeded your data limit.'], 401);
+                show_radius_result(["control:Auth-Type" => "Accept", 'Reply-Message' => 'Authentication failed'], 401);
             }
         }
         if ($plan['limit_type'] == "Time_Limit") {

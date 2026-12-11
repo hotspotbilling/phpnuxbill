@@ -63,10 +63,23 @@ class Password
      * @return bool
      */
     public static function chap_verify($realPassword, $CHAPassword, $CHAPChallenge){
-        $CHAPassword = substr($CHAPassword, 2);
+        $CHAPassword = (string)$CHAPassword;
+        $CHAPChallenge = (string)$CHAPChallenge;
+        if (strlen($CHAPassword) < 34 || strlen($CHAPChallenge) < 18) {
+            return false;
+        }
         $chapid = substr($CHAPassword, 0, 2);
-        $result = hex2bin($chapid) . $realPassword . hex2bin(substr($CHAPChallenge, 2));
-        $response = $chapid . md5($result);
-        return ($response == $CHAPassword);
+        $receivedHash = substr($CHAPassword, 2);
+        $challengeHex = substr($CHAPChallenge, 2);
+        if (!ctype_xdigit($chapid) || !ctype_xdigit($challengeHex) || !ctype_xdigit($receivedHash)) {
+            return false;
+        }
+        $idBin = hex2bin($chapid);
+        $challengeBin = hex2bin($challengeHex);
+        if ($idBin === false || $challengeBin === false) {
+            return false;
+        }
+        $response = $chapid . md5($idBin . (string)$realPassword . $challengeBin);
+        return hash_equals($response, $CHAPassword);
     }
 }
