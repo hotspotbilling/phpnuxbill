@@ -6,6 +6,10 @@
  **/
 
 //error_reporting (0);
+if (file_exists(__DIR__ . '/../config.php')) {
+    http_response_code(403);
+    exit('The installer is disabled because config.php already exists. Remove install/ after setup.');
+}
 $appurl = $_POST['appurl'];
 $db_host = $_POST['dbhost'];
 $db_user = $_POST['dbuser'];
@@ -37,16 +41,16 @@ define("APP_URL", $protocol . $host . $baseDir);
 $_app_stage = "Live";
 
 // Database PHPNuxBill
-$db_host	    = "' . $db_host . '";
-$db_user        = "' . $db_user . '";
-$db_pass    	= "' . $db_pass . '";
-$db_name	    = "' . $db_name . '";
+$db_host	    = ' . var_export($db_host, true) . ';
+$db_user        = ' . var_export($db_user, true) . ';
+$db_pass    	= ' . var_export($db_pass, true) . ';
+$db_name	    = ' . var_export($db_name, true) . ';
 
 // Database Radius
-$radius_host	    = "' . $db_host . '";
-$radius_user        = "' . $db_user . '";
-$radius_pass    	= "' . $db_pass . '";
-$radius_name	    = "' . $db_name . '";
+$radius_host	    = ' . var_export($db_host, true) . ';
+$radius_user        = ' . var_export($db_user, true) . ';
+$radius_pass    	= ' . var_export($db_pass, true) . ';
+$radius_name	    = ' . var_export($db_name, true) . ';
 
 if($_app_stage!="Live"){
     error_reporting(E_ERROR);
@@ -68,10 +72,10 @@ define("APP_URL", $protocol . $host . $baseDir);
 $_app_stage = "Live";
 
 // Database PHPNuxBill
-$db_host	    = "' . $db_host . '";
-$db_user        = "' . $db_user . '";
-$db_pass	    = "' . $db_pass . '";
-$db_name	    = "' . $db_name . '";
+$db_host	    = ' . var_export($db_host, true) . ';
+$db_user        = ' . var_export($db_user, true) . ';
+$db_pass	    = ' . var_export($db_pass, true) . ';
+$db_name	    = ' . var_export($db_name, true) . ';
 
 if($_app_stage!="Live"){
     error_reporting(E_ERROR);
@@ -83,8 +87,8 @@ if($_app_stage!="Live"){
     ini_set("display_startup_errors", 0);
 }';
     }
-    $wConfig = "../config.php";
-    $fh = fopen($wConfig, 'w') or die("Can't create config file, your server does not support 'fopen' function,
+    $wConfig = __DIR__ . '/../config.php';
+    $fh = fopen($wConfig, 'x') or die("Can't create config file because it already exists or is not writable.
 	please create a file named - config.php with following contents- <br/>$input");
     fwrite($fh, $input);
     fclose($fh);
