@@ -21,6 +21,10 @@ $db_name    = "phpnuxbill"; # Database Name
 // Set to true in config.php to disable plugin/device/payment gateway installation and deletion.
 $disable_plugin_installer = false;
 
+// Optional: fixed secret used to sign admin login cookies.
+// Leave unset and one is generated and stored in tbl_appconfig automatically.
+// $config['auth_secret'] = "";
+
 
 
 

@@ -77,6 +77,9 @@ switch ($do) {
             if ($d) {
                 $d_pass = $d['password'];
                 if (Password::_verify($password, $d_pass) == true) {
+                    if (!$isApi && session_status() === PHP_SESSION_ACTIVE) {
+                        session_regenerate_id(true);
+                    }
                     $_SESSION['aid'] = $d['id'];
                     $token = Admin::setCookie($d['id']);
                     $d->last_login = date('Y-m-d H:i:s');
