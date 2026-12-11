@@ -713,8 +713,9 @@ switch ($action) {
         if (Validator::Length($fullname, 45, 2) == false) {
             $msg .= Lang::T('Full Name should be between 3 to 45 characters') . '<br>';
         }
-        if (!Validator::Length($password, 1000, 5)) {
-            $msg .= Lang::T('Password should be minimum 6 characters') . '<br>';
+        // Validator::Length() bounds are exclusive: 73 means at most 72 bytes (bcrypt limit).
+        if (!Validator::Length($password, 73, 5)) {
+            $msg .= Lang::T('Password must be 6 to 72 characters') . '<br>';
         }
 
         $d = ORM::for_table('tbl_users')->where('username', $username)->find_one();
@@ -786,8 +787,9 @@ switch ($action) {
             $msg .= Lang::T('Full Name should be between 3 to 45 characters') . '<br>';
         }
         if ($password != '') {
-            if (!Validator::Length($password, 1000, 5)) {
-                $msg .= Lang::T('Password should be minimum 6 characters') . '<br>';
+            // Validator::Length() bounds are exclusive: 73 means at most 72 bytes (bcrypt limit).
+            if (!Validator::Length($password, 73, 5)) {
+                $msg .= Lang::T('Password must be 6 to 72 characters') . '<br>';
             }
             if ($password != $cpassword) {
                 $msg .= Lang::T('Passwords does not match') . '<br>';
@@ -932,8 +934,8 @@ switch ($action) {
                 if (Password::_verify($password, $d_pass) == true) {
                     $npass = _post('npass');
                     $cnpass = _post('cnpass');
-                    if (!Validator::Length($npass, 15, 5)) {
-                        r2(getUrl('settings/change-password'), 'e', 'New Password must be 6 to 14 character');
+                    if (!Validator::Length($npass, 73, 5)) {
+                        r2(getUrl('settings/change-password'), 'e', Lang::T('New Password must be 6 to 72 characters'));
                     }
                     if ($npass != $cnpass) {
                         r2(getUrl('settings/change-password'), 'e', 'Both Password should be same');

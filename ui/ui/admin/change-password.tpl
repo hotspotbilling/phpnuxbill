@@ -16,13 +16,13 @@
 							<div class="form-group">
 								<label class="col-md-2 control-label">{Lang::T('New Password')}</label>
 								<div class="col-md-6">
-									<input type="password" class="form-control" id="npass" name="npass">
+									<input type="password" class="form-control" id="npass" name="npass" maxlength="72">
 								</div>
 							</div>
 							<div class="form-group">
 								<label class="col-md-2 control-label">{Lang::T('Confirm New Password')}</label>
 								<div class="col-md-6">
-									<input type="password" class="form-control" id="cnpass" name="cnpass">
+									<input type="password" class="form-control" id="cnpass" name="cnpass" maxlength="72">
 								</div>
 							</div>
 
