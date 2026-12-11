@@ -1000,6 +1000,7 @@ switch ($action) {
                 $tables[$row['Name']]['rows'] = ORM::for_table($row["Name"])->count();
                 $tables[$row['Name']]['name'] = $row["Name"];
             }
+            $ui->assign('csrf_token', Csrf::generateAndStoreToken());
             $ui->assign('tables', $tables);
             run_hook('view_database'); #HOOK
             $ui->display('admin/settings/dbstatus.tpl');
@@ -1013,7 +1014,19 @@ switch ($action) {
         if (!in_array($admin['user_type'], ['SuperAdmin'])) {
             _alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
         }
-        $tables = $_POST['tables'];
+        if (!Csrf::check(_post('csrf_token'))) {
+            r2(getUrl('settings/dbstatus'), 'e', Lang::T('Invalid or Expired CSRF Token'));
+        }
+        $tables = $_POST['tables'] ?? [];
+        $availableTables = [];
+        foreach (ORM::get_db()->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN) as $tableName) {
+            if (strpos($tableName, 'tbl_') === 0) {
+                $availableTables[] = $tableName;
+            }
+        }
+        if (!is_array($tables) || array_diff($tables, $availableTables)) {
+            r2(getUrl('settings/dbstatus'), 'e', Lang::T('Invalid table selection'));
+        }
         set_time_limit(-1);
         header('Pragma: public');
         header('Expires: 0');
@@ -1036,116 +1049,71 @@ switch ($action) {
 		if (!in_array($admin['user_type'], ['SuperAdmin'])) {
 			_alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
 		}
-		if (file_exists($_FILES['json']['tmp_name'])) {
-			set_time_limit(0);
-			ini_set('memory_limit', '-1');
-			ob_implicit_flush(true);
-			ob_end_flush();
-
-			$suc = 0;
-			$fal = 0;
-			$json = json_decode(file_get_contents($_FILES['json']['tmp_name']), true);
-
-			$batch_size = 500;
-
-			try {
-				ORM::raw_execute("SET FOREIGN_KEY_CHECKS=0;");
-			} catch (Throwable $e) {
-			} catch (Exception $e) {
-			}
-			try {
-				ORM::raw_execute("SET GLOBAL FOREIGN_KEY_CHECKS=0;");
-			} catch (Throwable $e) {
-			} catch (Exception $e) {
-			}
-
-			foreach ($json as $table => $records) {
-				ORM::raw_execute("TRUNCATE $table;");
-
-				$batch_data = [];
-				$columns = [];
-
-				if (!empty($records)) {
-					$columns = array_keys(reset($records));
-				}
-
-				$current_record_count = 0;
-
-				foreach ($records as $rec) {
-					$batch_data[] = $rec;
-					$current_record_count++;
-
-					if (count($batch_data) >= $batch_size) {
-						try {
-							$values_placeholder = [];
-							$params = [];
-							foreach ($batch_data as $batch_rec) {
-								$record_values = [];
-								foreach ($columns as $col) {
-									$record_values[] = '?';
-									$params[] = $batch_rec[$col] ?? null;
-								}
-								$values_placeholder[] = '(' . implode(', ', $record_values) . ')';
-							}
-
-							if (!empty($values_placeholder)) {
-								$sql = "INSERT INTO $table (" . implode(', ', $columns) . ") VALUES " . implode(', ', $values_placeholder) . ";";
-								ORM::raw_execute($sql, $params);
-								$suc += count($batch_data);
-							}
-						} catch (Throwable $e) {
-							$fal += count($batch_data);
-						} catch (Exception $e) {
-							$fal += count($batch_data);
-						}
-						$batch_data = [];
-					}
-				}
-
-				if (!empty($batch_data)) {
-					try {
-						$values_placeholder = [];
-						$params = [];
-						foreach ($batch_data as $batch_rec) {
-							$record_values = [];
-							foreach ($columns as $col) {
-								$record_values[] = '?';
-								$params[] = $batch_rec[$col] ?? null;
-							}
-							$values_placeholder[] = '(' . implode(', ', $record_values) . ')';
-						}
-
-						if (!empty($values_placeholder)) {
-							$sql = "INSERT INTO $table (" . implode(', ', $columns) . ") VALUES " . implode(', ', $values_placeholder) . ";";
-							ORM::raw_execute($sql, $params);
-							$suc += count($batch_data);
-						}
-					} catch (Throwable $e) {
-						$fal += count($batch_data);
-					} catch (Exception $e) {
-						$fal += count($batch_data);
-					}
-					$batch_data = [];
-				}
-			}
-
-			try {
-				ORM::raw_execute("SET FOREIGN_KEY_CHECKS=1;");
-			} catch (Throwable $e) {
-			} catch (Exception $e) {
-			}
-			try {
-				ORM::raw_execute("SET GLOBAL FOREIGN_KEY_CHECKS=1;");
-			} catch (Throwable $e) {
-			} catch (Exception $e) {
-			}
-
-			if (file_exists($_FILES['json']['tmp_name']))
-				unlink($_FILES['json']['tmp_name']);
-			r2(getUrl('settings/dbstatus'), 's', "Restored $suc success $fal failed");
-		} else {
-			r2(getUrl('settings/dbstatus'), 'e', 'Upload failed');
+		if (!Csrf::check(_post('csrf_token'))) {
+			r2(getUrl('settings/dbstatus'), 'e', Lang::T('Invalid or Expired CSRF Token'));
 		}
+		$upload = $_FILES['json'] ?? null;
+		$maxBackupBytes = 50 * 1024 * 1024;
+		if (!$upload || $upload['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($upload['tmp_name'])) {
+			r2(getUrl('settings/dbstatus'), 'e', Lang::T('Upload failed'));
+		}
+		if ($upload['size'] <= 0 || $upload['size'] > $maxBackupBytes) {
+			r2(getUrl('settings/dbstatus'), 'e', Lang::T('Backup file must be no larger than 50 MB'));
+		}
+		$backupText = file_get_contents($upload['tmp_name']);
+		$json = json_decode($backupText, true);
+		if (json_last_error() !== JSON_ERROR_NONE || !is_array($json) || !$json) {
+			r2(getUrl('settings/dbstatus'), 'e', Lang::T('Invalid backup JSON'));
+		}
+		$schema = [];
+		foreach (ORM::get_db()->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN) as $tableName) {
+			if (strpos($tableName, 'tbl_') === 0) {
+				$schema[$tableName] = array_column(ORM::get_db()->query('SHOW COLUMNS FROM `' . str_replace('`', '``', $tableName) . '`')->fetchAll(PDO::FETCH_ASSOC), 'Field');
+			}
+		}
+		foreach ($json as $table => $records) {
+			if (!is_string($table) || !isset($schema[$table]) || !is_array($records)) {
+				r2(getUrl('settings/dbstatus'), 'e', Lang::T('Backup contains an unknown table or invalid records'));
+			}
+			foreach ($records as $record) {
+				if (!is_array($record) || !$record || array_diff(array_keys($record), $schema[$table])) {
+					r2(getUrl('settings/dbstatus'), 'e', Lang::T('Backup contains invalid columns or records'));
+				}
+				foreach ($record as $value) {
+					if (!is_scalar($value) && $value !== null) {
+						r2(getUrl('settings/dbstatus'), 'e', Lang::T('Backup contains invalid values'));
+					}
+				}
+			}
+		}
+		$db = ORM::get_db();
+		$suc = 0;
+		try {
+			$db->beginTransaction();
+			$db->exec('SET FOREIGN_KEY_CHECKS=0');
+			foreach (array_keys($json) as $table) {
+				$db->exec('DELETE FROM `' . str_replace('`', '``', $table) . '`');
+			}
+			foreach ($json as $table => $records) {
+				foreach ($records as $record) {
+					$columns = array_keys($record);
+					$quotedColumns = array_map(static function ($column) { return '`' . str_replace('`', '``', $column) . '`'; }, $columns);
+					$sql = 'INSERT INTO `' . str_replace('`', '``', $table) . '` (' . implode(',', $quotedColumns) . ') VALUES (' . implode(',', array_fill(0, count($columns), '?')) . ')';
+					$db->prepare($sql)->execute(array_values($record));
+					$suc++;
+				}
+			}
+			$db->commit();
+		} catch (Throwable $e) {
+			if ($db->inTransaction()) {
+				$db->rollBack();
+			}
+			error_log('PHPNuxBill database restore failed: ' . $e->getMessage());
+			r2(getUrl('settings/dbstatus'), 'e', Lang::T('Database restore failed; no changes were committed'));
+		} finally {
+			$db->exec('SET FOREIGN_KEY_CHECKS=1');
+		}
+		r2(getUrl('settings/dbstatus'), 's', "Restored $suc records successfully");
 		break;
     case 'language':
         if (!in_array($admin['user_type'], ['SuperAdmin', 'Admin'])) {
