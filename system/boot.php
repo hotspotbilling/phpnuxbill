@@ -329,12 +329,16 @@ if ($handler == '') {
     $handler = 'default';
 }
 try {
-    if (!empty($_GET['uid'])) {
+    // the payment link sent in messages and invoices (home&recharge=…&uid=token) signs its customer in. Taken on that page
+    // only, and never over a customer already signed in here, by session or remember-me cookie (User::getID() reads both, so
+    // it runs first), so a link someone else sends cannot switch the account in use
+    if (!empty($_GET['uid']) && is_string($_GET['uid']) && $handler === 'home' && isset($_GET['recharge']) && !User::getID()) {
         $_COOKIE['uid'] = $_GET['uid'];
     }
     $admin = Admin::_info();
-    $sys_render = $root_path . File::pathFixer('system/controllers/' . $handler . '.php');
-    if (file_exists($sys_render)) {
+    // a controller name only (letters, digits, _ and -): a backslash would climb out of the folder on Windows, where it is a separator
+    $sys_render = preg_match('/^[A-Za-z0-9_-]+$/', (string) $handler) ? $root_path . File::pathFixer('system/controllers/' . $handler . '.php') : '';
+    if ($sys_render !== '' && file_exists($sys_render)) {
         $menus = array();
         // "name" => $name,
         // "admin" => $admin,

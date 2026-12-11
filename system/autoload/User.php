@@ -75,9 +75,11 @@ class User
     public static function revokeCookies($uid)
     {
         @file_put_contents(self::revokeFile($uid), (string) time(), LOCK_EX);
-        if (random_int(1, 100) === 1) { // forget revocations older than the longest cookie
+        // forget revocations now and then, once older than the longest token they can cancel: an API token (90 days, system/api.php)
+        // outlives a cookie (30 days), and one whose revocation was forgotten would work again
+        if (random_int(1, 100) === 1) {
             foreach (glob(dirname(self::revokeFile(0)) . DIRECTORY_SEPARATOR . '*.txt') ?: [] as $f) {
-                if (time() - (int) @filemtime($f) > 86400 * 31) {
+                if (time() - (int) @filemtime($f) > 86400 * 100) {
                     @unlink($f);
                 }
             }
@@ -244,12 +246,10 @@ class User
     public static function generateToken($uid, $validDays = 30)
     {
         global $db_pass;
-        if ($validDays >= 30) {
-            $time = time();
-        } else {
-            // for customer, deafult expired is 30 days
-            $time = strtotime('+ ' . (30 - $validDays) . ' days');
-        }
+        // the time is when the token was made: it lasts 30 days from then, and a sign-out or password change ends it (they end the
+        // tokens made before them). $validDays is no longer used: a time set in the future made a token last up to 59 days and
+        // outlive every sign-out, and one set in the past would be ended by a sign-out made before it was given
+        $time = time();
 
         return [
             'time' => $time,

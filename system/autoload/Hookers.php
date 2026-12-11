@@ -165,8 +165,8 @@ function plugin_route_access($function)
 function plugin_route_access_path($path)
 {
     global $route_registered;
-    // sections compared as typed (see register_route): an address that differs only in case is not under the path route, and
-    // gets the function's own access
+    // sections compared as typed (see register_route). An address under a path route only when case is ignored (fn/ADMIN
+    // for a declared fn/admin) gives 'refuse': it is not that route's page, and the function's own access may be looser
     // a trailing "/" (plugin/acme/portal/) is the same page; an empty segment inside the path is not under any path route
     $path = plugin_route_key($path);
     if (strpos($path, '//') !== false) { // looked for before trimming: "fn/portal//" has an empty segment
@@ -178,16 +178,23 @@ function plugin_route_access_path($path)
     }
     $best = null;
     $bestLen = -1;
+    $foldedLen = -1; // the longest declared path the address is under with case ignored
+    $lower = strtolower($path);
     foreach ((array) $route_registered as $declared => $access) {
-        if (strpos($declared, '/') === false || strlen($declared) <= $bestLen) {
+        if (strpos($declared, '/') === false) {
             continue;
         }
-        if ($path === $declared || strpos($path, $declared . '/') === 0) {
+        $len = strlen($declared);
+        $folded = strtolower($declared);
+        if ($len > $foldedLen && ($lower === $folded || strpos($lower, $folded . '/') === 0)) {
+            $foldedLen = $len;
+        }
+        if ($len > $bestLen && ($path === $declared || strpos($path, $declared . '/') === 0)) {
             $best = $access;
-            $bestLen = strlen($declared);
+            $bestLen = $len;
         }
     }
-    return $best;
+    return $foldedLen > $bestLen ? 'refuse' : $best;
 }
 
 /**

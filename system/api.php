@@ -98,6 +98,9 @@ if (!empty($token)) {
             showResult(false, Lang::T("Token is invalid"));
         }
         list($tipe, $uid, $time, $sha1) = $tokenParts;
+        if (!ctype_digit((string) $uid) || !ctype_digit((string) $time)) {
+            showResult(false, Lang::T("Token is invalid"));
+        }
         if ($tipe !== 'a' && $tipe !== 'c') {
             showResult(false, Lang::T("Unknown Token"), [], ['login' => true]);
         }
@@ -108,15 +111,15 @@ if (!empty($token)) {
             showResult(false, Lang::T("Token is invalid"));
         }
 
-        #cek token expiration
-        // 3 bulan
-        if ($time != 0 && time() - $time > 7776000) {
+        // a token lasts 3 months from its issue time. One with time 0 (made outside the app) would never end and could never be
+        // signed out, so it is refused: the API key is the lasting credential
+        if ((int) $time === 0 || time() - (int) $time > 7776000) {
             showResult(false, Lang::T("Token Expired"), [], ['login' => true]);
         }
 
-        // a staff token from before a password change (or a logout of that very sign-in) is no longer good;
-        // a token made outside the app with time 0 has no issue time to compare
-        if ($tipe == 'a' && (int) $time > 0 && Admin::cookieRevoked($uid, (int) $time)) {
+        // a token from before a password change, a reset or a logout is no longer good, a staff one or a customer one
+        $revoked = $tipe == 'a' ? Admin::cookieRevoked($uid, (int) $time) : User::cookieRevoked($uid, (int) $time);
+        if ($revoked) {
             showResult(false, Lang::T("Token is invalid"), [], ['login' => true]);
         }
 
@@ -159,8 +162,9 @@ if (!empty($token)) {
 }
 
 try {
-    $sys_render = File::pathFixer($root_path . 'system/controllers/' . $handler . '.php');
-    if (file_exists($sys_render)) {
+    // a controller name only (letters, digits, _ and -): a backslash would climb out of the folder on Windows, where it is a separator
+    $sys_render = preg_match('/^[A-Za-z0-9_-]+$/', (string) $handler) ? File::pathFixer($root_path . 'system/controllers/' . $handler . '.php') : '';
+    if ($sys_render !== '' && file_exists($sys_render)) {
         include($sys_render);
         showResult(true, $req, $ui->getAll());
     } else {

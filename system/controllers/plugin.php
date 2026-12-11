@@ -33,7 +33,8 @@ if ($pluginRunnable) {
     // is the same page and stays allowed)
     $emptySegment = strpos($routePath, '//') !== false; // looked for before any trimming: "fn/admin//" is refused too
     $routeAccess = $emptySegment ? null : (plugin_route_access_path($routePath) ?? plugin_route_access($pluginFunction));
-    if ($emptySegment) {
+    // a section spelt in another case than a declared path route (plugin/acme/ADMIN for acme/admin) is refused the same way
+    if ($emptySegment || $routeAccess === 'refuse') {
         $pluginRunnable = false;
     } elseif ($routeAccess === null) {
         if (($config['plugin_routes_mode'] ?? 'warn') === 'enforce') {

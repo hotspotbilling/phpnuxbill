@@ -115,11 +115,15 @@ if (isset($_GET['sync']) && !empty($_GET['sync'])) {
     }
     App::setToken(_get('stoken'), 1); // consume token, prevent replay
     $_bill = User::_billing();
+    // the plan, type and router as text: the result is shown as HTML
+    $syncLine = function ($t) {
+        return htmlspecialchars($t['namebp'] . ', ' . $t['type'] . ', ' . $t['routers'], ENT_QUOTES);
+    };
     foreach ($_bill as $tur) {
         if ($tur['status'] == 'on') {
             // past its expiry but still on (the cron has not taken it off yet, or is retrying a clean-up): access is not sent back
             if (strtotime($tur['expiration'] . ' ' . $tur['time']) <= time()) {
-                $log .= "SKIPPED (expired) : $tur[namebp], $tur[type], $tur[routers]<br>";
+                $log .= "SKIPPED (expired) : " . $syncLine($tur) . "<br>";
                 continue;
             }
             $p = ORM::for_table('tbl_plans')->findOne($tur['plan_id']);
@@ -133,7 +137,7 @@ if (isset($_GET['sync']) && !empty($_GET['sync'])) {
                             // under the lock a plan delete holds through its removal, with the recharge read again: one deleted (or being
                             // deleted) since the list was read is not given its access back
                             if (!Package::syncHold($tur, $why)) {
-                                $log .= "SKIPPED : $tur[namebp], $tur[type], $tur[routers]<br>";
+                                $log .= "SKIPPED : " . $syncLine($tur) . "<br>";
                                 continue;
                             }
                             try {
@@ -142,24 +146,24 @@ if (isset($_GET['sync']) && !empty($_GET['sync'])) {
                                 $turNow = ORM::for_table('tbl_user_recharges')->find_one((int) $tur['id']);
                                 $pNow = $turNow ? ORM::for_table('tbl_plans')->findOne($turNow['plan_id']) : null;
                                 if (!$pNow || (int) $turNow['plan_id'] !== (int) $p['id'] || (int) $turNow['customer_id'] !== (int) $tur['customer_id']) {
-                                    $log .= "SKIPPED (plan changed) : $tur[namebp], $tur[type], $tur[routers]<br>";
+                                    $log .= "SKIPPED (plan changed) : " . $syncLine($tur) . "<br>";
                                     continue;
                                 }
                                 $p = $pNow;
                                 $dvc = Package::getDevice($p);
                                 // a Voucher plan has no account to send: its add_customer() issues a new voucher code, never on a Sync
                                 if ((string) $p['device'] === 'Voucher') {
-                                    $log .= "SKIPPED : $tur[namebp], $tur[type], $tur[routers]<br>";
+                                    $log .= "SKIPPED : " . $syncLine($tur) . "<br>";
                                     continue;
                                 }
                                 // the account is on the router this recharge was made for: that router decides, whatever the plan's is now
                                 $p = Package::onRechargeRouter($p, $turNow);
                                 if (Package::routerOff($p)) {
-                                    $log .= "SKIPPED (router disabled) : $tur[namebp], $tur[type], $tur[routers]<br>";
+                                    $log .= "SKIPPED (router disabled) : " . $syncLine($tur) . "<br>";
                                     continue;
                                 }
                                 if (!file_exists($dvc)) {
-                                    $log .= "DEVICES NOT FOUND : $tur[namebp], $tur[type], $tur[routers]<br>";
+                                    $log .= "DEVICES NOT FOUND : " . $syncLine($tur) . "<br>";
                                     continue;
                                 }
                                 require_once $dvc;
@@ -170,7 +174,7 @@ if (isset($_GET['sync']) && !empty($_GET['sync'])) {
                                     Package::replayPendingRenames($p, (int) $c['id']);
                                 } catch (Throwable $renameErr) {
                                     _log('[' . $c['username'] . '] sync: pending rename not sent: ' . $renameErr->getMessage(), 'Router');
-                                    $log .= "FAILED (pending rename) : $tur[namebp], $tur[type], $tur[routers]<br>";
+                                    $log .= "FAILED (pending rename) : " . $syncLine($tur) . "<br>";
                                     continue;
                                 }
                                 if (method_exists($p['device'], 'sync_customer')) {
@@ -181,35 +185,35 @@ if (isset($_GET['sync']) && !empty($_GET['sync'])) {
                                 if (is_string($syncRes) && $syncRes !== '') {
                                     // the device did the main work but reported a step left over: not counted as done
                                     _log('[' . $c['username'] . '] sync incomplete: ' . $p['name_plan'] . ': ' . $syncRes, 'Router');
-                                    $log .= "INCOMPLETE : $tur[namebp], $tur[type], $tur[routers]<br>";
+                                    $log .= "INCOMPLETE : " . $syncLine($tur) . "<br>";
                                     continue;
                                 }
                             } catch (Exception $e) {
                                 if ($e->getCode() === 207) {
                                     // saved on the router, a later step refused: said as incomplete, and the next plan still goes
                                     _log('[' . $c['username'] . '] sync incomplete: ' . $p['name_plan'] . ': ' . $e->getMessage(), 'Router');
-                                    $log .= "INCOMPLETE : $tur[namebp], $tur[type], $tur[routers]<br>";
+                                    $log .= "INCOMPLETE : " . $syncLine($tur) . "<br>";
                                     continue;
                                 }
                                 if ($e->getCode() !== 409) { // 409: no matching active recharge, nothing was sent
                                     throw $e;
                                 }
-                                $log .= "SKIPPED : $tur[namebp], $tur[type], $tur[routers]<br>";
+                                $log .= "SKIPPED : " . $syncLine($tur) . "<br>";
                                 continue;
                             } finally {
                                 Package::syncRelease($tur);
                             }
                         } else {
-                            $log .= "DEVICES NOT FOUND : $tur[namebp], $tur[type], $tur[routers]<br>";
+                            $log .= "DEVICES NOT FOUND : " . $syncLine($tur) . "<br>";
                             continue;
                         }
                     }
-                    $log .= "DONE : $tur[namebp], $tur[type], $tur[routers]<br>";
+                    $log .= "DONE : " . $syncLine($tur) . "<br>";
                 } else {
-                    $log .= "Customer NOT FOUND : $tur[namebp], $tur[type], $tur[routers]<br>";
+                    $log .= "Customer NOT FOUND : " . $syncLine($tur) . "<br>";
                 }
             } else {
-                $log .= "PLAN NOT FOUND : $tur[namebp], $tur[type], $tur[routers]<br>";
+                $log .= "PLAN NOT FOUND : " . $syncLine($tur) . "<br>";
             }
         }
     }
