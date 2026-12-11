@@ -104,10 +104,6 @@ class Admin
             ) {
                 // Validate the token in the cookie
                 $isValid = self::validateToken($tmp[0], $_COOKIE['aid']);
-                if ($isApi) {
-                    // For now API need to always return true, next need to add revoke token API
-                    $isValid = true;
-                }
                 if (!empty($_COOKIE['aid']) && !$isValid) {
                     self::removeCookie();
                     _alert(Lang::T('Token has expired. Please log in again.'), 'danger', "admin");
