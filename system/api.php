@@ -97,7 +97,7 @@ $routes = explode('/', $req);
 $handler = $routes[0];
 
 if (!empty($token)) {
-    if ($token == $config['api_key']) {
+    if (!empty($config['api_key']) && hash_equals((string) $config['api_key'], (string) $token)) {
         $admin = ORM::for_table('tbl_users')->where('user_type', 'SuperAdmin')->find_one($id);
         if (empty($admin)) {
             $admin = ORM::for_table('tbl_users')->where('user_type', 'Admin')->find_one($id);
