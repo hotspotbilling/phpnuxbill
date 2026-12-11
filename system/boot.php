@@ -129,6 +129,23 @@ try {
         foreach ($menus as $k => $v) {
             $ui->assign('_MENU_' . $k, $v);
         }
+        // Snapshot the registered plugin endpoints before the registry is
+        // discarded, so system/controllers/plugin.php can enforce an allowlist
+        // instead of invoking arbitrary function names.
+        if (!isset($GLOBALS['plugin_entrypoints']) || !is_array($GLOBALS['plugin_entrypoints'])) {
+            $GLOBALS['plugin_entrypoints'] = [];
+        }
+        foreach ($menu_registered as $menu) {
+            if (!empty($menu['function']) && is_string($menu['function'])) {
+                $entry = ['admin' => !empty($menu['admin']), 'auth' => $menu['auth'] ?? []];
+                $fname = $menu['function'];
+                // An endpoint registered for both realms stays admin-restricted.
+                if (isset($GLOBALS['plugin_entrypoints'][$fname]) && $GLOBALS['plugin_entrypoints'][$fname]['admin']) {
+                    $entry['admin'] = true;
+                }
+                $GLOBALS['plugin_entrypoints'][$fname] = $entry;
+            }
+        }
         unset($menus, $menu_registered);
         include($sys_render);
     } else {
