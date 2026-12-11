@@ -18,6 +18,9 @@ $db_user    = "root"; # Database Username
 $db_pass    = ""; # Database Password
 $db_name    = "phpnuxbill"; # Database Name
 
+// Set to true in config.php to disable plugin/device/payment gateway installation and deletion.
+$disable_plugin_installer = false;
+
 
 
 
