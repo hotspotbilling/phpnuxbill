@@ -120,10 +120,9 @@
     <div class="isp-stat-card isp-card isp-padding-6 isp-rounded-lg">
         <div class="isp-flex isp-align-center isp-justify-between">
             <div id="online-users-content">
-                <div class="isp-flex isp-align-center" style="gap: 6px;">
-                    <p class="isp-text-sm isp-font-medium isp-text-gray-dark">{Lang::T('Online Users')}</p>
-                    <span class="live-dot-pulse" title="{Lang::T('Live Online Real-time')}"></span>
-                </div>
+                {* the dot is in the title's own line, so it sits on the text and the card keeps the other cards' spacing *}
+                <p class="isp-text-sm isp-font-medium isp-text-gray-dark">{Lang::T('Online Users')}
+                    <span class="live-dot-pulse" style="vertical-align: middle; margin-left: 4px;" title="{Lang::T('Live Online Real-time')}"></span></p>
                 <p class="isp-text-2xl isp-font-bold isp-margin-top-1" id="online-users-total">
                     {$online_users.total|default:0}</p>
                 <div class="isp-margin-top-1 isp-flex isp-align-center" style="flex-wrap: wrap; gap: 4px;">
