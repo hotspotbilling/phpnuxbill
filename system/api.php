@@ -8,16 +8,32 @@
  **/
 
 
-if ($_SERVER['REQUEST_METHOD'] === "OPTIONS" || $_SERVER['REQUEST_METHOD'] === "HEAD") {
-    header('Access-Control-Allow-Origin: *');
-    header("Access-Control-Allow-Headers: Origin, X-Requested-With, Content-Type, Accept, Access-Control-Request-Method, Access-Control-Request-Headers, Authorization");
-    header("HTTP/1.1 200 OK");
-    die();
-}
-
 $isApi = true;
 
 include "../init.php";
+
+// CORS: only the origins listed in $config['api_cors_origins'] receive
+// cross-origin headers. The default (empty) sends none at all.
+$api_cors_allowed = [];
+foreach (explode(',', (string) ($config['api_cors_origins'] ?? '')) as $api_cors_origin) {
+    $api_cors_origin = rtrim(trim($api_cors_origin), '/');
+    if ($api_cors_origin !== '') {
+        $api_cors_allowed[] = $api_cors_origin;
+    }
+}
+$api_cors_request = rtrim((string) ($_SERVER['HTTP_ORIGIN'] ?? ''), '/');
+if ($api_cors_request !== '' && in_array($api_cors_request, $api_cors_allowed, true)) {
+    header('Access-Control-Allow-Origin: ' . $api_cors_request);
+    header('Vary: Origin');
+    header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+    header('Access-Control-Allow-Headers: Origin, X-Requested-With, Content-Type, Accept, Authorization');
+    header('Access-Control-Max-Age: 600');
+}
+
+if ($_SERVER['REQUEST_METHOD'] === "OPTIONS" || $_SERVER['REQUEST_METHOD'] === "HEAD") {
+    header("HTTP/1.1 200 OK");
+    die();
+}
 
 // Dummy Class
 $ui = new class($key)

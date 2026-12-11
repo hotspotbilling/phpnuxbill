@@ -25,6 +25,11 @@ $disable_plugin_installer = false;
 // Leave unset and one is generated and stored in tbl_appconfig automatically.
 // $config['auth_secret'] = "";
 
+// Comma-separated list of origins allowed to call the API from a browser,
+// for example "https://admin.example.com,https://billing.example.com".
+// Leave empty (default) to send no cross-origin headers at all.
+$config['api_cors_origins'] = "";
+
 
 
 
