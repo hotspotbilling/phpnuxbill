@@ -107,7 +107,11 @@ switch ($do) {
                     _log($username . ' ' . Lang::T('Login Successful'), $d['user_type'], $d['id']);
                     if ($isApi) {
                         if ($token) {
-                            showResult(true, Lang::T('Login Successful'), ['token' => "a." . $token]);
+                            // api.php validates uid.time.sha1(uid.time.api_secret), so the
+                            // HMAC cookie token cannot be reused here.
+                            $api_time = time();
+                            $api_token = 'a.' . $d['id'] . '.' . $api_time . '.' . sha1($d['id'] . '.' . $api_time . '.' . $api_secret);
+                            showResult(true, Lang::T('Login Successful'), ['token' => $api_token]);
                         } else {
                             showResult(false, Lang::T('Invalid Username or Password'));
                         }
