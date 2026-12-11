@@ -117,6 +117,10 @@ switch ($action) {
         $q = (_post('q') ? _post('q') : _get('q'));
         $keep = _post('keep');
         if (!empty($keep)) {
+            $keep = filter_var($keep, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 3650]]);
+            if ($keep === false) {
+                r2(getUrl('logs/list/'), 'e', Lang::T('Retention period must be between 1 and 3650 days'));
+            }
             ORM::raw_execute("DELETE FROM tbl_logs WHERE UNIX_TIMESTAMP(date) < UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL $keep DAY))");
             r2(getUrl('logs/list/'), 's', "Delete logs older than $keep days");
         }
