@@ -1088,9 +1088,11 @@ switch ($action) {
 		}
 		$db = ORM::get_db();
 		$suc = 0;
+		$fkChecksDisabled = false;
 		try {
 			$db->beginTransaction();
 			$db->exec('SET FOREIGN_KEY_CHECKS=0');
+			$fkChecksDisabled = true;
 			foreach (array_keys($json) as $table) {
 				$db->exec('DELETE FROM `' . str_replace('`', '``', $table) . '`');
 			}
@@ -1108,9 +1110,14 @@ switch ($action) {
 			if ($db->inTransaction()) {
 				$db->rollBack();
 			}
+			if ($fkChecksDisabled) {
+				$db->exec('SET FOREIGN_KEY_CHECKS=1');
+				$fkChecksDisabled = false;
+			}
 			error_log('PHPNuxBill database restore failed: ' . $e->getMessage());
 			r2(getUrl('settings/dbstatus'), 'e', Lang::T('Database restore failed; no changes were committed'));
-		} finally {
+		}
+		if ($fkChecksDisabled) {
 			$db->exec('SET FOREIGN_KEY_CHECKS=1');
 		}
 		r2(getUrl('settings/dbstatus'), 's', "Restored $suc records successfully");
