@@ -107,21 +107,25 @@ if (!empty($token)) {
         }
     } else {
         # validate token
-        list($tipe, $uid, $time, $sha1) = explode('.', $token);
-        if (trim($sha1) != sha1($uid . '.' . $time . '.' . $api_secret)) {
+        $parts = explode('.', (string) $token);
+        if (count($parts) !== 4 || !ctype_digit($parts[1]) || !ctype_digit($parts[2]) || (int) $parts[2] > time() + 300) {
+            showResult(false, Lang::T("Token is invalid"));
+        }
+        list($tipe, $uid, $time, $sha1) = $parts;
+        $expected = $tipe === 'a' ? Admin::signApiToken($uid, $time) : sha1($uid . '.' . $time . '.' . $api_secret);
+        if ($expected === '' || !hash_equals($expected, $sha1)) {
             showResult(false, Lang::T("Token is invalid"));
         }
 
         #cek token expiration
         // 3 bulan
         if ($time != 0 && time() - $time > 7776000) {
-            die("$time != " . (time() - $time));
             showResult(false, Lang::T("Token Expired"), [], ['login' => true]);
         }
 
         if ($tipe == 'a') {
             $_SESSION['aid'] = $uid;
-            $admin = Admin::_info();
+            $admin = Admin::_info($uid);
         } else if ($tipe == 'c') {
             $_SESSION['uid'] = $uid;
         } else {

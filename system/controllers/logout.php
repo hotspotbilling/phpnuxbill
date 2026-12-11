@@ -10,7 +10,11 @@ header("Expires: Tue, 01 Jan 2000 00:00:00 GMT");
 header("Pragma: no-cache");
 
 $isAdmin = false;
+$logoutAdminId = $_SESSION['aid'] ?? null;
 if (session_status() == PHP_SESSION_NONE) session_start();
+if ($isApi && $logoutAdminId) {
+    $_SESSION['aid'] = $logoutAdminId;
+}
 if($_SESSION['aid'] != NULL){
     $isAdmin = true;
 }

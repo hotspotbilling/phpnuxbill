@@ -162,6 +162,13 @@ class Admin
     public static function removeCookie()
     {
         global $_app_stage;
+        if (!empty($_SESSION['aid'])) {
+            $account = ORM::for_table('tbl_users')->find_one($_SESSION['aid']);
+            if ($account) {
+                $account->login_token = '';
+                $account->save();
+            }
+        }
         if (isset($_COOKIE['aid'])) {
             $isSecure = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
             setcookie('aid', '', [
@@ -198,9 +205,25 @@ class Admin
         $query->save();
     }
 
+    public static function signApiToken($aid, $time)
+    {
+        $account = ORM::for_table('tbl_users')->find_one($aid);
+        if (!$account || empty($account['login_token']) || $account['status'] !== 'Active') {
+            return '';
+        }
+        return hash_hmac('sha256', $aid . '.' . $time . '.' . $account['password'] . '.' . $account['login_token'], self::appSecret());
+    }
+
     public static function validateToken($aid, $cookieToken)
     {
-        global $config;
+        global $config, $isApi;
+        if ($isApi) {
+            $parts = explode('.', (string) _req('token'));
+            if (count($parts) === 4 && $parts[0] === 'a' && (string) $aid === $parts[1]) {
+                $expected = self::signApiToken($aid, $parts[2]);
+                return $expected !== '' && hash_equals($expected, $parts[3]);
+            }
+        }
         $query =  ORM::for_table('tbl_users')->select('login_token')->findOne($aid);
         if ($config['single_session'] != 'yes') {
             return true; // For multi-session, any token is valid

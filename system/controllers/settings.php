@@ -945,9 +945,14 @@ switch ($action) {
                     $d->password = $npass;
                     $d->save();
 
-                    _msglog('s', Lang::T('Password changed successfully, Please login again'));
+                    if (!$isApi) {
+                        _msglog('s', Lang::T('Password changed successfully, Please login again'));
+                    }
                     _log('[' . $admin['username'] . ']: Password changed successfully', $admin['user_type'], $admin['id']);
 
+                    if ($isApi) {
+                        showResult(true, Lang::T('Password changed successfully, Please login again'));
+                    }
                     r2(getUrl('admin'));
                 } else {
                     r2(getUrl('settings/change-password'), 'e', Lang::T('Incorrect Current Password'));
