@@ -11,8 +11,15 @@ $ui->assign('_title', Lang::T('Dashboard'));
 $user = User::_info();
 $ui->assign('_user', $user);
 
-if (isset($_GET['renewal'])) {
-    $user->auto_renewal = $_GET['renewal'];
+if (_post('home_action') === 'renewal') {
+    if (!Csrf::check(_post('csrf_token'))) {
+        r2(getUrl('home'), 'e', Lang::T('Invalid or Expired CSRF Token'));
+    }
+    $renewal = _post('renewal');
+    if (!in_array($renewal, ['0', '1'], true)) {
+        r2(getUrl('home'), 'e', Lang::T('Invalid request'));
+    }
+    $user->auto_renewal = $renewal;
     $user->save();
 }
 
@@ -98,7 +105,10 @@ if (_post('send') == 'balance') {
 
 
 // Sync plan to router
-if (isset($_GET['sync']) && !empty($_GET['sync'])) {
+if (_post('home_action') === 'sync' && !empty(_post('sync'))) {
+    if (!Csrf::check(_post('csrf_token'))) {
+        r2(getUrl('home'), 'e', Lang::T('Invalid or Expired CSRF Token'));
+    }
     foreach ($_bill as $tur) {
         if ($tur['status'] == 'on') {
             $p = ORM::for_table('tbl_plans')->findOne($tur['plan_id']);
@@ -148,17 +158,20 @@ if (isset($_GET['recharge']) && !empty($_GET['recharge'])) {
         }
         r2(getUrl("order/gateway/$router/$bill[plan_id]"));
     }
-} else if (!empty(_get('extend'))) {
+} else if (_post('home_action') === 'extend' && !empty(_post('extend'))) {
+    if (!Csrf::check(_post('csrf_token'))) {
+        r2(getUrl('home'), 'e', Lang::T('Invalid or Expired CSRF Token'));
+    }
     if ($user['status'] != 'Active') {
         _alert(Lang::T('This account status') . ' : ' . Lang::T($user['status']), 'danger', "");
     }
     if (!$config['extend_expired']) {
         r2(getUrl('home'), 'e', "cannot extend");
     }
-    if (!empty(App::getTokenValue(_get('stoken')))) {
+    if (!empty(App::getTokenValue(_post('stoken')))) {
         r2(getUrl('home'), 'e', "You already extend");
     }
-    $id = _get('extend');
+    $id = _post('extend');
     $tur = ORM::for_table('tbl_user_recharges')->where('customer_id', $user['id'])->where('id', $id)->find_one();
     if ($tur) {
         $m = date("m");
@@ -194,7 +207,7 @@ if (isset($_GET['recharge']) && !empty($_GET['recharge'])) {
             $tur->expiration = $expiration;
             $tur->status = "on";
             $tur->save();
-            App::setToken(_get('stoken'), $id);
+            App::setToken(_post('stoken'), $id);
             file_put_contents($path, $m);
             _log("Customer $tur[customer_id] $user[fullname] ($tur[username]) extend for $days days", "Customer", $user['id']);
             Message::sendTelegram("#u$user[username] ($user[fullname]) #id$tur[customer_id] #extend #" . $p['type'] . " \n" . $p['name_plan'] .
@@ -208,8 +221,11 @@ if (isset($_GET['recharge']) && !empty($_GET['recharge'])) {
     } else {
         r2(getUrl('home'), 'e', "Plan Not Found or Not Active");
     }
-} else if (isset($_GET['deactivate']) && !empty($_GET['deactivate'])) {
-    $bill = ORM::for_table('tbl_user_recharges')->where('id', $_GET['deactivate'])->where('username', $user['username'])->findOne();
+} else if (_post('home_action') === 'deactivate' && !empty(_post('deactivate'))) {
+    if (!Csrf::check(_post('csrf_token'))) {
+        r2(getUrl('home'), 'e', Lang::T('Invalid or Expired CSRF Token'));
+    }
+    $bill = ORM::for_table('tbl_user_recharges')->where('id', _post('deactivate'))->where('username', $user['username'])->findOne();
     if ($bill) {
         $p = ORM::for_table('tbl_plans')->where('id', $bill['plan_id'])->find_one();
         $dvc = Package::getDevice($p);
@@ -328,6 +344,7 @@ for ($i = 0; $i < $count; $i++) {
 $ui->assign('widgets', $widgets);
 
 $ui->assign('code', alphanumeric(_get('code'), "-"));
+$ui->assign('csrf_token', Csrf::generateAndStoreToken());
 
 run_hook('view_customer_dashboard'); #HOOK
 $ui->display('customer/dashboard.tpl');

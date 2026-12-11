@@ -120,26 +120,33 @@
                     <tr>
                         <td class="small text-primary text-uppercase text-normal">
                             {if $_bill['status'] == 'on' && $_bill['prepaid'] != 'YES'}
-                                <a href="{Text::url('home&deactivate=', $_bill['id'])}"
-                                    onclick="return ask(this, '{Lang::T('Deactivate')}?')" class="btn btn-danger btn-xs"><i
-                                        class="glyphicon glyphicon-trash"></i></a>
+                                <form method="post" action="{Text::url('home')}" class="inline-block">
+                                    <input type="hidden" name="home_action" value="deactivate">
+                                    <input type="hidden" name="deactivate" value="{$_bill['id']}">
+                                    <input type="hidden" name="csrf_token" value="{$csrf_token}">
+                                    <button type="submit" onclick="return confirm('{Lang::T('Deactivate')}?')" class="btn btn-danger btn-xs"><i class="glyphicon glyphicon-trash"></i></button>
+                                </form>
                             {/if}
                         </td>
                         <td class="small row">
                             {if $_bill['status'] != 'on' && $_bill['prepaid'] != 'yes' && $_c['extend_expired']}
-                                <a class="btn btn-warning text-black btn-sm"
-                                    href="{Text::url('home&extend=', $_bill['id'], '&stoken=', App::getToken())}"
-                                    onclick="return ask(this, '{Text::toHex($_c['extend_confirmation'])}')">{Lang::T('Extend')}</a>
+                                <form method="post" action="{Text::url('home')}" class="inline-block">
+                                    <input type="hidden" name="home_action" value="extend">
+                                    <input type="hidden" name="extend" value="{$_bill['id']}">
+                                    <input type="hidden" name="stoken" value="{App::getToken()}">
+                                    <input type="hidden" name="csrf_token" value="{$csrf_token}">
+                                    <button type="submit" class="btn btn-warning text-black btn-sm" onclick="return confirm('{Text::toHex($_c['extend_confirmation'])}')">{Lang::T('Extend')}</button>
+                                </form>
                             {/if}
                             <a class="btn btn-primary pull-right btn-sm"
                                 href="{Text::url('home&recharge=', $_bill['id'], '&stoken=', App::getToken())}"
                                 onclick="return ask(this, '{Lang::T('Recharge')}?')">{Lang::T('Recharge')}</a>
-                            <a class="btn btn-warning text-black pull-right btn-sm"
-                                href="{Text::url('home&sync=', $_bill['id'], '&stoken=', App::getToken())}"
-                                onclick="return ask(this, '{Lang::T('Sync account if you failed login to internet')}?')"
-                                data-toggle="tooltip" data-placement="top"
-                                title="{Lang::T('Sync account if you failed login to internet')}"><span
-                                    class="glyphicon glyphicon-refresh" aria-hidden="true"></span> {Lang::T('Sync')}</a>
+                            <form method="post" action="{Text::url('home')}" class="inline-block pull-right">
+                                <input type="hidden" name="home_action" value="sync">
+                                <input type="hidden" name="sync" value="{$_bill['id']}">
+                                <input type="hidden" name="csrf_token" value="{$csrf_token}">
+                                <button type="submit" class="btn btn-warning text-black btn-sm" onclick="return confirm('{Lang::T('Sync account if you failed login to internet')}?')" data-toggle="tooltip" data-placement="top" title="{Lang::T('Sync account if you failed login to internet')}"><span class="glyphicon glyphicon-refresh" aria-hidden="true"></span> {Lang::T('Sync')}</button>
+                            </form>
                         </td>
                     </tr>
                 </table>
