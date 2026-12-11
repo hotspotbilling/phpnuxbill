@@ -3,7 +3,7 @@
 {function showWidget pos=0}
     {foreach $widgets as $w}
         {if $w['position'] == $pos}
-            {$w['content']}
+            {$w['content']|escape:'html'}
         {/if}
     {/foreach}
 {/function}

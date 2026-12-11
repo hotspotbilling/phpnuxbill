@@ -8,9 +8,13 @@
 try {
     require_once 'init.php';
 } catch (Throwable $e) {
-    die($e->getMessage() . '<br><pre>' . $e->getTraceAsString() . '</pre>');
+    error_log(sprintf("PHPNuxBill bootstrap exception: %s in %s:%d\n%s", $e->getMessage(), $e->getFile(), $e->getLine(), $e->getTraceAsString()));
+    http_response_code(500);
+    die('An internal error occurred. Please try again later.');
 } catch (Exception $e) {
-    die($e->getMessage() . '<br><pre>' . $e->getTraceAsString() . '</pre>');
+    error_log(sprintf("PHPNuxBill bootstrap exception: %s in %s:%d\n%s", $e->getMessage(), $e->getFile(), $e->getLine(), $e->getTraceAsString()));
+    http_response_code(500);
+    die('An internal error occurred. Please try again later.');
 }
 
 function _notify($msg, $type = 'e')
@@ -139,30 +143,36 @@ try {
         }
     }
 } catch (Throwable $e) {
-    Message::sendTelegram(
-        "Sistem Error.\n" .
-            $e->getMessage() . "\n" .
-            $e->getTraceAsString()
-    );
+    error_log(sprintf("PHPNuxBill exception: %s in %s:%d\n%s", $e->getMessage(), $e->getFile(), $e->getLine(), $e->getTraceAsString()));
+    if (function_exists('_log')) {
+        try {
+            _log('Unhandled exception; details recorded in the PHP error log', 'System');
+        } catch (Throwable $loggingError) {
+            error_log('PHPNuxBill database exception logging failed: ' . $loggingError->getMessage());
+        }
+    }
     if (empty($_SESSION['aid'])) {
         $ui->display('customer/error.tpl');
         die();
     }
-    $ui->assign("error_message", $e->getMessage() . '<br><pre>' . $e->getTraceAsString() . '</pre>');
+    $ui->assign("error_message", Lang::T('Sorry, the software failed to process the request, if it still happening, please tell'));
     $ui->assign("error_title", "PHPNuxBill Crash");
     $ui->display('admin/error.tpl');
     die();
 } catch (Exception $e) {
-    Message::sendTelegram(
-        "Sistem Error.\n" .
-            $e->getMessage() . "\n" .
-            $e->getTraceAsString()
-    );
+    error_log(sprintf("PHPNuxBill exception: %s in %s:%d\n%s", $e->getMessage(), $e->getFile(), $e->getLine(), $e->getTraceAsString()));
+    if (function_exists('_log')) {
+        try {
+            _log('Unhandled exception; details recorded in the PHP error log', 'System');
+        } catch (Throwable $loggingError) {
+            error_log('PHPNuxBill database exception logging failed: ' . $loggingError->getMessage());
+        }
+    }
     if (empty($_SESSION['aid'])) {
         $ui->display('customer/error.tpl');
         die();
     }
-    $ui->assign("error_message", $e->getMessage() . '<br><pre>' . $e->getTraceAsString() . '</pre>');
+    $ui->assign("error_message", Lang::T('Sorry, the software failed to process the request, if it still happening, please tell'));
     $ui->assign("error_title", "PHPNuxBill Crash");
     $ui->display('admin/error.tpl');
     die();

@@ -337,7 +337,8 @@ for ($i = 0; $i < $count; $i++) {
             $widgets[$i]['content'] = "Widget not found";
         }
     } catch (Throwable $e) {
-        $widgets[$i]['content'] = $e->getMessage();
+        error_log(sprintf("PHPNuxBill customer widget exception: %s in %s:%d\n%s", $e->getMessage(), $e->getFile(), $e->getLine(), $e->getTraceAsString()));
+        $widgets[$i]['content'] = Lang::T('Widget could not be loaded');
     }
 }
 
