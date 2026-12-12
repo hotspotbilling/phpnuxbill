@@ -8,6 +8,8 @@
 
 class Lang
 {
+    private static $pendingWrite = false;
+
     public static function T($key)
     {
         global $_L, $lan_file, $config;
@@ -34,7 +36,21 @@ class Lang
                 }
             }
             $_L[$key] = $val;
-            file_put_contents($lan_file, json_encode($_L, JSON_PRETTY_PRINT));
+            // Defer persistence: on a first-localised page dozens of missing
+            // keys used to each rewrite the whole language JSON (and hammer
+            // the disk) within one request. Write once at shutdown instead.
+            // The in-memory $_L already holds the values, so behaviour for
+            // the current request is unchanged; shutdown functions also run
+            // on die()/redirect paths used by controllers.
+            if (!self::$pendingWrite) {
+                self::$pendingWrite = true;
+                register_shutdown_function(static function () {
+                    global $_L, $lan_file;
+                    if (!empty($lan_file) && is_array($_L)) {
+                        @file_put_contents($lan_file, json_encode($_L, JSON_PRETTY_PRINT));
+                    }
+                });
+            }
             return $val;
         }
     }

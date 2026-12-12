@@ -165,8 +165,21 @@ if (_post('send') == 'balance') {
     $actives = ORM::for_table('tbl_user_recharges')
         ->where('username', _post('username'))
         ->find_many();
+    // Batch-load routers by name (was one query per active package).
+    $routerNames = [];
     foreach ($actives as $active) {
-        $router = ORM::for_table('tbl_routers')->where('name', $active['routers'])->find_one();
+        if (!empty($active['routers'])) {
+            $routerNames[$active['routers']] = true;
+        }
+    }
+    $routersByName = [];
+    if (!empty($routerNames)) {
+        foreach (ORM::for_table('tbl_routers')->where_in('name', array_keys($routerNames))->find_many() as $r) {
+            $routersByName[$r['name']] = $r;
+        }
+    }
+    foreach ($actives as $active) {
+        $router = $routersByName[$active['routers']] ?? null;
         if ($router) {
             r2(getUrl('order/send/$router[id]/$active[plan_id]&u=') . trim(_post('username')), 's', Lang::T('Review package before recharge'));
         }
@@ -180,11 +193,30 @@ if (_post('home_action') === 'sync' && !empty(_post('sync'))) {
     if (!Csrf::check(_post('csrf_token'))) {
         r2(getUrl('home'), 'e', Lang::T('Invalid or Expired CSRF Token'));
     }
+    // Batch-load plans/customers for this user's bills (was 2 queries per bill).
+    $planIds = [];
+    $customerIds = [];
+    foreach ($_bill as $tur) {
+        $planIds[$tur['plan_id']] = true;
+        $customerIds[$tur['customer_id']] = true;
+    }
+    $plans = [];
+    if (!empty($planIds)) {
+        foreach (ORM::for_table('tbl_plans')->where_in('id', array_keys($planIds))->find_many() as $pl) {
+            $plans[$pl['id']] = $pl;
+        }
+    }
+    $customers = [];
+    if (!empty($customerIds)) {
+        foreach (ORM::for_table('tbl_customers')->where_in('id', array_keys($customerIds))->find_many() as $cu) {
+            $customers[$cu['id']] = $cu;
+        }
+    }
     foreach ($_bill as $tur) {
         if ($tur['status'] == 'on') {
-            $p = ORM::for_table('tbl_plans')->findOne($tur['plan_id']);
+            $p = $plans[$tur['plan_id']] ?? null;
             if ($p) {
-                $c = ORM::for_table('tbl_customers')->findOne($tur['customer_id']);
+                $c = $customers[$tur['customer_id']] ?? null;
                 if ($c) {
                     $dvc = Package::getDevice($p);
                     if ($_app_stage != 'demo') {
@@ -199,7 +231,7 @@ if (_post('home_action') === 'sync' && !empty(_post('sync'))) {
                             new Exception(Lang::T("Devices Not Found"));
                         }
                     }
-                    $log .= "DONE : $ptur[namebp], $tur[type], $tur[routers]<br>";
+                    $log .= "DONE : $tur[namebp], $tur[type], $tur[routers]<br>";
                 } else {
                     $log .= "Customer NOT FOUND : $tur[namebp], $tur[type], $tur[routers]<br>";
                 }

@@ -10,6 +10,11 @@
  **/
 
 _auth();
+if (session_status() === PHP_SESSION_ACTIVE) {
+    // Read-only customer polling (isLogin/inbox/language): release the
+    // session lock early so concurrent checks are not serialised.
+    session_write_close();
+}
 
 $action = $routes['1'];
 $user = User::_info();

@@ -13,6 +13,9 @@ if (!in_array($admin['user_type'] ?? '', ['SuperAdmin', 'Admin', 'Agent', 'Sales
     http_response_code(403);
     die(Lang::T('You do not have permission to access this page'));
 }
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
 
 $query = isset($_GET['query']) && is_string($_GET['query']) ? trim($_GET['query']) : '';
 

@@ -22,6 +22,19 @@ system/plugin/ui/*
 ui/ui_custom/**
 !ui/ui_custom/index.html
 !ui/ui_custom/README.md
+!ui/ui_custom/styles/
+!ui/ui_custom/admin/
+!ui/ui_custom/admin/hotspot/
+!ui/ui_custom/admin/pppoe/
+!ui/ui_custom/admin/vpn/
+!ui/ui_custom/customer/
+!ui/ui_custom/styles/skeleton.css
+!ui/ui_custom/styles/skeleton.js
+!ui/ui_custom/admin/footer.tpl
+!ui/ui_custom/customer/footer.tpl
+!ui/ui_custom/admin/hotspot/list.tpl
+!ui/ui_custom/admin/pppoe/list.tpl
+!ui/ui_custom/admin/vpn/list.tpl
 system/uploads/**
 !system/uploads/*.default.png
 system/uploads/sms/**
@@ -53,6 +66,7 @@ docker-compose.yml
 docs/**
 !docs/*.html
 !docs/*.md
+!docs/php-opcache-production.ini
 .htaccess
 .idea
 !docs/insomnia.rest.json

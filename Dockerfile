@@ -1,5 +1,6 @@
 # Use the official PHP image with Apache
-FROM php:7.4-apache
+# Project requires PHP 8.2+ (AGENTS.md); 7.4 was too old for current code.
+FROM php:8.2-apache
 EXPOSE 80
 # Install necessary PHP extensions
 RUN apt-get update && apt-get install -y \
@@ -13,7 +14,10 @@ RUN apt-get update && apt-get install -y \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j$(nproc) gd \
     && docker-php-ext-install pdo pdo_mysql \
-    && docker-php-ext-install zip
+    && docker-php-ext-install zip \
+    && docker-php-ext-install opcache
+# Recommended production OPcache settings (see docs/php-opcache-production.ini)
+COPY docs/php-opcache-production.ini /usr/local/etc/php/conf.d/opcache.ini
 
 # copy contents into directory
 COPY . /var/www/html

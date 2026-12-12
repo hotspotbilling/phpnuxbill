@@ -41,6 +41,10 @@ $disable_plugin_installer = false;
 // Leave empty (default) to send no cross-origin headers at all.
 $config['api_cors_origins'] = "";
 
+// TTL (seconds, 5-300) for cached read-only MikroTik "is customer online?"
+// polls. See Mikrotik::onlineCacheGet(). Default 45 when unset.
+$config['router_status_ttl'] = 45;
+
 
 
 

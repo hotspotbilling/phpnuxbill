@@ -10,6 +10,12 @@
  **/
 
 _admin();
+if (session_status() === PHP_SESSION_ACTIVE) {
+    // Read-only AJAX/polling endpoint: release the session lock so parallel
+    // status polls are not serialised behind this request. Data already
+    // loaded into $_SESSION/$admin remains readable after the call.
+    session_write_close();
+}
 $ui->assign('_title', Lang::T('Network'));
 $ui->assign('_system_menu', 'network');
 

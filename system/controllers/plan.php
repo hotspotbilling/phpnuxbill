@@ -42,10 +42,26 @@ switch ($action) {
         $turs = ORM::for_table('tbl_user_recharges')->where('status', 'on')->find_many();
         $log = '';
         $router = '';
+        // Batch-load plans/customers once (was 1 + 2N queries over every
+        // active recharge in the system).
+        $planIds = [];
+        $customerIds = [];
         foreach ($turs as $tur) {
-            $p = ORM::for_table('tbl_plans')->findOne($tur['plan_id']);
+            $planIds[$tur['plan_id']] = true;
+            $customerIds[$tur['customer_id']] = true;
+        }
+        $plans = [];
+        foreach (ORM::for_table('tbl_plans')->where_in('id', array_keys($planIds))->find_many() as $pl) {
+            $plans[$pl['id']] = $pl;
+        }
+        $customers = [];
+        foreach (ORM::for_table('tbl_customers')->where_in('id', array_keys($customerIds))->find_many() as $cu) {
+            $customers[$cu['id']] = $cu;
+        }
+        foreach ($turs as $tur) {
+            $p = $plans[$tur['plan_id']] ?? null;
             if ($p) {
-                $c = ORM::for_table('tbl_customers')->findOne($tur['customer_id']);
+                $c = $customers[$tur['customer_id']] ?? null;
                 if ($c) {
                     $dvc = Package::getDevice($p);
                     if ($_app_stage != 'Demo') {
@@ -60,7 +76,7 @@ switch ($action) {
                             new Exception(Lang::T("Devices Not Found"));
                         }
                     }
-                    $log .= "DONE : $tur[username], $ptur[namebp], $tur[type], $tur[routers]<br>";
+                    $log .= "DONE : $tur[username], $tur[namebp], $tur[type], $tur[routers]<br>";
                 } else {
                     $log .= "Customer NOT FOUND : $tur[username], $tur[namebp], $tur[type], $tur[routers]<br>";
                 }
@@ -677,8 +693,20 @@ switch ($action) {
             ->findMany();
         if ($d) {
             $jml = 0;
+            // Load matching recharge methods in batches (was one full-scan
+            // query per stale voucher).
+            $usedMethods = [];
+            $codes = [];
             foreach ($d as $v) {
-                if (!ORM::for_table('tbl_user_recharges')->where_equal("method", 'Voucher - ' . $v['code'])->findOne()) {
+                $codes[] = 'Voucher - ' . $v['code'];
+            }
+            foreach (array_chunk($codes, 500) as $chunk) {
+                foreach (ORM::for_table('tbl_user_recharges')->where_in('method', $chunk)->select('method')->find_array() as $row) {
+                    $usedMethods[$row['method']] = true;
+                }
+            }
+            foreach ($d as $v) {
+                if (empty($usedMethods['Voucher - ' . $v['code']])) {
                     $v->delete();
                     $jml++;
                 }

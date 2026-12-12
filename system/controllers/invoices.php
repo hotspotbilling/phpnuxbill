@@ -18,8 +18,9 @@ if (empty($action)) {
 }
 switch ($action) {
     case 'list':
-        $ui->assign('xheader', '<link rel="stylesheet" type="text/css" href="https://cdn.datatables.net/1.11.3/css/jquery.dataTables.min.css">');
-        $ui->assign('invoices', Invoice::getAll());
+        // Server-side pagination (was: every invoice in one result set,
+        // plus a duplicate jQuery + DataTables CDN load in the template).
+        $ui->assign('invoices', Paginator::findMany(ORM::for_table('tbl_invoices')->order_by_desc('id'), [], 50));
         $ui->display('admin/invoices/list.tpl');
         break;
     default:

@@ -12,18 +12,26 @@ class voucher_stocks
             $stocks = json_decode(file_get_contents($cacheStocksfile), true);
             $plans = json_decode(file_get_contents($cachePlanfile), true);
         } else {
-            // Count stock
-            $tmp = $v = ORM::for_table('tbl_plans')->select('id')->select('name_plan')->find_many();
+            // Count stock with a single GROUP BY instead of 1 + 2 queries per
+            // plan (each a full scan of tbl_voucher without the old code path).
+            $tmp = ORM::for_table('tbl_plans')->select('id')->select('name_plan')->find_many();
+            $counts = [];
+            $countRows = ORM::for_table('tbl_voucher')
+                ->select('id_plan')
+                ->select('status')
+                ->select_expr('COUNT(*)', 'c')
+                ->group_by('id_plan')
+                ->group_by('status')
+                ->find_array();
+            foreach ($countRows as $row) {
+                $counts[$row['id_plan']][$row['status']] = (int)$row['c'];
+            }
             $plans = array();
             $stocks = array("used" => 0, "unused" => 0);
             $n = 0;
             foreach ($tmp as $plan) {
-                $unused = ORM::for_table('tbl_voucher')
-                    ->where('id_plan', $plan['id'])
-                    ->where('status', 0)->count();
-                $used = ORM::for_table('tbl_voucher')
-                    ->where('id_plan', $plan['id'])
-                    ->where('status', 1)->count();
+                $unused = $counts[$plan['id']][0] ?? 0;
+                $used = $counts[$plan['id']][1] ?? 0;
                 if ($unused > 0 || $used > 0) {
                     $plans[$n]['name_plan'] = $plan['name_plan'];
                     $plans[$n]['unused'] = $unused;

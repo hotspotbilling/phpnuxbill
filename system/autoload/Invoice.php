@@ -322,9 +322,13 @@ class Invoice
         return $invoice->id;
     }
 
-    public static function getAll()
+    public static function getAll($limit = null)
     {
-        return ORM::for_table('tbl_invoices')->order_by_desc('id')->find_many();
+        $q = ORM::for_table('tbl_invoices')->order_by_desc('id');
+        if ($limit !== null && (int)$limit > 0) {
+            $q->limit((int)$limit);
+        }
+        return $q->find_many();
     }
     public static function getById($id)
     {

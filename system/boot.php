@@ -45,6 +45,18 @@ $ui->addTemplateDir($PLUGIN_PATH . File::pathFixer('/ui/'), 'plugin');
 $ui->setCompileDir(File::pathFixer($UI_PATH . '/compiled/'));
 $ui->setConfigDir(File::pathFixer($UI_PATH . '/conf/'));
 $ui->setCacheDir(File::pathFixer($UI_PATH . '/cache/'));
+// Production (Live): reuse compiled templates without per-request source
+// mtime checks. Dev/Demo: keep mtime compile checks so template edits are
+// picked up (clear ui/compiled/ to force a rebuild). force_compile is never
+// used: it recompiles every template on every request.
+$ui->setCompileCheck($_app_stage !== 'Live');
+$ui->force_compile = false;
+// One-time compiled-template cache bust for the skeleton-shell rollout:
+// Live installs with compile_check off would otherwise keep serving
+// pre-skeleton compiled templates (server-rendered rows streaming in
+// during parse). Bump this id on future template overhauls, or simply
+// clear ui/compiled/ on deploy.
+$ui->compile_id = 'skel-shell-20261212';
 $ui->assign('app_url', APP_URL);
 $ui->assign('_domain', str_replace('www.', '', parse_url(APP_URL, PHP_URL_HOST)));
 $ui->assign('_url', APP_URL . '/?_route=');

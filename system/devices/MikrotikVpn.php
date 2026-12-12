@@ -276,13 +276,30 @@ class MikrotikVpn
 
     function online_customer($customer, $router_name)
     {
+        // Read-only poll: serve from the short-TTL cache when fresh so an
+        // unreachable router cannot stall the page (see Mikrotik::onlineCacheGet).
+        [$hit, $cached] = Mikrotik::onlineCacheGet($router_name, $customer['username'], 'vpn');
+        if ($hit) {
+            return $cached;
+        }
         $mikrotik = $this->info($router_name);
-        $client = $this->getClient($mikrotik['ip_address'], $mikrotik['username'], $mikrotik['password']);
-        $printRequest = new RouterOS\Request(
-            '/ppp active print',
-            RouterOS\Query::where('user', $customer['username'])
-        );
-        return $client->sendSync($printRequest)->getProperty('.id');
+        if (empty($mikrotik)) {
+            Mikrotik::onlineCacheSet($router_name, $customer['username'], 'vpn', null, true);
+            return null;
+        }
+        try {
+            $client = $this->getClient($mikrotik['ip_address'], $mikrotik['username'], $mikrotik['password'], 3);
+            $printRequest = new RouterOS\Request(
+                '/ppp active print',
+                RouterOS\Query::where('user', $customer['username'])
+            );
+            $id = $client->sendSync($printRequest)->getProperty('.id');
+        } catch (Throwable $e) {
+            Mikrotik::onlineCacheSet($router_name, $customer['username'], 'vpn', null, true);
+            throw $e;
+        }
+        Mikrotik::onlineCacheSet($router_name, $customer['username'], 'vpn', $id, false);
+        return $id;
     }
 
     function info($name)
@@ -290,14 +307,16 @@ class MikrotikVpn
         return ORM::for_table('tbl_routers')->where('name', $name)->find_one();
     }
 
-    function getClient($ip, $user, $pass)
+    function getClient($ip, $user, $pass, $timeout = null)
     {
         global $_app_stage;
         if ($_app_stage == 'demo') {
             return null;
         }
         $iport = explode(":", $ip);
-        return new RouterOS\Client($iport[0], $user, $pass, ($iport[1]) ? $iport[1] : null);
+        // $timeout=null keeps legacy behaviour for write operations; status
+        // polls pass 3s so a dead router cannot block the request.
+        return new RouterOS\Client($iport[0], $user, $pass, ($iport[1]) ? $iport[1] : null, false, $timeout);
     }
 
     function removeVpnUser($client, $username, $cstid)

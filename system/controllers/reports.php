@@ -48,11 +48,18 @@ switch ($action) {
         $result = [];
         switch ($data) {
             case 'type':
-                foreach ($tps as $tp) {
-                    $query = ORM::for_table('tbl_transactions')
-                        ->whereRaw("UNIX_TIMESTAMP(CONCAT(`recharged_on`,' ',`recharged_time`)) >= " . strtotime("$sd $ts"))
-                        ->whereRaw("UNIX_TIMESTAMP(CONCAT(`recharged_on`,' ',`recharged_time`)) <= " . strtotime("$ed $te"))
-                        ->where('type', $tp);
+                // One GROUP BY instead of one COUNT(*) per type. The
+                // recharged_on range is sargable (indexable); the exact
+                // timestamp predicate on top preserves time-of-day bounds.
+                $groupQuery = function () use ($sd, $ts, $ed, $te) {
+                    return ORM::for_table('tbl_transactions')
+                        ->whereRaw("UNIX_TIMESTAMP(CONCAT(`recharged_on`,' ',`recharged_time`)) BETWEEN ? AND ?", [strtotime("$sd $ts"), strtotime("$ed $te")])
+                        ->where_gte('recharged_on', $sd)
+                        ->where_lte('recharged_on', $ed);
+                };
+                $query = $groupQuery()
+                    ->select('type')
+                    ->select_expr('COUNT(*)', 'c');
                     if (count($mts) > 0) {
                         if (count($mts) != count($methods)) {
                             $w = [];
@@ -70,7 +77,12 @@ switch ($action) {
                     if (count($plns) > 0) {
                         $query->where_in('plan_name', $plns);
                     }
-                    $count = $query->count();
+                $counts = [];
+                foreach ($query->group_by('type')->find_array() as $row) {
+                    $counts[$row['type']] = (int)$row['c'];
+                }
+                foreach ($tps as $tp) {
+                    $count = $counts[$tp] ?? 0;
                     if ($count > 0) {
                         $result['datas'][] = $count;
                         $result['labels'][] = "$tp ($count)";
@@ -78,11 +90,13 @@ switch ($action) {
                 }
                 break;
             case 'plan':
-                foreach ($plns as $pln) {
-                    $query = ORM::for_table('tbl_transactions')
-                        ->whereRaw("UNIX_TIMESTAMP(CONCAT(`recharged_on`,' ',`recharged_time`)) >= " . strtotime("$sd $ts"))
-                        ->whereRaw("UNIX_TIMESTAMP(CONCAT(`recharged_on`,' ',`recharged_time`)) <= " . strtotime("$ed $te"))
-                        ->where('plan_name', $pln);
+                // One GROUP BY instead of one COUNT(*) per plan.
+                $query = ORM::for_table('tbl_transactions')
+                    ->select('plan_name')
+                    ->select_expr('COUNT(*)', 'c')
+                    ->whereRaw("UNIX_TIMESTAMP(CONCAT(`recharged_on`,' ',`recharged_time`)) BETWEEN ? AND ?", [strtotime("$sd $ts"), strtotime("$ed $te")])
+                    ->where_gte('recharged_on', $sd)
+                    ->where_lte('recharged_on', $ed);
                     if (count($tps) > 0) {
                         $query->where_in('type', $tps);
                     }
@@ -100,7 +114,12 @@ switch ($action) {
                     if (count($rts) > 0) {
                         $query->where_in('routers', $rts);
                     }
-                    $count = $query->count();
+                $counts = [];
+                foreach ($query->group_by('plan_name')->find_array() as $row) {
+                    $counts[$row['plan_name']] = (int)$row['c'];
+                }
+                foreach ($plns as $pln) {
+                    $count = $counts[$pln] ?? 0;
                     if ($count > 0) {
                         $result['datas'][] = $count;
                         $result['labels'][] = "$pln ($count)";
@@ -112,6 +131,8 @@ switch ($action) {
                     $query = ORM::for_table('tbl_transactions')
                         ->whereRaw("UNIX_TIMESTAMP(CONCAT(`recharged_on`,' ',`recharged_time`)) >= " . strtotime("$sd $ts"))
                         ->whereRaw("UNIX_TIMESTAMP(CONCAT(`recharged_on`,' ',`recharged_time`)) <= " . strtotime("$ed $te"))
+                        ->where_gte('recharged_on', $sd)
+                        ->where_lte('recharged_on', $ed)
                         ->where_like('method', "$mt - %");
                     if (count($tps) > 0) {
                         $query->where_in('type', $tps);
@@ -130,18 +151,25 @@ switch ($action) {
                 }
                 break;
             case 'router':
-                foreach ($rts as $rt) {
-                    $query = ORM::for_table('tbl_transactions')
-                        ->whereRaw("UNIX_TIMESTAMP(CONCAT(`recharged_on`,' ',`recharged_time`)) >= " . strtotime("$sd $ts"))
-                        ->whereRaw("UNIX_TIMESTAMP(CONCAT(`recharged_on`,' ',`recharged_time`)) <= " . strtotime("$ed $te"))
-                        ->where('routers', $rt);
+                // One GROUP BY instead of one COUNT(*) per router.
+                $query = ORM::for_table('tbl_transactions')
+                    ->select('routers')
+                    ->select_expr('COUNT(*)', 'c')
+                    ->whereRaw("UNIX_TIMESTAMP(CONCAT(`recharged_on`,' ',`recharged_time`)) BETWEEN ? AND ?", [strtotime("$sd $ts"), strtotime("$ed $te")])
+                    ->where_gte('recharged_on', $sd)
+                    ->where_lte('recharged_on', $ed);
                     if (count($tps) > 0) {
                         $query->where_in('type', $tps);
                     }
                     if (count($plns) > 0) {
                         $query->where_in('plan_name', $plns);
                     }
-                    $count = $query->count();
+                $counts = [];
+                foreach ($query->group_by('routers')->find_array() as $row) {
+                    $counts[$row['routers']] = (int)$row['c'];
+                }
+                foreach ($rts as $rt) {
+                    $count = $counts[$rt] ?? 0;
                     if ($count > 0) {
                         $result['datas'][] = $count;
                         $result['labels'][] = "$rt ($count)";
@@ -152,6 +180,8 @@ switch ($action) {
                 $query = ORM::for_table('tbl_transactions')
                     ->whereRaw("UNIX_TIMESTAMP(CONCAT(`recharged_on`,' ',`recharged_time`)) >= " . strtotime("$sd $ts"))
                     ->whereRaw("UNIX_TIMESTAMP(CONCAT(`recharged_on`,' ',`recharged_time`)) <= " . strtotime("$ed $te"))
+                    ->where_gte('recharged_on', $sd)
+                    ->where_lte('recharged_on', $ed)
                     ->order_by_desc('id');
                 if (count($tps) > 0) {
                     $query->where_in('type', $tps);
@@ -179,66 +209,54 @@ switch ($action) {
                     new DateInterval('P1D'),
                     new DateTime($ed)
                 );
-                $pos = 0;
                 $dates = [];
                 foreach ($period as $key => $value) {
                     $dates[] = $value->format('Y-m-d');
                 }
                 $dates = array_reverse($dates);
-                $result = [];
-                $temp;
-                foreach ($dates as $date) {
-                    $result['labels'][] = $date;
-                    // type
-                    foreach ($tps as $key) {
-                        if (!isset($temp[$key][$date])) {
-                            $temp[$key][$date] = 0;
-                        }
-                        foreach ($datas as $data) {
-                            if ($data['recharged_on'] == date('Y-m-d', strtotime($date)) && $data['type'] == $key) {
-                                $temp[$key][$date] += 1;
-                            }
-                        }
-                    }
-                    //plan
-                    foreach ($plns as $key) {
-                        if (!isset($temp[$key][$date])) {
-                            $temp[$key][$date] = 0;
-                        }
-                        foreach ($datas as $data) {
-                            if ($data['recharged_on'] == date('Y-m-d', strtotime($date)) && $data['plan_name'] == $key) {
-                                $temp[$key][$date] += 1;
-                            }
-                        }
-                    }
-                    //method
-                    foreach ($mts as $key) {
-                        if (!isset($temp[$key][$date])) {
-                            $temp[$key][$date] = 0;
-                        }
-                        foreach ($datas as $data) {
-                            if ($data['recharged_on'] == date('Y-m-d', strtotime($date)) && strpos($data['method'], $key) !== false) {
-                                $temp[$key][$date] += 1;
-                            }
-                        }
-                    }
+                // Preserve the historical 30-day window (the old loop stopped
+                // after processing its 31st date).
+                $useDates = array_slice($dates, 0, 31);
+                $dateSet = array_flip($useDates);
 
-                    foreach ($rts as $key) {
-                        if (!isset($temp[$key][$date])) {
-                            $temp[$key][$date] = 0;
-                        }
-                        foreach ($datas as $data) {
-                            if ($data['recharged_on'] == date('Y-m-d', strtotime($date)) && $data['routers'] == $key) {
-                                $temp[$key][$date] += 1;
-                            }
+                // Single pass over the result set. The old code rescanned all
+                // rows once per (date x category) - O(days x cats x rows).
+                $agg = [];
+                foreach ($datas as $data) {
+                    $d = $data['recharged_on'];
+                    if (!isset($dateSet[$d])) {
+                        continue;
+                    }
+                    if (in_array($data['type'], $tps, true)) {
+                        $agg[$data['type']][$d] = ($agg[$data['type']][$d] ?? 0) + 1;
+                    }
+                    if (in_array($data['plan_name'], $plns, true)) {
+                        $agg[$data['plan_name']][$d] = ($agg[$data['plan_name']][$d] ?? 0) + 1;
+                    }
+                    foreach ($mts as $key) {
+                        if (strpos($data['method'], $key) !== false) {
+                            $agg[$key][$d] = ($agg[$key][$d] ?? 0) + 1;
                         }
                     }
-                    $pos++;
-                    if ($pos > 29) {
-                        // only 30days
-                        break;
+                    if (in_array($data['routers'], $rts, true)) {
+                        $agg[$data['routers']][$d] = ($agg[$data['routers']][$d] ?? 0) + 1;
                     }
                 }
+
+                // Rebuild in the original category/date order, zero-filled.
+                $temp = [];
+                foreach ([$tps, $plns, $mts, $rts] as $catList) {
+                    foreach ($catList as $key) {
+                        if (!array_key_exists($key, $agg)) {
+                            continue;
+                        }
+                        foreach ($useDates as $date) {
+                            $temp[$key][$date] = $agg[$key][$date] ?? 0;
+                        }
+                    }
+                }
+
+                $result = ['labels' => $useDates];
                 foreach ($temp as $key => $value) {
                     $array = ['label' => $key];
                     $total = 0;
@@ -297,9 +315,10 @@ switch ($action) {
         break;
 
     case 'period-view':
-        $fdate = _post('fdate');
-        $tdate = _post('tdate');
-        $stype = _post('stype');
+        // _req (not _post) so paginator links (GET) keep the filters.
+        $fdate = _req('fdate');
+        $tdate = _req('tdate');
+        $stype = _req('stype');
 
         $d = ORM::for_table('tbl_transactions');
         $d->left_outer_join('tbl_customers', 'tbl_transactions.username = tbl_customers.username')
@@ -312,8 +331,10 @@ switch ($action) {
 
         $d->where_gte('recharged_on', $fdate);
         $d->where_lte('recharged_on', $tdate);
-        $d->order_by_desc('id');
-        $x = $d->find_many();
+        // (The qualified ORDER BY tbl_transactions.id above is kept; an
+        // additional unqualified order_by_desc('id') was ambiguous with the join.)
+        // Server-side pagination (was the whole period in one result set).
+        $x = Paginator::findMany($d, ['fdate' => $fdate, 'tdate' => $tdate, 'stype' => $stype], 100);
 
         $dr = ORM::for_table('tbl_transactions');
         if ($stype != '') {
@@ -363,6 +384,8 @@ switch ($action) {
         $query = ORM::for_table('tbl_transactions')
             ->whereRaw("UNIX_TIMESTAMP(CONCAT(`recharged_on`,' ',`recharged_time`)) >= " . strtotime("$sd $ts"))
             ->whereRaw("UNIX_TIMESTAMP(CONCAT(`recharged_on`,' ',`recharged_time`)) <= " . strtotime("$ed $te"))
+            ->where_gte('recharged_on', $sd)
+            ->where_lte('recharged_on', $ed)
             ->left_outer_join('tbl_customers', 'tbl_transactions.username = tbl_customers.username')
             ->select('tbl_transactions.*')
             ->select('tbl_customers.fullname', 'fullname')
@@ -385,8 +408,10 @@ switch ($action) {
         if (count($plns) > 0) {
             $query->where_in('plan_name', $plns);
         }
-        $d = Paginator::findMany($query, [], 100, $urlquery);
+        // Total must be computed BEFORE the paginator applies LIMIT/OFFSET to
+        // the shared query object (previously summed only the current page).
         $dr = $query->sum('price');
+        $d = Paginator::findMany($query, [], 100, $urlquery);
 
         $ui->assign('methods', $methods);
         $ui->assign('types', $types);

@@ -14,14 +14,114 @@ class Mikrotik
         return ORM::for_table('tbl_routers')->where('name', $name)->find_one();
     }
 
-    public static function getClient($ip, $user, $pass)
+    public static function getClient($ip, $user, $pass, $timeout = null)
     {
         global $_app_stage;
         if ($_app_stage == 'demo') {
             return null;
         }
         $iport = explode(":", $ip);
-        return new RouterOS\Client($iport[0], $user, $pass, ($iport[1]) ? $iport[1] : null);
+        // $timeout=null keeps the legacy behaviour (PHP default_socket_timeout);
+        // read-only status polls pass a short timeout so an unreachable router
+        // can never stall a web worker.
+        return new RouterOS\Client($iport[0], $user, $pass, ($iport[1]) ? $iport[1] : null, false, $timeout);
+    }
+
+    /**
+     * Short-lived file cache for read-only "is this username online?" checks.
+     *
+     * Each uncached check opens a RouterOS API login, so hammering it from
+     * list pages (one AJAX dot per customer) can stall PHP workers for
+     * seconds per row when a router is down. Results (including failures,
+     * with a shorter negative TTL) are cached under system/cache/ so repeat
+     * polls within the TTL are served without touching the router.
+     * Writes (add/remove customer etc.) never use this cache.
+     */
+    private static function onlineCacheDir()
+    {
+        global $CACHE_PATH, $root_path;
+        $base = !empty($CACHE_PATH) ? $CACHE_PATH : (!empty($root_path) ? $root_path . 'system/cache/' : sys_get_temp_dir() . '/');
+        $dir = rtrim($base, '/\\') . DIRECTORY_SEPARATOR . 'router_online';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        return $dir;
+    }
+
+    private static function onlineCacheFile($router, $username, $type)
+    {
+        return self::onlineCacheDir() . DIRECTORY_SEPARATOR . md5($router . '|' . $type . '|' . $username) . '.json';
+    }
+
+    /** @return array{0:bool,1:mixed} [cache hit?, online id/value (''/null = offline)] */
+    public static function onlineCacheGet($router, $username, $type)
+    {
+        global $config;
+        $file = self::onlineCacheFile($router, $username, $type);
+        if (!is_file($file)) {
+            return [false, null];
+        }
+        $raw = @file_get_contents($file);
+        if ($raw === false) {
+            return [false, null];
+        }
+        $data = json_decode($raw, true);
+        if (!is_array($data) || !isset($data['t'])) {
+            return [false, null];
+        }
+        $ttl = isset($config['router_status_ttl']) ? (int)$config['router_status_ttl'] : 45;
+        $ttl = max(5, min(300, $ttl));
+        $age = time() - (int)$data['t'];
+        $limit = !empty($data['err']) ? min(15, $ttl) : $ttl;
+        if ($age < 0 || $age >= $limit) {
+            return [false, null];
+        }
+        return [true, $data['v'] ?? null];
+    }
+
+    public static function onlineCacheSet($router, $username, $type, $value, $isError = false)
+    {
+        $file = self::onlineCacheFile($router, $username, $type);
+        @file_put_contents($file, json_encode(['t' => time(), 'v' => $value, 'err' => $isError ? 1 : 0]), LOCK_EX);
+    }
+
+    /**
+     * Last background snapshot for a router, written by cron's router check
+     * (system/cron.php). Returns null when missing or stale.
+     */
+    public static function getRouterSnapshot($router, $maxAge = null)
+    {
+        global $CACHE_PATH, $root_path, $config;
+        $base = !empty($CACHE_PATH) ? $CACHE_PATH : (!empty($root_path) ? $root_path . 'system/cache/' : sys_get_temp_dir() . '/');
+        $file = rtrim($base, '/\\') . DIRECTORY_SEPARATOR . 'router_snapshot_' . md5($router) . '.json';
+        if (!is_file($file)) {
+            return null;
+        }
+        $raw = @file_get_contents($file);
+        if ($raw === false) {
+            return null;
+        }
+        $data = json_decode($raw, true);
+        if (!is_array($data) || !isset($data['checked_at'])) {
+            return null;
+        }
+        if ($maxAge === null) {
+            $maxAge = isset($config['router_status_ttl']) ? (int)$config['router_status_ttl'] : 45;
+            $maxAge = max(5, min(300, $maxAge));
+        }
+        if (time() - (int)$data['checked_at'] >= $maxAge) {
+            return null;
+        }
+        return $data;
+    }
+
+    public static function writeRouterSnapshot($router, $data)
+    {
+        global $CACHE_PATH, $root_path;
+        $base = !empty($CACHE_PATH) ? $CACHE_PATH : (!empty($root_path) ? $root_path . 'system/cache/' : sys_get_temp_dir() . '/');
+        $data['checked_at'] = time();
+        $file = rtrim($base, '/\\') . DIRECTORY_SEPARATOR . 'router_snapshot_' . md5($router) . '.json';
+        @file_put_contents($file, json_encode($data), LOCK_EX);
     }
 
     public static function isUserLogin($client, $username)

@@ -215,6 +215,7 @@ CREATE TABLE `tbl_voucher` (
   `status` varchar(25) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
   `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `used_date` DATETIME NULL DEFAULT NULL,
+  `batch_name` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT 'print batch (plan.php)',
   `generated_by` int NOT NULL DEFAULT '0' COMMENT 'id admin'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
@@ -370,6 +371,72 @@ ALTER TABLE `tbl_user_recharges`
 
 ALTER TABLE `tbl_voucher`
   ADD PRIMARY KEY (`id`);
+
+-- Performance indexes for hot filters/joins (see docs/perf-optimization.md).
+-- Existing installs: apply install/perf_indexes.sql (idempotent) instead.
+ALTER TABLE `tbl_customers`
+  ADD KEY `idx_customers_username` (`username`),
+  ADD KEY `idx_customers_status` (`status`),
+  ADD KEY `idx_customers_pppoe_username` (`pppoe_username`);
+
+ALTER TABLE `tbl_user_recharges`
+  ADD KEY `idx_tur_customer_status` (`customer_id`, `status`),
+  ADD KEY `idx_tur_username_status` (`username`, `status`),
+  ADD KEY `idx_tur_status_expiration` (`status`, `expiration`),
+  ADD KEY `idx_tur_plan_id` (`plan_id`),
+  ADD KEY `idx_tur_routers_type` (`routers`, `type`);
+
+ALTER TABLE `tbl_transactions`
+  ADD KEY `idx_tx_username_recharged` (`username`, `recharged_on`),
+  ADD KEY `idx_tx_user_recharged` (`user_id`, `recharged_on`),
+  ADD KEY `idx_tx_invoice` (`invoice`),
+  ADD KEY `idx_tx_recharged_on_time` (`recharged_on`, `recharged_time`),
+  ADD KEY `idx_tx_type_recharged` (`type`, `recharged_on`),
+  ADD KEY `idx_tx_plan_name` (`plan_name`),
+  ADD KEY `idx_tx_routers` (`routers`);
+
+ALTER TABLE `tbl_voucher`
+  ADD KEY `idx_voucher_code` (`code`),
+  ADD KEY `idx_voucher_plan_status` (`id_plan`, `status`),
+  ADD KEY `idx_voucher_status_created` (`status`, `created_at`),
+  ADD KEY `idx_voucher_user` (`user`),
+  ADD KEY `idx_voucher_batch_created` (`batch_name`, `created_at`);
+
+ALTER TABLE `tbl_plans`
+  ADD KEY `idx_plans_type_enabled` (`type`, `enabled`),
+  ADD KEY `idx_plans_routers_type` (`routers`, `type`),
+  ADD KEY `idx_plans_id_bw` (`id_bw`);
+
+ALTER TABLE `tbl_routers`
+  ADD KEY `idx_routers_name` (`name`);
+
+ALTER TABLE `tbl_customers_inbox`
+  ADD KEY `idx_inbox_customer_read` (`customer_id`, `date_read`);
+
+ALTER TABLE `tbl_payment_gateway`
+  ADD KEY `idx_pg_user_status` (`user_id`, `status`),
+  ADD KEY `idx_pg_username` (`username`);
+
+-- Referenced by Invoice::saveToDatabase()/getAll() but previously missing
+-- from fresh-install schema.
+DROP TABLE IF EXISTS `tbl_invoices`;
+CREATE TABLE `tbl_invoices` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `number` varchar(25) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '',
+  `customer_id` int NOT NULL DEFAULT '0',
+  `fullname` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '',
+  `email` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '',
+  `address` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci,
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '',
+  `due_date` date DEFAULT NULL,
+  `filename` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '',
+  `amount` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '',
+  `data` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci,
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_invoices_number` (`number`),
+  KEY `idx_invoices_customer` (`customer_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 
 ALTER TABLE `tbl_appconfig`
