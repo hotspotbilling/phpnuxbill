@@ -23,19 +23,22 @@
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/select2.min.css" />
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/select2-bootstrap.min.css" />
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/sweetalert2.min.css" />
-    <link rel="stylesheet" href="{$app_url}/ui/ui/styles/plugins/pace.css" />
+    {* Pace removed: the slim top progress bar now lives in ui.js (NuxProgress). *}
     <link rel="stylesheet" href="{$app_url}/ui/ui/summernote/summernote.min.css" />
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/phpnuxbill.css?2025.2.4" />
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/7.css" />
-    <link rel="stylesheet" href="{$app_url}/ui/ui_custom/styles/theme.css?v=2026.11.30m" />
+    <link rel="stylesheet" href="{$app_url}/ui/ui_custom/styles/theme.css?v=2026.12.12c" />
     <link rel="stylesheet" href="{$app_url}/ui/ui_custom/styles/custom.css?v=1" />
-    <script src="{$app_url}/ui/ui_custom/styles/ui.js?v=2026.11.21" defer></script>
+    <script src="{$app_url}/ui/ui_custom/styles/ui.js?v=2026.12.12" defer></script>
 
 
     <script src="{$app_url}/ui/ui/scripts/sweetalert2.all.min.js"></script>
-    <script src="{$app_url}/ui/ui/scripts/lucide.min.js"></script>   <!-- NEW: Lucide library -->
-<script>document.addEventListener('DOMContentLoaded', function () { lucide.createIcons(); });</script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@3.5.1/dist/chart.min.js"></script>
+    {* Lucide (358 KB) is loaded at the end of the body by the footer override
+       (ui_custom/admin/footer.tpl) instead of blocking <head> here. *}
+    {* Chart.js still loads on every admin page but deferred: deferred scripts
+       execute before DOMContentLoaded, and every chart consumer (dashboard
+       widgets, reports) creates charts inside DOMContentLoaded handlers. *}
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@3.5.1/dist/chart.min.js" defer></script>
     <style>
 
     </style>
@@ -46,6 +49,7 @@
 </head>
 
 <body class="hold-transition modern-skin-dark sidebar-mini {if $_kolaps}sidebar-collapse{/if}">
+    <div id="nux-progress" role="progressbar" aria-hidden="true"><span class="nux-progress-bar"></span></div>
     <div class="wrapper">
         <header class="main-header">
             <a href="{Text::url('dashboard')}" class="logo">
@@ -73,14 +77,14 @@
                         <li class="dropdown user user-menu">
                             <a href="#" class="dropdown-toggle" data-toggle="dropdown">
                                 <img src="{$app_url}/{$UPLOAD_PATH}{$_admin['photo']}.thumb.jpg"
-                                    onerror="this.src='{$app_url}/{$UPLOAD_PATH}/admin.default.png'" class="user-image"
+                                    onerror="this.onerror=null;this.src='{$app_url}/{$UPLOAD_PATH}/admin.default.png'" class="user-image"
                                     alt="Avatar">
                                 <span class="hidden-xs">{$_admin['fullname']}</span>
                             </a>
                             <ul class="dropdown-menu">
                                 <li class="user-header">
                                     <img src="{$app_url}/{$UPLOAD_PATH}{$_admin['photo']}.thumb.jpg"
-                                        onerror="this.src='{$app_url}/{$UPLOAD_PATH}/admin.default.png'"
+                                        onerror="this.onerror=null;this.src='{$app_url}/{$UPLOAD_PATH}/admin.default.png'"
                                         class="img-circle" alt="Avatar">
                                     <p>
                                         {$_admin['fullname']}

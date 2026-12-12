@@ -52,6 +52,124 @@ switch ($action) {
             r2(getUrl('services/pppoe'), 's', $log);
         }
         r2(getUrl('services/hotspot'), 'w', 'Unknown command');
+    case 'list-json':
+        // Skeleton-screen data endpoint for the Services plan lists.
+        // Read-only: no RouterOS sockets. Plans have no per-row live
+        // status, so no cached-status lookup is needed here (customers
+        // list-json reads Mikrotik::onlineCacheGet for its dots).
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        try {
+            $typeWhitelist = ['Hotspot', 'PPPOE', 'VPN', 'Balance'];
+            $type = (string)_req('type', 'Hotspot');
+            if (!in_array($type, $typeWhitelist, true)) {
+                $type = 'Hotspot';
+            }
+            $page = max(1, (int)_req('page', 1));
+            $perPageWhitelist = [10, 20, 25, 50, 100];
+            $per_page = (int)_req('per_page', 20);
+            if (!in_array($per_page, $perPageWhitelist, true)) {
+                $per_page = 20;
+            }
+            $name = trim((string)_req('name', ''));
+            if (mb_strlen($name) > 100) {
+                $name = mb_substr($name, 0, 100);
+            }
+            $type1 = (string)_req('type1', '');
+            if (!in_array($type1, ['', 'yes', 'no'], true)) { $type1 = ''; }
+            $planTypes = ORM::for_table('tbl_plans')->getEnum("plan_type");
+            $type2 = (string)_req('type2', '');
+            if ($type2 !== '' && !in_array($type2, $planTypes, true)) { $type2 = ''; }
+            $typebps = ORM::for_table('tbl_plans')->getEnum("typebp");
+            $type3 = (string)_req('type3', '');
+            if ($type3 !== '' && !in_array($type3, $typebps, true)) { $type3 = ''; }
+            $validUnits = ORM::for_table('tbl_plans')->getEnum("validity_unit");
+            $valid = (string)_req('valid', '');
+            if ($valid !== '' && !in_array($valid, $validUnits, true)) { $valid = ''; }
+            $bandwidth = (int)_req('bandwidth', 0);
+            if ($bandwidth < 0) { $bandwidth = 0; }
+            $device = (string)_req('device', '');
+            if ($device !== '' && !preg_match('/^[A-Za-z0-9_-]+$/', $device)) { $device = ''; }
+            $status = (string)_req('status', '');
+            if (!in_array($status, ['', '0', '1'], true)) { $status = ''; }
+            $router = mb_substr(trim((string)_req('router', '')), 0, 32);
+
+            $query = ORM::for_table('tbl_bandwidth')
+                ->left_outer_join('tbl_plans', ['tbl_bandwidth.id', '=', 'tbl_plans.id_bw'])
+                ->where('tbl_plans.type', $type)
+                ->selects([
+                    'tbl_plans.id', 'tbl_plans.name_plan', 'tbl_plans.prepaid', 'tbl_plans.plan_type',
+                    'tbl_plans.typebp', 'tbl_plans.price', 'tbl_plans.price_old', 'tbl_plans.validity',
+                    'tbl_plans.validity_unit', 'tbl_plans.time_limit', 'tbl_plans.time_unit',
+                    'tbl_plans.data_limit', 'tbl_plans.data_unit', 'tbl_plans.pool', 'tbl_plans.routers',
+                    'tbl_plans.is_radius', 'tbl_plans.device', 'tbl_plans.plan_expired',
+                    'tbl_plans.expired_date', 'tbl_plans.enabled',
+                    'tbl_bandwidth.name_bw',
+                ]);
+            if ($type1 !== '') { $query->where('tbl_plans.prepaid', $type1); }
+            if ($type2 !== '') { $query->where('tbl_plans.plan_type', $type2); }
+            if ($type3 !== '') { $query->where('tbl_plans.typebp', $type3); }
+            if ($bandwidth > 0) { $query->where('tbl_plans.id_bw', $bandwidth); }
+            if ($valid !== '') { $query->where('tbl_plans.validity_unit', $valid); }
+            if ($router !== '') {
+                if ($router === 'radius') {
+                    $query->where('tbl_plans.is_radius', '1');
+                } else {
+                    $query->where('tbl_plans.routers', $router);
+                }
+            }
+            if ($device !== '') { $query->where('tbl_plans.device', $device); }
+            if ($status !== '') { $query->where('tbl_plans.enabled', $status); }
+            if ($name !== '') { $query->where_like('tbl_plans.name_plan', '%' . $name . '%'); }
+            $query->order_by_asc('tbl_plans.id');
+
+            $total = (int)$query->count();
+            $pages = $total > 0 ? (int)ceil($total / $per_page) : 0;
+            if ($pages > 0 && $page > $pages) { $page = $pages; }
+            $rows = $total > 0 ? $query->offset(($page - 1) * $per_page)->limit($per_page)->find_array() : [];
+
+            $outRows = [];
+            foreach ($rows as $r) {
+                $outRows[] = [
+                    'id' => (int)$r['id'],
+                    'name_plan' => (string)$r['name_plan'],
+                    'prepaid' => (string)($r['prepaid'] ?? ''),
+                    'plan_type' => (string)($r['plan_type'] ?? ''),
+                    'name_bw' => (string)($r['name_bw'] ?? ''),
+                    'typebp' => (string)($r['typebp'] ?? ''),
+                    'price' => (string)$r['price'],
+                    'price_formatted' => Lang::moneyFormat((float)$r['price']),
+                    'price_old_formatted' => !empty($r['price_old']) ? Lang::moneyFormat((float)$r['price_old']) : null,
+                    'validity' => $r['validity'] !== null ? (int)$r['validity'] : null,
+                    'validity_unit' => (string)($r['validity_unit'] ?? ''),
+                    'time_limit' => $r['time_limit'] !== null ? (int)$r['time_limit'] : null,
+                    'time_unit' => (string)($r['time_unit'] ?? ''),
+                    'data_limit' => $r['data_limit'] !== null ? (int)$r['data_limit'] : null,
+                    'data_unit' => (string)($r['data_unit'] ?? ''),
+                    'pool' => (string)($r['pool'] ?? ''),
+                    'routers' => (string)($r['routers'] ?? ''),
+                    'is_radius' => !empty($r['is_radius']),
+                    'device' => (string)($r['device'] ?? ''),
+                    'plan_expired' => (int)($r['plan_expired'] ?? 0),
+                    'expired_date' => $r['expired_date'] !== null ? (string)$r['expired_date'] : null,
+                    'enabled' => (int)($r['enabled'] ?? 0),
+                ];
+            }
+
+            echo json_encode([
+                'rows' => $outRows,
+                'pagination' => ['page' => $page, 'pages' => $pages, 'total' => $total, 'per_page' => $per_page],
+            ], JSON_UNESCAPED_SLASHES);
+        } catch (Throwable $e) {
+            error_log('services/list-json failed: ' . $e->getMessage());
+            http_response_code(500);
+            echo json_encode(['error' => 'Failed to load service plans']);
+        }
+        die();
+
     case 'hotspot':
         $name = _req('name');
         $type1 = _req('type1');
@@ -100,43 +218,11 @@ switch ($action) {
             }
         }
         $ui->assign('devices', $devices);
-        $query = ORM::for_table('tbl_bandwidth')
-            ->left_outer_join('tbl_plans', array('tbl_bandwidth.id', '=', 'tbl_plans.id_bw'))
-            ->where('tbl_plans.type', 'Hotspot');
-
-        if (!empty($type1)) {
-            $query->where('tbl_plans.prepaid', $type1);
-        }
-        if (!empty($type2)) {
-            $query->where('tbl_plans.plan_type', $type2);
-        }
-        if (!empty($type3)) {
-            $query->where('tbl_plans.typebp', $type3);
-        }
-        if (!empty($bandwidth)) {
-            $query->where('tbl_plans.id_bw', $bandwidth);
-        }
-        if (!empty($valid)) {
-            $query->where('tbl_plans.validity_unit', $valid);
-        }
-        if (!empty($router)) {
-            if ($router == 'radius') {
-                $query->where('tbl_plans.is_radius', '1');
-            } else {
-                $query->where('tbl_plans.routers', $router);
-            }
-        }
-        if (!empty($device)) {
-            $query->where('tbl_plans.device', $device);
-        }
-        if (in_array($status, ['0', '1'])) {
-            $query->where('tbl_plans.enabled', $status);
-        }
-        if ($name != '') {
-            $query->where_like('tbl_plans.name_plan', '%' . $name . '%');
-        }
-        $d = Paginator::findMany($query, ['name' => $name], 20, $append_url);
-        $ui->assign('d', $d);
+        // Split render: skeleton shell only; skeleton.js fills rows from
+        // services/list-json so first paint never waits on this query.
+        $ui->assign('xheader', '<link rel="stylesheet" href="' . APP_URL . '/ui/ui_custom/styles/skeleton.css?v=2026.12.13">');
+        $ui->assign('xfooter', '<script src="' . APP_URL . '/ui/ui_custom/styles/skeleton.js?v=2026.12.13" defer></script>');
+        $ui->assign('d', []);
         run_hook('view_list_plans'); #HOOK
         $ui->display('admin/hotspot/list.tpl');
         break;
@@ -476,43 +562,11 @@ switch ($action) {
             }
         }
         $ui->assign('devices', $devices);
-        $query = ORM::for_table('tbl_bandwidth')
-            ->left_outer_join('tbl_plans', array('tbl_bandwidth.id', '=', 'tbl_plans.id_bw'))
-            ->where('tbl_plans.type', 'PPPOE');
-        if (!empty($type1)) {
-            $query->where('tbl_plans.prepaid', $type1);
-        }
-        if (!empty($type2)) {
-            $query->where('tbl_plans.plan_type', $type2);
-        }
-        if (!empty($type3)) {
-            $query->where('tbl_plans.typebp', $type3);
-        }
-        if (!empty($bandwidth)) {
-            $query->where('tbl_plans.id_bw', $bandwidth);
-        }
-        if (!empty($valid)) {
-            $query->where('tbl_plans.validity_unit', $valid);
-        }
-        if (!empty($router)) {
-            if ($router == 'radius') {
-                $query->where('tbl_plans.is_radius', '1');
-            } else {
-                $query->where('tbl_plans.routers', $router);
-            }
-        }
-        if (!empty($device)) {
-            $query->where('tbl_plans.device', $device);
-        }
-        if (in_array($status, ['0', '1'])) {
-            $query->where('tbl_plans.enabled', $status);
-        }
-        if ($name != '') {
-            $query->where_like('tbl_plans.name_plan', '%' . $name . '%');
-        }
-        $d = Paginator::findMany($query, ['name' => $name], 20, $append_url);
-
-        $ui->assign('d', $d);
+        // Split render: skeleton shell only; skeleton.js fills rows from
+        // services/list-json so first paint never waits on this query.
+        $ui->assign('xheader', '<link rel="stylesheet" href="' . APP_URL . '/ui/ui_custom/styles/skeleton.css?v=2026.12.13">');
+        $ui->assign('xfooter', '<script src="' . APP_URL . '/ui/ui_custom/styles/skeleton.js?v=2026.12.13" defer></script>');
+        $ui->assign('d', []);
         run_hook('view_list_ppoe'); #HOOK
         $ui->display('admin/pppoe/list.tpl');
         break;
@@ -968,43 +1022,11 @@ switch ($action) {
             }
         }
         $ui->assign('devices', $devices);
-        $query = ORM::for_table('tbl_bandwidth')
-            ->left_outer_join('tbl_plans', array('tbl_bandwidth.id', '=', 'tbl_plans.id_bw'))
-            ->where('tbl_plans.type', 'VPN');
-        if (!empty($type1)) {
-            $query->where('tbl_plans.prepaid', $type1);
-        }
-        if (!empty($type2)) {
-            $query->where('tbl_plans.plan_type', $type2);
-        }
-        if (!empty($type3)) {
-            $query->where('tbl_plans.typebp', $type3);
-        }
-        if (!empty($bandwidth)) {
-            $query->where('tbl_plans.id_bw', $bandwidth);
-        }
-        if (!empty($valid)) {
-            $query->where('tbl_plans.validity_unit', $valid);
-        }
-        if (!empty($router)) {
-            if ($router == 'radius') {
-                $query->where('tbl_plans.is_radius', '1');
-            } else {
-                $query->where('tbl_plans.routers', $router);
-            }
-        }
-        if (!empty($device)) {
-            $query->where('tbl_plans.device', $device);
-        }
-        if (in_array($status, ['0', '1'])) {
-            $query->where('tbl_plans.enabled', $status);
-        }
-        if ($name != '') {
-            $query->where_like('tbl_plans.name_plan', '%' . $name . '%');
-        }
-        $d = Paginator::findMany($query, ['name' => $name], 20, $append_url);
-
-        $ui->assign('d', $d);
+        // Split render: skeleton shell only; skeleton.js fills rows from
+        // services/list-json so first paint never waits on this query.
+        $ui->assign('xheader', '<link rel="stylesheet" href="' . APP_URL . '/ui/ui_custom/styles/skeleton.css?v=2026.12.13">');
+        $ui->assign('xfooter', '<script src="' . APP_URL . '/ui/ui_custom/styles/skeleton.js?v=2026.12.13" defer></script>');
+        $ui->assign('d', []);
         run_hook('view_list_vpn'); #HOOK
         $ui->display('admin/vpn/list.tpl');
         break;

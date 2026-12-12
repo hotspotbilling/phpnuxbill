@@ -22,8 +22,8 @@
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/sweetalert2.min.css" />
     <script src="{$app_url}/ui/ui/scripts/sweetalert2.all.min.js"></script>
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/phpnuxbill.customer.css?2025.2.4" />
-    <link rel="stylesheet" href="{$app_url}/ui/ui_custom/styles/theme.css?v=2026.11.30l" />
-    <script src="{$app_url}/ui/ui_custom/styles/ui.js?v=2026.11.21" defer></script>
+    <link rel="stylesheet" href="{$app_url}/ui/ui_custom/styles/theme.css?v=2026.12.12c" />
+    <script src="{$app_url}/ui/ui_custom/styles/ui.js?v=2026.12.12" defer></script>
 
     <style>
 
@@ -36,6 +36,7 @@
 </head>
 
 <body class="hold-transition modern-skin-dark sidebar-mini">
+    <div id="nux-progress" role="progressbar" aria-hidden="true"><span class="nux-progress-bar"></span></div>
     <div class="wrapper">
         <header class="main-header" style="position:fixed; width: 100%">
             <a href="{Text::url('home')}" class="logo">
@@ -60,7 +61,7 @@
                             <ul class="dropdown-menu">
                                 <li>
                                     <!-- inner menu: contains the actual data -->
-                                    <ul class="menu" api-get-text="{Text::url('autoload_user/language&select=',$user_language)}"></ul>
+                                    <ul class="menu" api-get-text="{Text::url('autoload_user/language&select=',$user_language)}"><li><span class="nux-skel nux-skel-row" aria-hidden="true"></span></li></ul>
                                 </li>
                             </ul>
                         </li>
@@ -68,12 +69,12 @@
                             <a href="#" class="dropdown-toggle" data-toggle="dropdown" aria-expanded="false">
                                 <i class="fa fa-envelope-o"></i>
                                 <span class="label label-warning"
-                                    api-get-text="{Text::url('autoload_user/inbox_unread')}"></span>
+                                    api-get-text="{Text::url('autoload_user/inbox_unread')}"><span class="nux-skel nux-skel-dot" aria-hidden="true"></span></span>
                             </a>
                             <ul class="dropdown-menu">
                                 <li>
                                     <!-- inner menu: contains the actual data -->
-                                    <ul class="menu" api-get-text="{Text::url('autoload_user/inbox')}"></ul>
+                                    <ul class="menu" api-get-text="{Text::url('autoload_user/inbox')}"><li><span class="nux-skel nux-skel-row" aria-hidden="true"></span></li></ul>
                                 </li>
                                 <li class="footer"><a href="{Text::url('mail')}">{Lang::T('Inbox')}</a></li>
                             </ul>
@@ -87,13 +88,13 @@
                                     <span>{$_user['fullname']}</span>
                                 {/if}
                                 <img src="{$app_url}/{$UPLOAD_PATH}{$_user['photo']}.thumb.jpg"
-                                    onerror="this.src='{$app_url}/{$UPLOAD_PATH}/user.default.jpg'" class="user-image"
+                                    onerror="this.onerror=null;this.src='{$app_url}/{$UPLOAD_PATH}/user.default.jpg'" class="user-image"
                                     alt="User Image">
                             </a>
                             <ul class="dropdown-menu">
                                 <li class="user-header">
                                     <img src="{$app_url}/{$UPLOAD_PATH}{$_user['photo']}.thumb.jpg"
-                                        onerror="this.src='{$app_url}/{$UPLOAD_PATH}/user.default.jpg'" class="img-circle"
+                                        onerror="this.onerror=null;this.src='{$app_url}/{$UPLOAD_PATH}/user.default.jpg'" class="img-circle"
                                         alt="User Image">
 
                                     <p>

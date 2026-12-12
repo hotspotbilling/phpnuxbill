@@ -44,7 +44,7 @@
                         </li>
                         <tr>
                             <td>{Lang::T('Bandwidth')}</td>
-                            <td api-get-text="{Text::url('')}autoload/bw_name/{$plan['id_bw']}"></td>
+                            <td api-get-text="{Text::url('')}autoload/bw_name/{$plan['id_bw']}"><span class="nux-skel nux-skel-line" style="width:80px" aria-hidden="true"></span></td>
                         </tr>
                         <li class="list-group-item">
                             <b>{Lang::T('Plan Price')}</b> <span

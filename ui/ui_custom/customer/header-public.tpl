@@ -20,13 +20,15 @@
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/modern-AdminLTE.min.css">
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/sweetalert2.min.css" />
     <script src="{$app_url}/ui/ui/scripts/sweetalert2.all.min.js"></script>
-    <link rel="stylesheet" href="{$app_url}/ui/ui_custom/styles/theme.css?v=2026.11.30l" />
+    <link rel="stylesheet" href="{$app_url}/ui/ui_custom/styles/theme.css?v=2026.12.12c" />
+    <script src="{$app_url}/ui/ui_custom/styles/ui.js?v=2026.12.12" defer></script>
 
 
 
 </head>
 
 <body id="app" class="app off-canvas body-full">
+    <div id="nux-progress" role="progressbar" aria-hidden="true"><span class="nux-progress-bar"></span></div>
     <div class="container">
         <div class="nux-public-head">
             <span class="nux-public-brand">

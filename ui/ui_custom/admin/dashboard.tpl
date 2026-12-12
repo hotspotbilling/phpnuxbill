@@ -62,13 +62,21 @@
 {if $_c['new_version_notify'] != 'disable'}
     <script>
         window.addEventListener('DOMContentLoaded', function() {
-            $.getJSON("./version.json?" + Math.random(), function(data) {
+            // Cache the upstream version check for 24h instead of making two
+            // external requests (one cache-busted) on every dashboard load.
+            var VERSION_CHECK_KEY = 'nuxVersionCheckAt';
+            var now = Date.now();
+            var lastCheck = parseInt(localStorage.getItem(VERSION_CHECK_KEY) || '0', 10);
+            if (!isNaN(lastCheck) && (now - lastCheck) < 24 * 60 * 60 * 1000) {
+                return;
+            }
+            localStorage.setItem(VERSION_CHECK_KEY, String(now));
+            $.getJSON("./version.json?" + Math.floor(now / 3600000), function(data) {
                 var localVersion = data.version;
                 $('#version').html('Version: ' + localVersion);
                 $.getJSON(
                     "https://raw.githubusercontent.com/hotspotbilling/phpnuxbill/master/version.json?" +
-                    Math
-                    .random(),
+                    Math.floor(now / 3600000),
                     function(data) {
                         var latestVersion = data.version;
                         if (localVersion !== latestVersion) {

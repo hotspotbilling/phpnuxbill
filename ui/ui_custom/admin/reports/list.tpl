@@ -182,8 +182,10 @@
     <p>{Lang::T('Export and Print will show all data without pagination')}.</p>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/chart.js@3.5.1/dist/chart.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-autocolors"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-autocolors" defer></script>
+{* Chart.js itself is loaded (deferred) by the admin header; the previous
+   duplicate <script> for chart.min.js here was removed. Deferred scripts run
+   before DOMContentLoaded, where Chart.register(autocolors) happens below. *}
 
 {literal}
     <script>

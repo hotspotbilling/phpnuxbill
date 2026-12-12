@@ -76,7 +76,7 @@
                 </form>
                 <div class="nux-table-meta">
                     <span>Show</span>
-                    <select id="per_page" name="per_page" onchange="changePerPage(this)">
+                    <select id="per_page" name="per_page">
                         <option value="10" {if $cookie eq 10}selected{/if}>10</option>
                         <option value="25" {if $cookie eq 25}selected{/if}>25</option>
                         <option value="50" {if $cookie eq 50}selected{/if}>50</option>
@@ -104,94 +104,35 @@
                                 <th class="text-right">{Lang::T('Manage')}</th>
                             </tr>
                         </thead>
-                        <tbody>
-                            {foreach $d as $ds}
-                            <tr>
-                                <td><input type="checkbox" name="customer_ids[]" value="{$ds['id']}"
-                                        aria-label="{$ds['username']}"></td>                                <td>
-                                    <a href="{Text::url('customers/view/', $ds['id'])}"
-                                        style="display:flex;align-items:center;gap:10px;text-decoration:none;">
-                                        <img src="{$app_url}/{$UPLOAD_PATH}{$ds['photo']}.thumb.jpg" width="28"
-                                            height="28" alt="" style="border-radius:50%;object-fit:cover;flex:0 0 auto;"
-                                            onerror="this.style.visibility='hidden'">
-                                        <span style="min-width:0;">
-                                            <span
-                                                style="display:block;font-weight:600;color:var(--text);line-height:1.3;">{$ds['username']}</span>
-                                            {if $ds['fullname']}
-                                            <span
-                                                style="display:block;font-size:11.5px;color:var(--text-3);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px;">{$ds['fullname']}</span>
-                                            {/if}
-                                        </span>
-                                    </a>
-                                </td>
-                                <td>{$ds['account_type']}</td>
-                                <td>{Lang::moneyFormat($ds['balance'])}</td>
-                                <td>
-                                    <div style="display:flex;gap:4px;">
-                                        {if $ds['phonenumber']}
-                                        <a href="tel:{$ds['phonenumber']}" class="btn btn-default btn-xs"
-                                            title="{$ds['phonenumber']}"><i
-                                                class="glyphicon glyphicon-earphone"></i></a>
-                                        {/if}
-                                        {if $ds['email']}
-                                        <a href="mailto:{$ds['email']}" class="btn btn-default btn-xs"
-                                            title="{$ds['email']}"><i class="glyphicon glyphicon-envelope"></i></a>
-                                        {/if}
-                                        {if $ds['coordinates']}
-                                        <a href="https://www.google.com/maps/dir//{$ds['coordinates']}/"
-                                            target="_blank" class="btn btn-default btn-xs"
-                                            title="{$ds['coordinates']}"><i
-                                                class="glyphicon glyphicon-map-marker"></i></a>
-                                        {/if}
-                                    </div>
-                                </td>
-                                <td api-get-text="{Text::url('autoload/plan_is_active/')}{$ds['id']}">
-                                    <span class="label label-default">&bull;</span>
-                                </td>
-                                <td>{$ds['service_type']}
-                                    {if $ds['pppoe_username']}
-                                    <span
-                                        style="display:block;font-size:11.5px;color:var(--text-3);">{$ds['pppoe_username']}{if $ds['pppoe_ip']}:{$ds['pppoe_ip']}{/if}</span>
-                                    {/if}
-                                </td>
-                                <td>
-                                    {if $ds['status'] eq 'Active'}
-                                    <span class="pill pill-success">{Lang::T($ds['status'])}</span>
-                                    {elseif $ds['status'] eq 'Inactive'}
-                                    <span class="pill pill-warning">{Lang::T($ds['status'])}</span>
-                                    {else}
-                                    <span class="pill">{Lang::T($ds['status'])}</span>
-                                    {/if}
-                                </td>
-                                <td style="white-space:nowrap;color:var(--text-3);font-size:12px;">
-                                    {Lang::dateTimeFormat($ds['created_at'])}</td>
-                                <td class="text-right" style="white-space:nowrap;">
-                                    <div class="btn-group btn-group-xs">
-                                        <a href="{Text::url('customers/view/')}{$ds['id']}"
-                                            class="btn btn-default" title="{Lang::T('View')}"><i
-                                                class="fa fa-eye"></i></a>
-                                        <a href="{Text::url('customers/edit/', $ds['id'], '&token=', $csrf_token)}"
-                                            class="btn btn-default" title="{Lang::T('Edit')}"><i
-                                                class="fa fa-pencil"></i></a>
-                                        <a href="{Text::url('customers/sync/', $ds['id'], '&token=', $csrf_token)}"
-                                            class="btn btn-default" title="{Lang::T('Sync')}"><i
-                                                class="fa fa-refresh"></i></a>
-                                        <a href="{Text::url('plan/recharge/', $ds['id'], '&token=', $csrf_token)}"
-                                            class="btn btn-primary">{Lang::T('Recharge')}</a>
-                                    </div>
-                                </td>
+                        <tbody id="nux-customer-rows"
+                            data-endpoint="{$app_url}/?_route=customers/list-json"
+                            data-view-base="{$app_url}/?_route=customers/view/"
+                            data-edit-base="{$app_url}/?_route=customers/edit/"
+                            data-sync-base="{$app_url}/?_route=customers/sync/"
+                            data-recharge-base="{$app_url}/?_route=plan/recharge/"
+                            data-token="{$csrf_token}"
+                            data-label-recharge="{Lang::T('Recharge')}"
+                            data-per-page="{$per_page}"
+                            data-initial-search="{$search|escape:'html'}"
+                            data-initial-filter="{$filter}"
+                            data-initial-order="{$order}"
+                            data-initial-orderby="{$orderby}">
+                            {* Skeleton shell: painted immediately, swapped for
+                               real rows by skeleton.js from list-json. *}
+                            {for $sk_row=1 to 10}
+                            <tr class="sk-row" aria-hidden="true">
+                                <td><span class="sk-bar" style="width:16px"></span></td>
+                                <td><div class="sk-cell-flex"><span class="sk-bar sk-circle"></span><span class="sk-lines"><span class="sk-bar" style="width:68%"></span><span class="sk-bar" style="width:44%"></span></span></div></td>
+                                <td><span class="sk-bar" style="width:62%"></span></td>
+                                <td><span class="sk-bar" style="width:52%"></span></td>
+                                <td><div class="sk-icons"><span class="sk-bar"></span><span class="sk-bar"></span><span class="sk-bar"></span></div></td>
+                                <td><span class="sk-bar sk-pill" style="width:66%"></span></td>
+                                <td><span class="sk-bar" style="width:58%"></span></td>
+                                <td><span class="sk-bar sk-pill" style="width:58%"></span></td>
+                                <td><span class="sk-bar" style="width:72%"></span></td>
+                                <td class="text-right"><div class="sk-icons" style="justify-content:flex-end"><span class="sk-bar" style="width:30px"></span><span class="sk-bar" style="width:30px"></span><span class="sk-bar" style="width:30px"></span><span class="sk-bar" style="width:64px"></span></div></td>
                             </tr>
-                            {foreachelse}
-                            <tr>
-                                <td colspan="10">
-                                    <div class="nux-empty">
-                                        <i class="ion ion-person-add"></i>
-                                        <strong>No customers found</strong>
-                                        <span>Try a different status filter or add your first customer.</span>
-                                    </div>
-                                </td>
-                            </tr>
-                            {/foreach}
+                            {/for}
                         </tbody>
                     </table>
                     <div class="nux-bulkbar">
@@ -200,7 +141,8 @@
                         </button>
                     </div>
                 </div>
-                {include file="pagination.tpl"}
+                <div id="nux-pagination" class="nux-pagination" aria-live="polite"><span class="sk-bar" style="width:220px;height:28px" aria-hidden="true"></span></div>
+                <noscript><div class="sk-note" style="margin:10px">Enable JavaScript to load the customer list.</div></noscript>
             </div>
         </div>
     </div>
