@@ -67,7 +67,7 @@ if (!empty($entry['admin'])) {
             _alert(Lang::T('You do not have permission to access this page'), 'danger', 'dashboard');
         }
     }
-} else {
+} else if (empty($entry['public'])) {
     if (!_auth(false)) {
         r2(getUrl('login'));
     }

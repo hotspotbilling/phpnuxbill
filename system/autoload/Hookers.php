@@ -12,11 +12,15 @@ $menu_registered = array();
 // non-menu endpoints (e.g. AJAX handlers) must call register_plugin_endpoint().
 $GLOBALS['plugin_entrypoints'] = array();
 
-function register_plugin_endpoint($function, $admin = true, $auth = [])
+function register_plugin_endpoint($function, $admin = true, $auth = [], $public = false)
 {
     $GLOBALS['plugin_entrypoints'][$function] = [
         'admin' => (bool)$admin,
         'auth' => is_array($auth) ? $auth : [],
+        // Public endpoints skip the staff/customer login gate (e.g. captive
+        // portal APIs). They remain allowlisted and must enforce their own
+        // credential checks (throttling, secrets) inside the function.
+        'public' => (bool)$public,
     ];
 }
 
