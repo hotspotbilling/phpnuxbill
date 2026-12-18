@@ -396,25 +396,133 @@ body.modern-skin-dark .main-header .nux-header-search [data-lucide] {
     stroke-width: 1.8;
 }
 
+/* Desktop search bar (Shipbits search-modal pattern): the icon button
+   widens into a pill with a "/" shortcut hint; small screens keep the
+   plain 36px icon box shared with the other header controls. */
+body.modern-skin-dark .main-header .nux-header-search-label,
+body.modern-skin-dark .main-header .nux-header-search-kbd {
+    display: none;
+}
+
+@media (min-width: 1024px) {
+    /* Center the search bar in the header content area (between the
+       sidebar toggle and the right-hand menus) instead of riding with
+       the right-floated menu group. */
+    body.modern-skin-dark .main-header .navbar {
+        position: relative;
+    }
+
+    /* Bootstrap positions nav items (li) relatively — that would anchor
+       the centered search bar to its own list item in the right-hand
+       menu instead of the navbar, so release just this item. */
+    body.modern-skin-dark .main-header .navbar-custom-menu .navbar-nav > li.nux-search-item {
+        position: static;
+    }
+
+    body.modern-skin-dark .main-header .nux-header-search {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        z-index: 5;
+        width: auto;
+        min-width: 300px;
+        margin: 0;
+        padding: 0 8px 0 12px;
+        justify-content: flex-start;
+        gap: 8px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        background: var(--surface);
+    }
+
+    body.modern-skin-dark.dark-mode .main-header .nux-header-search {
+        background: var(--surface) !important;
+        background-image: none !important;
+    }
+
+    /* Subtle hover: faint blended fill only — no icon/label color jump.
+       (.navbar in the selector out-ranks the later shared header-control
+       hover block, which would otherwise repaint the full hover fill.) */
+    body.modern-skin-dark .main-header .navbar .nux-header-search:hover,
+    body.modern-skin-dark .main-header .navbar .nux-header-search:focus-visible {
+        border-color: var(--border) !important;
+        background: color-mix(in srgb, var(--hover) 50%, transparent) !important;
+        color: var(--text-2) !important;
+    }
+
+    body.modern-skin-dark.dark-mode .main-header .navbar .nux-header-search:hover,
+    body.modern-skin-dark.dark-mode .main-header .navbar .nux-header-search:focus-visible {
+        background: color-mix(in srgb, var(--hover) 50%, transparent) !important;
+        background-image: none !important;
+        border-color: var(--border) !important;
+        color: var(--text-2) !important;
+    }
+
+    body.modern-skin-dark .main-header .nux-header-search-label {
+        display: inline;
+        color: var(--text-3);
+        font-size: 13px;
+        font-weight: 450;
+        white-space: nowrap;
+    }
+
+    body.modern-skin-dark .main-header .nux-header-search-kbd {
+        display: inline-flex;
+        align-items: center;
+        margin-left: auto;
+        padding: 1px 7px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--bg-3);
+        color: var(--text-2);
+        font-family: inherit;
+        font-size: 11px;
+        font-weight: 550;
+        line-height: 1.5;
+    }
+}
+
 body.modern-skin-dark .nux-search-overlay {
     position: fixed;
     inset: 0;
     z-index: 1100;
     display: none;
-    align-items: flex-start;
+    align-items: center;
     justify-content: center;
-    padding: min(16vh, 120px) 20px 20px;
+    padding: 20px;
     background: rgba(24, 24, 27, .42);
-    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
 }
 
+
 body.modern-skin-dark .nux-search-dialog {
-    width: min(100%, 560px);
+    width: min(100%, 640px);
+    max-height: calc(100dvh - 40px);
+    overflow-y: auto;
     padding: 20px;
     border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-sm);
+    /* frosted glass: translucent token surface blurred over the scrim
+       (solid fallback first for engines without color-mix) */
     background: var(--surface);
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    -webkit-backdrop-filter: blur(14px) saturate(1.25);
+    backdrop-filter: blur(14px) saturate(1.25);
     box-shadow: var(--shadow-lg);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    body.modern-skin-dark .nux-search-overlay,
+    body.modern-skin-dark .nux-search-dialog {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+
+    body.modern-skin-dark .nux-search-dialog {
+        background: var(--surface);
+    }
 }
 
 body.modern-skin-dark .nux-search-label {
@@ -427,6 +535,9 @@ body.modern-skin-dark .nux-search-label {
 
 body.modern-skin-dark .nux-search-dialog .form-control {
     height: 42px;
+    /* content box 42 - 12 - 2 = 28px: match it so the text sits centered */
+    font-size: 14px;
+    line-height: 28px;
     margin-bottom: 10px;
     border-color: var(--border);
     border-radius: var(--radius-sm);
@@ -444,9 +555,13 @@ body.modern-skin-dark .nux-search-dialog #searchTerm.form-control:focus {
     color: var(--text) !important;
 }
 
+/* Subtle active state: neutral strong-gray border (no saturated blue
+   outline) with a whisper-soft tinted ring instead of the full-strength
+   --blue-ring glow used on regular inputs. */
 body.modern-skin-dark .nux-search-dialog #searchTerm.form-control:focus {
-    border-color: var(--blue) !important;
+    border-color: var(--border-strong) !important;
     box-shadow: 0 0 0 3px var(--blue-ring) !important;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 14%, transparent) !important;
     outline: none;
 }
 
@@ -459,9 +574,222 @@ body.modern-skin-dark .nux-search-results:empty {
     display: none;
 }
 
-body.modern-skin-dark .nux-search-close {
-    display: block;
-    margin: 12px 0 0 auto;
+/* Input row: leading search icon + trailing Esc chip (clickable close) */
+body.modern-skin-dark .nux-search-inputwrap {
+    position: relative;
+    margin-bottom: 10px;
+}
+
+body.modern-skin-dark .nux-search-inputwrap .form-control {
+    margin-bottom: 0;
+    padding-left: 38px;
+    padding-right: 54px;
+}
+
+body.modern-skin-dark .nux-search-input-icon {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    color: var(--text-3);
+    pointer-events: none;
+}
+
+body.modern-skin-dark .nux-search-input-icon [data-lucide],
+body.modern-skin-dark .nux-search-input-icon svg.lucide {
+    width: 16px;
+    height: 16px;
+    stroke-width: 1.8;
+}
+
+body.modern-skin-dark .nux-search-esc {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    /* AdminLTE sets min-height:100% on buttons, stretching this chip to
+       the full input height — pin both bounds to the chip height */
+    height: 24px;
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-3);
+    color: var(--text-2);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 550;
+    line-height: 1;
+    cursor: pointer;
+}
+
+body.modern-skin-dark .nux-search-esc:hover,
+body.modern-skin-dark .nux-search-esc:focus-visible {
+    border-color: var(--border-strong);
+    color: var(--text);
+}
+
+/* Suggested / results list: quiet rows with tinted icon tiles */
+body.modern-skin-dark .nux-search-suggest-label {
+    margin: 4px 2px 6px;
+    color: var(--text-3);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .01em;
+}
+
+body.modern-skin-dark .nux-search-results p {
+    margin: 2px 2px 0;
+    color: var(--text-2);
+    font-size: 13px;
+}
+
+body.modern-skin-dark .nux-search-results ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+body.modern-skin-dark .nux-search-results li + li {
+    margin-top: 2px;
+}
+
+body.modern-skin-dark .nux-search-results li a {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 10px;
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    text-decoration: none;
+}
+
+body.modern-skin-dark .nux-search-results li a:hover,
+body.modern-skin-dark .nux-search-results li a:focus-visible {
+    background: var(--hover);
+    color: var(--text);
+}
+
+body.modern-skin-dark .nux-search-results li a:focus-visible {
+    outline: 2px solid var(--border-strong);
+    outline-offset: -2px;
+}
+
+body.modern-skin-dark .nux-suggest-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .nux-suggest-icon [data-lucide],
+body.modern-skin-dark .nux-suggest-icon svg.lucide {
+    width: 14px;
+    height: 14px;
+    stroke-width: 1.8;
+}
+
+body.modern-skin-dark .nux-suggest-name {
+    font-weight: 550;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+body.modern-skin-dark .nux-suggest-sub {
+    margin-left: auto;
+    max-width: 45%;
+    color: var(--text-3);
+    font-size: 12px;
+    font-weight: 450;
+    text-align: right;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Small screens: shrink the whole sheet one consistent step (input,
+   fonts, icons, rows, padding) — desktop sizes above are unchanged. */
+@media (max-width: 767px) {
+    body.modern-skin-dark .nux-search-overlay {
+        padding: 12px;
+    }
+
+    body.modern-skin-dark .nux-search-dialog {
+        padding: 14px;
+    }
+
+    body.modern-skin-dark .nux-search-label {
+        margin-bottom: 8px;
+        font-size: 13px;
+    }
+
+    body.modern-skin-dark .nux-search-inputwrap {
+        margin-bottom: 8px;
+    }
+
+    body.modern-skin-dark .nux-search-inputwrap .form-control {
+        height: 36px;
+        /* content box 36 - 12 - 2 = 22px */
+        font-size: 13px;
+        line-height: 22px;
+        padding-left: 34px;
+        padding-right: 48px;
+    }
+
+    body.modern-skin-dark .nux-search-input-icon [data-lucide],
+    body.modern-skin-dark .nux-search-input-icon svg.lucide {
+        width: 14px;
+        height: 14px;
+    }
+
+    body.modern-skin-dark .nux-search-esc {
+        height: 22px;
+        min-height: 22px;
+        max-height: 22px;
+        padding: 0 7px;
+    }
+
+    body.modern-skin-dark .nux-search-results li a {
+        gap: 6px;
+        padding: 6px 8px;
+    }
+
+    body.modern-skin-dark .nux-suggest-icon {
+        width: 24px;
+        height: 24px;
+    }
+
+    body.modern-skin-dark .nux-suggest-icon [data-lucide],
+    body.modern-skin-dark .nux-suggest-icon svg.lucide {
+        width: 12px;
+        height: 12px;
+    }
+
+    body.modern-skin-dark .nux-suggest-name {
+        font-size: 13px;
+    }
+
+    body.modern-skin-dark .nux-suggest-sub {
+        font-size: 11px;
+    }
+}
+
+/* Actions row: right-aligned (a block wrapper, since margin-left:auto
+   does nothing on the inline-flex .btn box the Cancel button inherits) */
+body.modern-skin-dark .nux-search-actions {
+    margin-top: 12px;
+    text-align: right;
 }
 
 body.modern-skin-dark .main-header .navbar-custom-menu > .navbar-nav {
@@ -867,9 +1195,14 @@ body.modern-skin-dark .sidebar-menu > li > a > i {
     width: 20px;
     font-size: 14px;
     margin-right: 8px;
-    color: var(--text-3);
+    color: var(--text-2);
     text-align: center;
     transition: color .12s ease;
+}
+
+/* Dashboard keeps its previous filled Phosphor monitor glyph */
+body.modern-skin-dark .sidebar-menu > li > a > i.ph-fill {
+    font-size: 16px;
 }
 
 body.modern-skin-dark .sidebar-menu > li > a > span {
@@ -903,7 +1236,6 @@ body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li.active > a {
     border-radius: var(--radius-sm);
     margin: 1px 8px;
     padding: 0 10px;
-    box-shadow: inset 2px 0 0 var(--blue);
 }
 
 body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu > li.active > a > i {
@@ -966,10 +1298,33 @@ body.modern-skin-dark .sidebar-menu .treeview-menu .pull-right-container > .fa-a
     display: none;
 }
 
-body.modern-skin-dark .sidebar-menu > li > a > .pull-right-container > .fa-angle-left {
+body.modern-skin-dark .sidebar-menu > li > a > .pull-right-container > svg.lucide,
+body.modern-skin-dark .sidebar-menu > li > a > .pull-right-container > [data-lucide] {
+    width: 14px;
+    height: 14px;
     margin-top: 11px;
-    font-size: 11px;
     color: var(--text-3);
+}
+
+/* treeview chevron points down when closed, flips up when open */
+body.modern-skin-dark .sidebar-menu > li.menu-open > a > .pull-right-container > svg.lucide,
+body.modern-skin-dark .sidebar-menu > li.menu-open > a > .pull-right-container > [data-lucide] {
+    transform: rotate(180deg);
+}
+
+/* Pin the chevron colour in every state so no legacy/visited rule can
+   tint it (hover/open = secondary gray, active = accent like the label) */
+body.modern-skin-dark .sidebar-menu > li:hover > a > .pull-right-container > svg.lucide,
+body.modern-skin-dark .sidebar-menu > li.menu-open > a > .pull-right-container > svg.lucide {
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .sidebar-menu > li.active > a > .pull-right-container > svg.lucide {
+    color: var(--blue);
+}
+
+body.modern-skin-dark.dark-mode .sidebar-menu > li.active > a > .pull-right-container > svg.lucide {
+    color: var(--text);
 }
 
 /* keep the collapsed rail usable */
@@ -978,6 +1333,9 @@ body.modern-skin-dark .sidebar-menu > li > a > .pull-right-container > .fa-angle
         margin: 1px 4px;
         padding: 0;
         text-align: center;
+        /* labels are hidden here; without clip the link's ellipsis
+           treatment renders stray "…" dots after the icon (Dashboard) */
+        text-overflow: clip;
     }
 
     body.modern-skin-dark.sidebar-mini.sidebar-collapse .sidebar-menu > li > a > i {
@@ -1341,7 +1699,7 @@ body.modern-skin-dark .table {
 
 body.modern-skin-dark .table > thead > tr > th {
     background: var(--bg-2);
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: 11px;
     font-weight: 600;
     letter-spacing: .04em;
@@ -1487,13 +1845,31 @@ body.modern-skin-dark .form-control {
     padding: 6px 10px;
     font-family: var(--font-sans);
     font-size: 13px;
-    line-height: 1.45;
+    /* content box is 34 - 12 (padding) - 2 (border) = 20px, so a 20px
+       line-height puts the text on the box's vertical center */
+    line-height: 20px;
     color: var(--text);
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     box-shadow: none;
     transition: border-color .12s ease, box-shadow .12s ease;
+}
+
+/* AdminLTE paints inputs/selects 14px through an ID-scoped
+   `input:not(#filterNavigateMenu)` rule, which out-ranks the plain
+   .form-control rule above — plain inputs rendered larger than Select2
+   text. Match that specificity so every control uses the same 13px.
+   (#searchTerm keeps its intentionally larger hero-search size.) */
+body.modern-skin-dark input:not(#nux-none):not(#searchTerm):not([type="file"]),
+body.modern-skin-dark select:not(#nux-none),
+body.modern-skin-dark textarea:not(#nux-none),
+body.modern-skin-dark .select2-selection:not(#nux-none),
+body.body-full input:not(#nux-none):not(#searchTerm):not([type="file"]),
+body.body-full select:not(#nux-none),
+body.body-full textarea:not(#nux-none),
+body.body-full .select2-selection:not(#nux-none) {
+    font-size: 13px;
 }
 
 body.modern-skin-dark .form-control::placeholder {
@@ -1526,6 +1902,7 @@ body.modern-skin-dark textarea.form-control {
 body.modern-skin-dark select.form-control {
     height: 34px;
     padding-right: 26px;
+    line-height: 20px;
 }
 
 body.modern-skin-dark select.form-control[multiple],
@@ -1539,6 +1916,7 @@ body.modern-skin-dark .input-group-addon {
     border-radius: var(--radius-sm);
     color: var(--text-2);
     font-size: 12px;
+    line-height: 20px;
     padding: 6px 10px;
 }
 
@@ -1567,8 +1945,17 @@ body.modern-skin-dark .control-label {
 }
 
 body.modern-skin-dark .form-horizontal .control-label {
-    padding-top: 9px;
+    /* 12px label at 18px line-height: 8 + 9 = 17px, the center of a
+       34px control, so the label aligns with its input */
+    padding-top: 8px;
+    line-height: 18px;
     text-align: right;
+}
+
+body.body-full .form-horizontal .control-label {
+    /* public pages use 36px controls: 9 + 9 = 18px = their center */
+    padding-top: 9px;
+    line-height: 18px;
 }
 
 body.modern-skin-dark .help-block {
@@ -1771,6 +2158,25 @@ body.modern-skin-dark .btn-link:hover {
     text-underline-offset: 2px;
 }
 
+/* Widget/box tool icon buttons: same muted-to-primary gray ramp as other
+   secondary text (legacy sheets paint these icons near-black). */
+body.modern-skin-dark .box-tools .btn,
+body.modern-skin-dark .btn-box-tool {
+    color: var(--text-2);
+}
+
+body.modern-skin-dark .box-tools .btn:hover,
+body.modern-skin-dark .box-tools .btn:focus,
+body.modern-skin-dark .btn-box-tool:hover,
+body.modern-skin-dark .btn-box-tool:focus {
+    color: var(--text);
+}
+
+body.modern-skin-dark .box-tools .btn i,
+body.modern-skin-dark .btn-box-tool i {
+    color: inherit !important;
+}
+
 /* Paired form actions (primary + secondary side by side), used on the
    account pages so Edit/Save and Cancel share one button treatment. */
 body.modern-skin-dark .nux-form-actions {
@@ -1862,9 +2268,11 @@ body.modern-skin-dark .nux-avatar-upload:focus-within .nux-avatar-overlay {
     opacity: 1;
 }
 
-body.modern-skin-dark .nux-avatar-overlay .lucide {
+body.modern-skin-dark .nux-avatar-overlay .lucide,
+body.modern-skin-dark .nux-avatar-overlay i.fa {
     width: 20px;
     height: 20px;
+    font-size: 20px;
     stroke-width: 1.8;
 }
 
@@ -1885,9 +2293,11 @@ body.modern-skin-dark .nux-avatar-badge {
     pointer-events: none;
 }
 
-body.modern-skin-dark .nux-avatar-badge .lucide {
+body.modern-skin-dark .nux-avatar-badge .lucide,
+body.modern-skin-dark .nux-avatar-badge i.fa {
     width: 14px;
     height: 14px;
+    font-size: 14px;
     stroke-width: 2;
 }
 
@@ -1992,33 +2402,6 @@ body.modern-skin-dark .nux-profile-stats span {
     font-size: 11.5px;
 }
 
-/* Inline identity meta row (icon + value items, wraps when narrow). */
-body.modern-skin-dark .nux-profile-meta {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 8px 20px;
-    margin: 16px 0 18px;
-}
-
-body.modern-skin-dark .nux-profile-meta > span {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    color: var(--text-2);
-    font-size: 12.5px;
-    font-weight: 500;
-}
-
-body.modern-skin-dark .nux-profile-meta .lucide {
-    flex: 0 0 auto;
-    width: 14px;
-    height: 14px;
-    stroke-width: 1.8;
-    color: var(--text-3);
-}
-
 body.modern-skin-dark .nux-profile-contacts .list-group-item {
     border-color: var(--border);
     background: transparent;
@@ -2033,10 +2416,12 @@ body.modern-skin-dark .nux-profile-contacts .list-group-item b {
     font-weight: 500;
 }
 
-body.modern-skin-dark .nux-profile-contacts .list-group-item b .lucide {
+body.modern-skin-dark .nux-profile-contacts .list-group-item b .lucide,
+body.modern-skin-dark .nux-profile-contacts .list-group-item b i.fa {
     flex: 0 0 auto;
     width: 15px;
     height: 15px;
+    font-size: 15px;
     stroke-width: 1.8;
     color: var(--text-3);
 }
@@ -2048,6 +2433,7 @@ body.modern-skin-dark .nux-profile-contacts .list-group-item .pull-right {
 
 /* Stacked account forms: labels left-aligned above full-width inputs. */
 body.modern-skin-dark .nux-stack-form .control-label {
+    padding-top: 0;
     text-align: left;
 }
 
@@ -2466,6 +2852,19 @@ body.modern-skin-dark .select2-container--bootstrap .select2-selection--single {
     height: 34px;
 }
 
+/* public pages use 36px controls, so their Select2 boxes match */
+body.body-full .select2-container--bootstrap .select2-selection--single {
+    height: 36px;
+}
+
+body.body-full .select2-container--bootstrap .select2-selection--single .select2-selection__rendered {
+    line-height: 34px;
+}
+
+body.body-full .select2-container--bootstrap .select2-selection--single .select2-selection__arrow {
+    height: 34px;
+}
+
 body.modern-skin-dark .select2-container--bootstrap .select2-selection--single .select2-selection__rendered {
     line-height: 32px;
     padding-left: 10px;
@@ -2700,9 +3099,11 @@ body.body-full label {
 }
 
 body.body-full .form-control {
-    height: 34px;
+    height: 36px;
     padding: 6px 10px;
     font-size: 13px;
+    /* content box 36 - 12 - 2 = 22px, matched to the 36px buttons below */
+    line-height: 22px;
     color: var(--text);
     background: var(--surface);
     border: 1px solid var(--border);
@@ -3396,6 +3797,8 @@ body.modern-skin-dark .nux-toolbar .nux-field > label {
 body.modern-skin-dark .nux-toolbar .nux-field .form-control {
     height: 32px;
     font-size: 13px;
+    /* content box 32 - 12 - 2 = 18px */
+    line-height: 18px;
 }
 
 /* two selects that share one labelled field (order + direction) */
@@ -3644,6 +4047,324 @@ body.modern-skin-dark .nux-widget-chart.is-empty canvas {
 
 body.modern-skin-dark .nux-widget-chart.is-empty .nux-widget-empty {
     display: flex;
+}
+
+/* Chart widget titles share the panel-heading treatment exactly */
+body.modern-skin-dark .box:has(> .box-body.nux-widget-chart) .box-title {
+    color: var(--text);
+}
+
+/* Reference-style bar charts (Shipbits/Xevrion pattern): hairline
+   gridlines, gutter ticks, foreground bars whose rounded cap rides the
+   growing body, dim-on-hover/focus, and a tooltip pill above the bar. */
+body.modern-skin-dark .nux-chart-layout {
+    display: flex;
+}
+
+body.modern-skin-dark .nux-chart-ticks {
+    position: relative;
+    flex: 0 0 auto;
+    width: 34px;
+    height: 190px;
+    margin-right: 12px;
+    text-align: right;
+}
+
+body.modern-skin-dark .nux-chart-ticks span {
+    position: absolute;
+    right: 0;
+    transform: translateY(-50%);
+    color: var(--text-3);
+    font-size: 11px;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+body.modern-skin-dark .nux-chart-plot {
+    position: relative;
+    flex: 1;
+    display: flex;
+    height: 190px;
+}
+
+body.modern-skin-dark .nux-chart-gridline {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: var(--border);
+}
+
+body.modern-skin-dark .nux-chart-col {
+    position: relative;
+    flex: 1;
+    height: 190px;
+}
+
+body.modern-skin-dark .nux-chart-bar {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-sm);
+    outline: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+body.modern-skin-dark .nux-chart-bar:focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
+}
+
+body.modern-skin-dark .nux-chart-shape {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    width: 72%;
+    max-width: 40px;
+    height: 190px;
+    transform: translateX(-50%);
+    transition: opacity .15s ease;
+}
+
+body.modern-skin-dark .nux-chart-bar.is-dimmed .nux-chart-shape {
+    opacity: .4;
+}
+
+/* Body stops 10px below the bar top and only the cap carries the
+   radius, so no square body corner can poke past the rounded cap
+   (the reference's body+cap construction). */
+body.modern-skin-dark .nux-chart-body {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: calc(100% - 10px);
+    background: var(--text);
+    transform-origin: bottom;
+    transform: scaleY(max(calc((var(--h) - 10) / 180), 0));
+    animation: nux-chart-grow .45s cubic-bezier(.22, 1, .32, 1) var(--d) both;
+}
+
+body.modern-skin-dark .nux-chart-cap {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 11px;
+    border-radius: 10px 10px 0 0;
+    background: var(--text);
+    transform: translateY(calc((var(--h) - 10) * -1px));
+    animation: nux-chart-cap .45s cubic-bezier(.22, 1, .32, 1) var(--d) both;
+}
+
+@keyframes nux-chart-grow {
+    from { transform: scaleY(0); }
+    to { transform: scaleY(max(calc((var(--h) - 10) / 180), 0)); }
+}
+
+@keyframes nux-chart-cap {
+    from { transform: translateY(0); }
+    to { transform: translateY(calc((var(--h) - 10) * -1px)); }
+}
+
+body.modern-skin-dark .nux-chart-tip {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--h) * 1px + 8px);
+    transform: translate(-50%, 4px);
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: var(--text);
+    color: var(--surface);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .1s ease-out, transform .1s ease-out;
+    z-index: 5;
+}
+
+body.modern-skin-dark .nux-chart-bar.is-active .nux-chart-tip,
+body.modern-skin-dark .nux-chart-bar:hover .nux-chart-tip,
+body.modern-skin-dark .nux-chart-bar:focus-visible .nux-chart-tip {
+    opacity: 1;
+    transform: translate(-50%, 0);
+}
+
+body.modern-skin-dark .nux-chart-labels {
+    display: flex;
+    margin: 12px 0 0 46px;
+}
+
+body.modern-skin-dark .nux-chart-labels span {
+    flex: 1;
+    text-align: center;
+    color: var(--text-3);
+    font-size: 13px;
+    transition: color .15s ease;
+}
+
+body.modern-skin-dark .nux-chart-labels span.is-active {
+    color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body.modern-skin-dark .nux-chart-body,
+    body.modern-skin-dark .nux-chart-cap {
+        animation: none;
+    }
+
+    body.modern-skin-dark .nux-chart-tip {
+        transition: opacity .1s ease-out;
+    }
+}
+
+/* All Users Insights (reference: Shipbits/Xevrion donut): muted
+   letterspaced title + outlined View Table pill, patterned ring
+   segments, big center total, right-side legend with percentages. */
+body.modern-skin-dark .nux-insight-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+body.modern-skin-dark .nux-insight-title {
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+body.modern-skin-dark .nux-insight {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 22px;
+    padding: 6px 2px 2px;
+}
+
+body.modern-skin-dark .nux-insight-donut {
+    position: relative;
+    flex: 0 0 auto;
+    width: 172px;
+    height: 172px;
+}
+
+body.modern-skin-dark .nux-insight-donut svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+body.modern-skin-dark .nux-insight-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+body.modern-skin-dark .nux-insight-center strong {
+    color: var(--text);
+    font-size: 27px;
+    font-weight: 650;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+
+body.modern-skin-dark .nux-insight-center span {
+    margin-top: 2px;
+    color: var(--text-3);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+body.modern-skin-dark .nux-insight-legend {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    min-width: 118px;
+}
+
+body.modern-skin-dark .nux-insight-legend li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 0;
+    font-size: 13px;
+}
+
+body.modern-skin-dark .nux-insight-swatch {
+    flex: 0 0 auto;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+}
+
+body.modern-skin-dark .nux-insight-swatch.sw-active {
+    background: var(--success);
+}
+
+body.modern-skin-dark .nux-insight-swatch.sw-expired {
+    background-color: var(--danger);
+    background-image: repeating-conic-gradient(color-mix(in srgb, var(--danger) 55%, var(--surface)) 0% 25%, transparent 0% 50%);
+    background-size: 6px 6px;
+}
+
+body.modern-skin-dark .nux-insight-swatch.sw-inactive {
+    background-color: var(--bg-3);
+    background-image: radial-gradient(circle, var(--text-3) 1.4px, transparent 1.5px);
+    background-size: 6px 6px;
+}
+
+body.modern-skin-dark .nux-insight-legend-label {
+    color: var(--text-2);
+    font-weight: 500;
+}
+
+body.modern-skin-dark .nux-insight-pct {
+    margin-left: auto;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+}
+
+body.modern-skin-dark .nux-insight-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 150px;
+    color: var(--text-3);
+    font-size: 13px;
+}
+
+@media (max-width: 767px) {
+    body.modern-skin-dark .nux-insight {
+        gap: 14px;
+    }
+
+    body.modern-skin-dark .nux-insight-donut {
+        width: 148px;
+        height: 148px;
+    }
+
+    body.modern-skin-dark .nux-insight-center strong {
+        font-size: 23px;
+    }
+
+    body.modern-skin-dark .nux-insight-legend {
+        min-width: 104px;
+    }
+
+    body.modern-skin-dark .nux-insight-legend li {
+        font-size: 12.5px;
+    }
 }
 
 @media (max-width: 1199px) {
@@ -4046,6 +4767,45 @@ body.modern-skin-dark .list-group-unbordered #map {
     border: 1px solid var(--border);
 }
 
+/* Account view/edit cards: cap width and stay centered on wide screens. */
+body.modern-skin-dark .nux-account-panel {
+    max-width: 420px;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+/* City / Barangay / Sitio share one compact row in the account form. */
+body.modern-skin-dark .nux-stack-form .nux-address-row {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+body.modern-skin-dark .nux-stack-form .nux-address-row > [class*="col-"] {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    float: none;
+}
+
+body.modern-skin-dark .nux-stack-form .nux-address-row .control-label {
+    display: block;
+    margin-bottom: 4px;
+}
+
+@media (max-width: 480px) {
+    body.modern-skin-dark .nux-stack-form .nux-address-row {
+        flex-wrap: wrap;
+    }
+
+    body.modern-skin-dark .nux-stack-form .nux-address-row > [class*="col-"] {
+        flex: 1 1 120px;
+    }
+}
+
 body.modern-skin-dark .nux-profile-actions {
     display: flex;
     gap: 8px;
@@ -4195,6 +4955,7 @@ body.body-full .form-control {
     box-shadow: none;
     color: var(--text);
     font-size: 13px;
+    line-height: 22px;
 }
 
 /* AdminLTE paints inputs white through :not(#filterNavigateMenu) */
@@ -5405,6 +6166,42 @@ body.modern-skin-dark .main-sidebar .sidebar .sidebar-menu .treeview-menu > li:n
     color: var(--blue) !important;
 }
 
+/* Dark mode sidebar links: hover/active use the light-gray ramp
+   (--text-2 rest -> --text hover/active on --hover fill) instead of the
+   blue accent, which is reserved for light mode. */
+body.modern-skin-dark.dark-mode .main-sidebar .sidebar .sidebar-menu > li:not(.active) > a:hover,
+body.modern-skin-dark.dark-mode .main-sidebar .sidebar .sidebar-menu > li:not(.active) > a:focus,
+body.modern-skin-dark.dark-mode .main-sidebar .sidebar .sidebar-menu > li:not(.active) > a:hover > i,
+body.modern-skin-dark.dark-mode .main-sidebar .sidebar .sidebar-menu > li:not(.active) > a:focus > i,
+body.modern-skin-dark.dark-mode .main-sidebar .sidebar .sidebar-menu > li:not(.active) > a:hover > span,
+body.modern-skin-dark.dark-mode .main-sidebar .sidebar .sidebar-menu > li:not(.active) > a:focus > span {
+    color: var(--text) !important;
+}
+
+body.modern-skin-dark.dark-mode .main-sidebar .sidebar .sidebar-menu > li.active > a,
+body.modern-skin-dark.dark-mode .main-sidebar .sidebar .sidebar-menu > li.active > a:hover {
+    background: var(--hover) !important;
+    color: var(--text) !important;
+}
+
+body.modern-skin-dark.dark-mode .main-sidebar .sidebar .sidebar-menu > li.active > a > i,
+body.modern-skin-dark.dark-mode .main-sidebar .sidebar .sidebar-menu > li.active > a > span {
+    color: var(--text) !important;
+}
+
+body.modern-skin-dark.dark-mode .main-sidebar .sidebar .sidebar-menu .treeview-menu > li.active > a {
+    background: var(--hover) !important;
+    color: var(--text) !important;
+}
+
+body.modern-skin-dark.dark-mode .main-sidebar .sidebar .sidebar-menu .treeview-menu > li:not(.active) > a:hover,
+body.modern-skin-dark.dark-mode .main-sidebar .sidebar .sidebar-menu .treeview-menu > li:not(.active) > a:focus,
+body.modern-skin-dark.dark-mode .main-sidebar .sidebar .sidebar-menu .treeview-menu > li:not(.active) > a:hover > span,
+body.modern-skin-dark.dark-mode .main-sidebar .sidebar .sidebar-menu .treeview-menu > li:not(.active) > a:focus > span,
+body.modern-skin-dark.dark-mode .main-sidebar .sidebar .sidebar-menu .treeview-menu > li.active > a > span {
+    color: var(--text) !important;
+}
+
 /* respect reduced motion */
 @media (prefers-reduced-motion: reduce) {
     body.modern-skin-dark *,
@@ -5532,6 +6329,307 @@ body.modern-skin-dark .nux-dash-item canvas.chart { min-height: 250px; }
     cursor: pointer;
 }
 .nux-slow button:hover { background: var(--hover); }
+
+/* --------------------------------------------------------------------------
+   Dashboard secondary widgets — cards, tables, gateway, activity, cron
+   -------------------------------------------------------------------------- */
+body.modern-skin-dark .nux-widget-table {
+    overflow: hidden;
+}
+
+body.modern-skin-dark .nux-widget-table .table {
+    margin-bottom: 0;
+}
+
+body.modern-skin-dark .nux-widget-table .table > thead > tr > th {
+    background: var(--surface-2);
+    color: var(--text-2);
+    padding: 9px 16px;
+}
+
+/* phpnuxbill.css forces first cells in dark mode with !important */
+body.modern-skin-dark.dark-mode .nux-widget-table thead > tr > th:first-child,
+body.modern-skin-dark.dark-mode .nux-widget-table tfoot > tr > td {
+    background-color: var(--surface-2) !important;
+}
+
+body.modern-skin-dark .nux-widget-table .table > tbody > tr > td {
+    padding: 10px 16px;
+    color: var(--text);
+}
+
+body.modern-skin-dark .nux-widget-table .table > tfoot > tr > td {
+    background: var(--surface-2);
+    color: var(--text);
+    font-weight: 600;
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+}
+
+body.modern-skin-dark .table > thead > tr > th.nux-num,
+body.modern-skin-dark .table > tbody > tr > td.nux-num,
+body.modern-skin-dark .table > tfoot > tr > td.nux-num {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+/* vouchers stock: balanced 3-column layout (package / unused / used) */
+body.modern-skin-dark .nux-stock-table {
+    table-layout: fixed;
+    width: 100%;
+}
+
+body.modern-skin-dark .nux-stock-table > thead > tr > th,
+body.modern-skin-dark .nux-stock-table > thead > tr > th.nux-num {
+    width: 33.333%;
+}
+
+body.modern-skin-dark .nux-stock-table > thead > tr > th.nux-num,
+body.modern-skin-dark .nux-stock-table > tbody > tr > td.nux-num,
+body.modern-skin-dark .nux-stock-table > tfoot > tr > td.nux-num {
+    text-align: center;
+}
+
+body.modern-skin-dark .nux-stock-table > tbody > tr > td:first-child {
+    overflow-wrap: anywhere;
+}
+
+/* sort selector inside the expired table header reads like the th text */
+body.modern-skin-dark .table > thead > tr > th select.nux-th-select {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 100%;
+    padding: 0 16px 0 0;
+    border: 0;
+    background-color: transparent;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0 center;
+    background-size: 12px;
+    color: var(--text-2);
+    /* the global select rule uses :not(#nux-none) (ID specificity) */
+    font-size: 11px !important;
+    font-weight: 600;
+    line-height: 15.4px !important;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    cursor: pointer;
+}
+
+body.modern-skin-dark .table > thead > tr > th select.nux-th-select:focus {
+    outline: 0;
+    box-shadow: none;
+}
+
+body.modern-skin-dark .table > thead > tr > th select.nux-th-select option {
+    color: var(--text);
+    background: var(--surface);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: normal;
+    text-transform: none;
+}
+
+body.modern-skin-dark .nux-expired-when {
+    white-space: nowrap;
+    color: var(--text-2);
+    font-size: 12.5px;
+}
+
+body.modern-skin-dark .nux-expired-when small {
+    color: var(--text-2);
+    font-size: inherit;
+}
+
+body.modern-skin-dark .nux-expired-sep {
+    margin: 0 4px;
+    color: var(--text-3);
+}
+
+body.modern-skin-dark .nux-widget-foot {
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+    background: var(--surface-2);
+}
+
+body.modern-skin-dark .nux-widget-foot center {
+    display: block;
+}
+
+body.modern-skin-dark .nux-widget-foot .pagination {
+    margin: 0;
+}
+
+/* Payment Gateway widget */
+body.modern-skin-dark .nux-widget-info .panel-body {
+    padding: 14px 16px;
+}
+
+body.modern-skin-dark .nux-gw-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+body.modern-skin-dark .nux-gw-chip {
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+body.modern-skin-dark .nux-widget-empty-inline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-3);
+    font-size: 12.5px;
+    line-height: 1.4;
+}
+
+body.modern-skin-dark .nux-widget-empty-inline i {
+    font-size: 15px;
+    color: var(--text-3);
+    opacity: .85;
+}
+
+/* Activity Log widget */
+body.modern-skin-dark .nux-widget-activity > .panel-heading {
+    padding: 0;
+}
+
+body.modern-skin-dark .nux-widget-activity > .panel-heading a.nux-panel-title-link {
+    display: block;
+    padding: 12px 16px;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+body.modern-skin-dark .nux-widget-activity > .panel-heading a.nux-panel-title-link:hover,
+body.modern-skin-dark .nux-widget-activity > .panel-heading a.nux-panel-title-link:focus-visible {
+    color: var(--blue);
+}
+
+body.modern-skin-dark .nux-widget-activity .panel-body {
+    padding: 14px 16px;
+}
+
+body.modern-skin-dark .nux-activity {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+body.modern-skin-dark .nux-activity > li {
+    position: relative;
+    padding: 0 0 14px 18px;
+}
+
+body.modern-skin-dark .nux-activity > li:last-child {
+    padding-bottom: 0;
+}
+
+body.modern-skin-dark .nux-activity > li::before {
+    content: "";
+    position: absolute;
+    left: 3px;
+    top: 10px;
+    bottom: -4px;
+    width: 1px;
+    background: var(--border);
+}
+
+body.modern-skin-dark .nux-activity > li:last-child::before {
+    display: none;
+}
+
+body.modern-skin-dark .nux-activity .point {
+    position: absolute;
+    left: 0;
+    top: 4px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--blue);
+    box-shadow: 0 0 0 3px var(--surface);
+}
+
+body.modern-skin-dark .nux-activity p {
+    margin: 0;
+    color: var(--text-2);
+    font-size: 13px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+body.modern-skin-dark .nux-activity > li:hover p {
+    color: var(--text);
+}
+
+body.modern-skin-dark .nux-activity .time {
+    display: block;
+    margin-top: 1px;
+    color: var(--text-3);
+    font-size: 11.5px;
+}
+
+/* Cron / router health strips */
+body.modern-skin-dark .panel-cron-danger {
+    border-color: var(--danger-border);
+    background: var(--danger-soft);
+}
+
+body.modern-skin-dark .panel-cron-warning {
+    border-color: var(--warning-border);
+    background: var(--warning-soft);
+}
+
+body.modern-skin-dark .panel-cron-success {
+    border-color: var(--success-border);
+    background: var(--success-soft);
+}
+
+body.modern-skin-dark .panel-cron-danger > .panel-heading,
+body.modern-skin-dark .panel-cron-warning > .panel-heading,
+body.modern-skin-dark .panel-cron-success > .panel-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px;
+    border-bottom: 0;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.4;
+}
+
+body.modern-skin-dark .panel-cron-danger > .panel-heading i {
+    color: var(--danger);
+}
+
+body.modern-skin-dark .panel-cron-warning > .panel-heading i {
+    color: var(--warning);
+}
+
+body.modern-skin-dark .panel-cron-success > .panel-heading i {
+    color: var(--success);
+}
+
+body.modern-skin-dark .nux-router-offline > .panel-heading {
+    color: var(--danger);
+}
 
 /* --- Reduced motion: calm static states, no shimmer/spin/trickle --- */
 @media (prefers-reduced-motion: reduce) {

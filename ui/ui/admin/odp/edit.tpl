@@ -66,7 +66,8 @@
             if (navigator.geolocation) {
                 navigator.geolocation.getCurrentPosition(showPosition);
             } else {
-                setupMap(51.505, -0.09);
+                // Cuartero, Capiz, Philippines default view
+                setupMap(11.4508, 122.7494);
             }
         }
 

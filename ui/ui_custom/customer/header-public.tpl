@@ -20,7 +20,7 @@
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/modern-AdminLTE.min.css">
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/sweetalert2.min.css" />
     <script src="{$app_url}/ui/ui/scripts/sweetalert2.all.min.js"></script>
-    <link rel="stylesheet" href="{$app_url}/ui/ui_custom/styles/theme.css?v=2026.12.12ac" />
+    <link rel="stylesheet" href="{$app_url}/ui/ui_custom/styles/theme.css?v=2026.12.12bs" />
     <script src="{$app_url}/ui/ui_custom/styles/ui.js?v=2026.12.12b" defer></script>
 
 

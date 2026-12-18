@@ -34,11 +34,11 @@ if ($query !== '') {
     if ($results) {
         echo '<ul>';
         foreach ($results as $user) {
-            echo '<li><a href="' . $_url . '?_route=customers/view/' . (int)$user->id . '">' . htmlspecialchars((string)$user->username, ENT_QUOTES, 'UTF-8') . '</a>';
+            echo '<li><a href="' . $_url . '?_route=customers/view/' . (int)$user->id . '"><span class="nux-suggest-icon"><i data-lucide="user" aria-hidden="true"></i></span><span class="nux-suggest-name">' . htmlspecialchars((string)$user->username, ENT_QUOTES, 'UTF-8') . '</span>';
             if (!empty($user->fullname) && $user->fullname !== $user->username) {
-                echo ' (' . htmlspecialchars((string)$user->fullname, ENT_QUOTES, 'UTF-8') . ')';
+                echo '<span class="nux-suggest-sub">' . htmlspecialchars((string)$user->fullname, ENT_QUOTES, 'UTF-8') . '</span>';
             }
-            echo '</li>';
+            echo '</a></li>';
         }
         echo '</ul>';
     } else {

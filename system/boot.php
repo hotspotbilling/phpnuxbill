@@ -56,7 +56,7 @@ $ui->force_compile = false;
 // pre-skeleton compiled templates (server-rendered rows streaming in
 // during parse). Bump this id on future template overhauls, or simply
 // clear ui/compiled/ on deploy.
-$ui->compile_id = 'skel-shell-20261212n';
+$ui->compile_id = 'skel-shell-20261213zc';
 $ui->assign('app_url', APP_URL);
 $ui->assign('_domain', str_replace('www.', '', parse_url(APP_URL, PHP_URL_HOST)));
 $ui->assign('_url', APP_URL . '/?_route=');

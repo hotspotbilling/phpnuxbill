@@ -8,7 +8,7 @@
                     onclick="window.location.href = '{$app_url}/{$UPLOAD_PATH}{$d['photo']}'"
                     src="{$app_url}/{$UPLOAD_PATH}{$d['photo']}.thumb.jpg"
                     onerror="this.src='{$app_url}/{$UPLOAD_PATH}/user.default.jpg'" alt="avatar">
-                <h3 class="profile-username text-center">{$d['fullname']}</h3>
+                <h3 class="profile-username text-center">{$d['fullname']|escape:'html'}</h3>
                 <ul class="list-group list-group-unbordered">
                     <li class="list-group-item">
                         <b>{Lang::T('Status')}</b> <span

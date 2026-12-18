@@ -19,6 +19,8 @@
                 }
                 pair.container.classList.add('fade-in-batch');
             });
+            // Rows built by this file contain icon-font icons, which
+            // render immediately (no conversion pass needed).
             setTimeout(function () {
                 pairs.forEach(function (pair) {
                     if (pair.container) { pair.container.classList.remove('fade-in-batch'); }

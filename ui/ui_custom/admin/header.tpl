@@ -27,7 +27,8 @@
     <link rel="stylesheet" href="{$app_url}/ui/ui/summernote/summernote.min.css" />
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/phpnuxbill.css?2025.2.4" />
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/7.css" />
-    <link rel="stylesheet" href="{$app_url}/ui/ui_custom/styles/theme.css?v=2026.12.12ac" />
+    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/phosphor-fill/style.css" />
+    <link rel="stylesheet" href="{$app_url}/ui/ui_custom/styles/theme.css?v=2026.12.12bs" />
     <link rel="stylesheet" href="{$app_url}/ui/ui_custom/styles/custom.css?v=3" />
     <script src="{$app_url}/ui/ui_custom/styles/ui.js?v=2026.12.12b" defer></script>
 
@@ -63,10 +64,12 @@
                     </a>
                 <div class="navbar-custom-menu">
                     <ul class="nav navbar-nav">
-                        <li>
+                        <li class="nux-search-item">
                             <button type="button" class="nux-header-search" id="openSearch"
                                 aria-label="{Lang::T('Search Users')}" title="{Lang::T('Search Users')}">
-                                <i data-lucide="search"></i>
+                                <i data-lucide="search" aria-hidden="true"></i>
+                                <span class="nux-header-search-label">{Lang::T('Search Users')}</span>
+                                <kbd class="nux-header-search-kbd" aria-hidden="true">/</kbd>
                             </button>
                         </li>
                         <li>
@@ -118,12 +121,28 @@
                     <div class="nux-search-dialog" role="dialog" aria-modal="true"
                         aria-label="{Lang::T('Search Users')}" tabindex="-1">
                         <label class="nux-search-label" for="searchTerm">{Lang::T('Search Users')}</label>
-                        <input type="search" id="searchTerm" class="form-control"
-                            placeholder="{Lang::T('Search Users')}" autocomplete="off">
+                        <div class="nux-search-inputwrap">
+                            <span class="nux-search-input-icon"><i data-lucide="search" aria-hidden="true"></i></span>
+                            <input type="search" id="searchTerm" class="form-control"
+                                placeholder="{Lang::T('Search Users')}" autocomplete="off">
+                            <button type="button" id="searchEsc" class="nux-search-esc"
+                                aria-label="{Lang::T('Close')}">Esc</button>
+                        </div>
+                        <div id="searchSuggestions" class="nux-search-suggestions nux-search-results">
+                            <p class="nux-search-suggest-label">{Lang::T('Suggestions')}</p>
+                            <ul>
+                                <li><a href="{Text::url('customers/list')}"><span class="nux-suggest-icon"><i data-lucide="users" aria-hidden="true"></i></span><span class="nux-suggest-name">{Lang::T('Customers')}</span></a></li>
+                                <li><a href="{Text::url('plan/voucher')}"><span class="nux-suggest-icon"><i data-lucide="ticket" aria-hidden="true"></i></span><span class="nux-suggest-name">{Lang::T('Vouchers')}</span></a></li>
+                                <li><a href="{Text::url('services/pppoe')}"><span class="nux-suggest-icon"><i data-lucide="network" aria-hidden="true"></i></span><span class="nux-suggest-name">{Lang::T('PPPoE')}</span></a></li>
+                                <li><a href="{Text::url('settings/app')}"><span class="nux-suggest-icon"><i data-lucide="settings" aria-hidden="true"></i></span><span class="nux-suggest-name">{Lang::T('Settings')}</span></a></li>
+                            </ul>
+                        </div>
                         <div id="searchResults" class="nux-search-results" aria-live="polite"></div>
-                        <button type="button" id="closeSearch" class="btn btn-default nux-search-close">
-                            {Lang::T('Cancel')}
-                        </button>
+                        <div class="nux-search-actions">
+                            <button type="button" id="closeSearch" class="btn btn-danger nux-search-close">
+                                {Lang::T('Cancel')}
+                            </button>
+                        </div>
                     </div>
                 </div>
             </nav>
@@ -134,7 +153,7 @@
                     <li class="header">{Lang::T('Main')}</li>
                     <li {if $_system_menu eq 'dashboard' }class="active" {/if}>
                         <a href="{Text::url('dashboard')}">
-                            <i class="ion ion-monitor"></i>
+                            <i class="ph-fill ph-monitor" aria-hidden="true"></i>
                             <span>{Lang::T('Dashboard')}</span>
                         </a>
                     </li>
@@ -151,7 +170,7 @@
                         <a href="#">
                             <i class="fa fa-ticket"></i> <span>{Lang::T('Services')}</span>
                             <span class="pull-right-container">
-                                <i class="fa fa-angle-left pull-right"></i>
+                                <i data-lucide="chevron-down" class="pull-right" aria-hidden="true"></i>
                             </span>
                         </a>
                         <ul class="treeview-menu">
@@ -185,7 +204,7 @@
                         <a href="#">
                             <i class="ion ion-cube"></i> <span>{Lang::T('Internet Plan')}</span>
                             <span class="pull-right-container">
-                                <i class="fa fa-angle-left pull-right"></i>
+                                <i data-lucide="chevron-down" class="pull-right" aria-hidden="true"></i>
                             </span>
                         </a>
                         <ul class="treeview-menu">
@@ -211,7 +230,7 @@
                         <a href="#">
                             <i class="fa fa-map-marker"></i> <span>{Lang::T('Maps')}</span>
                             <span class="pull-right-container">
-                                <i class="fa fa-angle-left pull-right"></i>
+                                <i data-lucide="chevron-down" class="pull-right" aria-hidden="true"></i>
                             </span>
                         </a>
                         <ul class="treeview-menu">
@@ -229,7 +248,7 @@
                         <a href="#">
                             <i class="ion ion-clipboard"></i> <span>{Lang::T('Reports')}</span>
                             <span class="pull-right-container">
-                                <i class="fa fa-angle-left pull-right"></i>
+                                <i data-lucide="chevron-down" class="pull-right" aria-hidden="true"></i>
                             </span>
                         </a>
                         {/if}
@@ -248,7 +267,7 @@
                         <a href="#">
                             <i class="ion ion-android-chat"></i> <span>{Lang::T('Send Message')}</span>
                             <span class="pull-right-container">
-                                <i class="fa fa-angle-left pull-right"></i>
+                                <i data-lucide="chevron-down" class="pull-right" aria-hidden="true"></i>
                             </span>
                         </a>
                         <ul class="treeview-menu">
@@ -266,7 +285,7 @@
                         <a href="#">
                             <i class="ion ion-network"></i> <span>{Lang::T('Network')}</span>
                             <span class="pull-right-container">
-                                <i class="fa fa-angle-left pull-right"></i>
+                                <i data-lucide="chevron-down" class="pull-right" aria-hidden="true"></i>
                             </span>
                         </a>
                         <ul class="treeview-menu">
@@ -287,7 +306,7 @@
                         <a href="#">
                             <i class="fa fa-database"></i> <span>{Lang::T('Radius')}</span>
                             <span class="pull-right-container">
-                                <i class="fa fa-angle-left pull-right"></i>
+                                <i data-lucide="chevron-down" class="pull-right" aria-hidden="true"></i>
                             </span>
                         </a>
                         <ul class="treeview-menu">
@@ -302,7 +321,7 @@
                         <a href="#">
                             <i class="ion ion-document"></i> <span>{Lang::T("Static Pages")}</span>
                             <span class="pull-right-container">
-                                <i class="fa fa-angle-left pull-right"></i>
+                                <i data-lucide="chevron-down" class="pull-right" aria-hidden="true"></i>
                             </span>
                         </a>
                         <ul class="treeview-menu">
@@ -337,7 +356,7 @@
                         <a href="#">
                             <i class="ion ion-gear-a"></i> <span>{Lang::T('Settings')}</span>
                             <span class="pull-right-container">
-                                <i class="fa fa-angle-left pull-right"></i>
+                                <i data-lucide="chevron-down" class="pull-right" aria-hidden="true"></i>
                             </span>
                         </a>
                         <ul class="treeview-menu">
@@ -385,7 +404,7 @@
                         <a href="#">
                             <i class="ion ion-clock"></i> <span>{Lang::T('Logs')}</span>
                             <span class="pull-right-container">
-                                <i class="fa fa-angle-left pull-right"></i>
+                                <i data-lucide="chevron-down" class="pull-right" aria-hidden="true"></i>
                             </span>
                         </a>
                         <ul class="treeview-menu">

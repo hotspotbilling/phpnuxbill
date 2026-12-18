@@ -7,15 +7,15 @@
     <div class="row">
         <div class="col-md-6 col-md-offset-3">
             <div
-                class="panel panel-{if $d['status'] != 'Active'}danger{else}primary{/if} panel-hovered panel-stacked mb30">
+                class="panel panel-{if $d['status'] != 'Active'}danger{else}primary{/if} panel-hovered panel-stacked mb30 nux-account-panel">
                 <div class="panel-body">
                     <input type="hidden" name="id" value="{$d['id']}">
                     <div class="nux-profile-head">
                         <label class="nux-avatar-upload" for="adminPhotoInput" title="{Lang::T('Change photo')}">
                             <img src="{$app_url}/{$UPLOAD_PATH}{$d['photo']}.thumb.jpg"
                                 onerror="this.src='{$app_url}/{$UPLOAD_PATH}/admin.default.png'" class="img-circle nux-profile-avatar" alt="Foto">
-                            <span class="nux-avatar-overlay"><svg class="lucide lucide-camera" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg><span>{Lang::T('Change photo')}</span></span>
-                            <span class="nux-avatar-badge"><svg class="lucide lucide-camera" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg></span>
+                            <span class="nux-avatar-overlay"><i class="fa fa-camera" aria-hidden="true"></i><span>{Lang::T('Change photo')}</span></span>
+                            <span class="nux-avatar-badge"><i class="fa fa-camera" aria-hidden="true"></i></span>
                         </label>
                         <input type="file" id="adminPhotoInput" class="nux-avatar-input" name="photo" accept="image/*">
                         <div class="nux-profile-name">{$d['fullname']}</div>
@@ -44,21 +44,17 @@
                             <input type="text" class="form-control" id="email" name="email" value="{$d['email']}">
                         </div>
                     </div>
-                    <div class="form-group">
-                        <label class="col-md-12 control-label" for="city">{Lang::T('City')}</label>
-                        <div class="col-md-12">
+                    <div class="form-group nux-address-row">
+                        <div class="col-md-4">
+                            <label class="control-label" for="city">{Lang::T('City')}</label>
                             <input type="text" class="form-control" id="city" name="city" value="{$d['city']}">
                         </div>
-                    </div>
-                    <div class="form-group">
-                        <label class="col-md-12 control-label" for="subdistrict">{Lang::T('Sub District')}</label>
-                        <div class="col-md-12">
+                        <div class="col-md-4">
+                            <label class="control-label" for="subdistrict">{Lang::T('Barangay')}</label>
                             <input type="text" class="form-control" id="subdistrict" name="subdistrict" value="{$d['subdistrict']}">
                         </div>
-                    </div>
-                    <div class="form-group">
-                        <label class="col-md-12 control-label" for="ward">{Lang::T('Ward')}</label>
-                        <div class="col-md-12">
+                        <div class="col-md-4">
+                            <label class="control-label" for="ward">{Lang::T('Sitio')}</label>
                             <input type="text" class="form-control" id="ward" name="ward" value="{$d['ward']}">
                         </div>
                     </div>

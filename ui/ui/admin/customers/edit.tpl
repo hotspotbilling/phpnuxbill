@@ -44,7 +44,7 @@
                         <label class="col-md-3 control-label">{Lang::T('Full Name')}</label>
                         <div class="col-md-9">
                             <input type="text" class="form-control" id="fullname" name="fullname"
-                                value="{$d['fullname']}">
+                                value="{$d['fullname']|escape:'html'}">
                         </div>
                     </div>
                     <div class="form-group">
@@ -288,7 +288,8 @@
             if (window.location.protocol == "https:" && navigator.geolocation) {
                 navigator.geolocation.getCurrentPosition(showPosition);
             } else {
-                setupMap(51.505, -0.09);
+                // Cuartero, Capiz, Philippines default view
+                setupMap(11.4508, 122.7494);
             }
         }
 

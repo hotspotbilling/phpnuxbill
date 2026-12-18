@@ -20,6 +20,8 @@
     const closeSearch = document.getElementById('closeSearch');
     const searchOverlay = document.getElementById('searchOverlay');
     const searchTerm = document.getElementById('searchTerm');
+    const searchEsc = document.getElementById('searchEsc');
+    const searchSuggestions = document.getElementById('searchSuggestions');
 
     function hideSearch() {
         searchOverlay.style.display = 'none';
@@ -27,35 +29,87 @@
         openSearch.focus();
     }
 
-    openSearch.addEventListener('click', () => {
+    function renderSearchResults(data) {
+        if (data.trim() !== '') {
+            $('#searchResults').html(data).show();
+            if (window.lucide) lucide.createIcons();
+        } else {
+            $('#searchResults').empty().hide();
+        }
+    }
+
+    function fetchSearchResults() {
+        $.ajax({
+            url: '{Text::url('search_user')}',
+            type: 'GET',
+            data: { query: searchTerm.value },
+            success: renderSearchResults
+        });
+    }
+
+    function syncSearchPanels() {
+        const empty = searchTerm.value.trim() === '';
+        if (searchSuggestions) searchSuggestions.style.display = empty ? '' : 'none';
+        if (empty) $('#searchResults').empty().hide();
+    }
+
+    function openSearchDialog() {
         searchOverlay.style.display = 'flex';
         searchOverlay.setAttribute('aria-hidden', 'false');
         searchTerm.focus();
-    });
+        syncSearchPanels();
+    }
 
+    openSearch.addEventListener('click', openSearchDialog);
+    if (searchEsc) searchEsc.addEventListener('click', hideSearch);
     closeSearch.addEventListener('click', hideSearch);
     searchOverlay.addEventListener('click', (event) => {
         if (event.target === searchOverlay) hideSearch();
     });
     document.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape' && searchOverlay.getAttribute('aria-hidden') === 'false') {
+        const isOpen = searchOverlay.getAttribute('aria-hidden') === 'false';
+        if (event.key === 'Escape' && isOpen) {
             hideSearch();
+            return;
+        }
+        if (isOpen) return;
+        // Desktop shortcuts (Shipbits search-modal pattern): Ctrl/Cmd+K,
+        // or "/" anywhere the user is not already typing.
+        const target = event.target;
+        const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' || target.isContentEditable);
+        if (((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') ||
+            (event.key === '/' && !typing)) {
+            event.preventDefault();
+            openSearchDialog();
         }
     });
 
-    searchTerm.addEventListener('keyup', function () {
-        $.ajax({
-            url: '{Text::url('search_user')}',
-            type: 'GET',
-            data: { query: this.value },
-            success: function (data) {
-                if (data.trim() !== '') {
-                    $('#searchResults').html(data).show();
-                } else {
-                    $('#searchResults').empty().hide();
-                }
-            }
-        });
+    searchTerm.addEventListener('focus', function () {
+        if (this.value.trim() === '') syncSearchPanels();
+    });
+
+    searchTerm.addEventListener('keydown', function (event) {
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+        const links = Array.from(document.querySelectorAll('#searchResults a, #searchSuggestions a'))
+            .filter(link => link.offsetParent !== null);
+        if (!links.length) return;
+        event.preventDefault();
+        const index = links.indexOf(document.activeElement);
+        const next = event.key === 'ArrowDown'
+            ? links[(index + 1) % links.length]
+            : links[(index < 0 ? 0 : index - 1 + links.length) % links.length];
+        next.focus();
+    });
+
+    searchTerm.addEventListener('keyup', function (event) {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter') return;
+        if (this.value.trim() === '') {
+            syncSearchPanels();
+            return;
+        }
+        if (searchSuggestions) searchSuggestions.style.display = 'none';
+        fetchSearchResults();
     });
 
     const toggleLink = document.querySelector('.toggle-container');

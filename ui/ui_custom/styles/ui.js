@@ -529,3 +529,90 @@
         }
     });
 })();
+
+/* Dashboard bar charts: roving tabindex (one tab stop per chart, arrow
+   keys move within it) plus hover/focus dimming synced to the labels.
+   Display only — values are server-rendered. */
+(function () {
+    'use strict';
+
+    function initChart(chart) {
+        var bars = Array.prototype.slice.call(chart.querySelectorAll('.nux-chart-bar'));
+        if (!bars.length) {
+            return;
+        }
+        var labels = chart.querySelectorAll('.nux-chart-labels span');
+        var focusIndex = 0;
+
+        function applyTabIndex() {
+            bars.forEach(function (bar, i) {
+                bar.tabIndex = i === focusIndex ? 0 : -1;
+            });
+        }
+
+        function setActive(index) {
+            bars.forEach(function (bar, i) {
+                bar.classList.toggle('is-active', i === index);
+                bar.classList.toggle('is-dimmed', index !== null && i !== index);
+            });
+            Array.prototype.forEach.call(labels, function (label, i) {
+                label.classList.toggle('is-active', i === index);
+            });
+        }
+
+        function focusBar(index) {
+            focusIndex = Math.min(Math.max(index, 0), bars.length - 1);
+            applyTabIndex();
+            bars[focusIndex].focus();
+        }
+
+        bars.forEach(function (bar, i) {
+            bar.addEventListener('pointerenter', function (e) {
+                if (e.pointerType !== 'touch') setActive(i);
+            });
+            bar.addEventListener('pointerdown', function (e) {
+                if (e.pointerType === 'touch') setActive(i);
+            });
+            bar.addEventListener('focus', function () {
+                focusIndex = i;
+                applyTabIndex();
+                setActive(i);
+            });
+            bar.addEventListener('blur', function (e) {
+                if (!chart.contains(e.relatedTarget)) setActive(null);
+            });
+            bar.addEventListener('keydown', function (e) {
+                var next = {
+                    ArrowLeft: i - 1,
+                    ArrowRight: i + 1,
+                    Home: 0,
+                    End: bars.length - 1
+                }[e.key];
+                if (next === undefined) {
+                    return;
+                }
+                e.preventDefault();
+                focusBar(next);
+            });
+        });
+
+        var plot = chart.querySelector('.nux-chart-plot');
+        if (plot) {
+            plot.addEventListener('pointerleave', function (e) {
+                if (e.pointerType !== 'touch') setActive(null);
+            });
+        }
+
+        applyTabIndex();
+    }
+
+    function init() {
+        document.querySelectorAll('[data-nux-chart]').forEach(initChart);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
+    }
+})();

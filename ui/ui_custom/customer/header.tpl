@@ -22,7 +22,8 @@
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/sweetalert2.min.css" />
     <script src="{$app_url}/ui/ui/scripts/sweetalert2.all.min.js"></script>
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/phpnuxbill.customer.css?2025.2.4" />
-    <link rel="stylesheet" href="{$app_url}/ui/ui_custom/styles/theme.css?v=2026.12.12ac" />
+    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/phosphor-fill/style.css" />
+    <link rel="stylesheet" href="{$app_url}/ui/ui_custom/styles/theme.css?v=2026.12.12bs" />
     <script src="{$app_url}/ui/ui_custom/styles/ui.js?v=2026.12.12b" defer></script>
 
     <style>
@@ -133,7 +134,7 @@
                 <ul class="sidebar-menu" data-widget="tree">
                     <li {if $_system_menu eq 'home'}class="active" {/if}>
                         <a href="{Text::url('home')}">
-                            <i class="ion ion-monitor"></i>
+                            <i class="ph-fill ph-monitor" aria-hidden="true"></i>
                             <span>{Lang::T('Dashboard')}</span>
                         </a>
                     </li>

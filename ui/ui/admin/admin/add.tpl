@@ -31,10 +31,10 @@
                             <input type="text" class="form-control" id="city" name="city" placeholder="{Lang::T('City')}">
                         </div>
                         <div class="col-md-4">
-                            <input type="text" class="form-control" id="subdistrict" name="subdistrict" placeholder="{Lang::T('Sub District')}">
+                            <input type="text" class="form-control" id="subdistrict" name="subdistrict" placeholder="{Lang::T('Barangay')}">
                         </div>
                         <div class="col-md-4">
-                            <input type="text" class="form-control" id="ward" name="ward" placeholder="{Lang::T('Ward')}">
+                            <input type="text" class="form-control" id="ward" name="ward" placeholder="{Lang::T('Sitio')}">
                         </div>
                     </div>
                 </div>

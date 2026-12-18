@@ -15,8 +15,8 @@
                             <img src="{$app_url}/{$UPLOAD_PATH}{$_user['photo']}.thumb.jpg"
                                 onerror="this.src='{$app_url}/{$UPLOAD_PATH}/user.default.jpg'"
                                 class="img-circle nux-profile-avatar" alt="Foto">
-                            <span class="nux-avatar-overlay"><svg class="lucide lucide-camera" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg><span>{Lang::T('Change photo')}</span></span>
-                            <span class="nux-avatar-badge"><svg class="lucide lucide-camera" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg></span>
+                            <span class="nux-avatar-overlay"><i class="fa fa-camera" aria-hidden="true"></i><span>{Lang::T('Change photo')}</span></span>
+                            <span class="nux-avatar-badge"><i class="fa fa-camera" aria-hidden="true"></i></span>
                         </label>
                         <input type="file" id="customerPhotoInput" class="nux-avatar-input" name="photo" accept="image/*">
                         <div class="nux-profile-name">{if $_user['fullname'] neq ''}{$_user['fullname']}{else}{$_user['username']}{/if}
@@ -39,14 +39,11 @@
                         <div class="col-md-12">
                             <div class="input-group">
                                 {if $_c['registration_username'] == 'phone'}
-                                    <span class="input-group-addon" id="basic-addon1"><i
-                                            class="glyphicon glyphicon-phone-alt"></i></span>
+                                    <span class="input-group-addon" id="basic-addon1"><i class="glyphicon glyphicon-phone-alt" aria-hidden="true"></i></span>
                                 {elseif $_c['registration_username'] == 'email'}
-                                    <span class="input-group-addon" id="basic-addon1"><i
-                                            class="glyphicon glyphicon-envelope"></i></span>
+                                    <span class="input-group-addon" id="basic-addon1"><i class="glyphicon glyphicon-envelope" aria-hidden="true"></i></span>
                                 {else}
-                                    <span class="input-group-addon" id="basic-addon1"><i
-                                            class="glyphicon glyphicon-user"></i></span>
+                                    <span class="input-group-addon" id="basic-addon1"><i class="glyphicon glyphicon-user" aria-hidden="true"></i></span>
                                 {/if}
                                 <input type="text" class="form-control" name="username" id="username" readonly
                                     value="{$_user['username']}"
@@ -73,8 +70,7 @@
                             <label class="col-md-12 control-label">{Lang::T('Phone Number')}</label>
                             <div class="col-md-12">
                                 <div class="input-group">
-                                    <span class="input-group-addon" id="basic-addon1"><i
-                                            class="glyphicon glyphicon-phone-alt"></i></span>
+                                    <span class="input-group-addon" id="basic-addon1"><i class="glyphicon glyphicon-phone-alt" aria-hidden="true"></i></span>
                                     <input type="text" class="form-control" name="phonenumber" id="phonenumber"
                                         value="{$_user['phonenumber']}"
                                         placeholder="{if $_c['country_code_phone']!= ''}{$_c['country_code_phone']}{/if} {Lang::T('Phone Number')}">
@@ -86,8 +82,7 @@
                             <label class="col-md-12 control-label">{Lang::T('Phone Number')}</label>
                             <div class="col-md-12">
                                 <div class="input-group">
-                                    <span class="input-group-addon" id="basic-addon1"><i
-                                            class="glyphicon glyphicon-phone-alt"></i></span>
+                                    <span class="input-group-addon" id="basic-addon1"><i class="glyphicon glyphicon-phone-alt" aria-hidden="true"></i></span>
                                     <input type="text" class="form-control" name="phonenumber" id="phonenumber"
                                         value="{$_user['phonenumber']}" readonly
                                         placeholder="{if $_c['country_code_phone']!= ''}{$_c['country_code_phone']}{/if} {Lang::T('Phone Number')}">
@@ -111,7 +106,7 @@
                             <label class="col-md-12 control-label">{Lang::T('Email Address')}</label>
                             <div class="col-md-12">
                                 <div class="input-group">
-                                    <span class="input-group-addon"><i class="glyphicon glyphicon-envelope"></i></span>
+                                    <span class="input-group-addon"><i class="glyphicon glyphicon-envelope" aria-hidden="true"></i></span>
                                     <input type="text" class="form-control" name="email" id="email"
                                         value="{$_user['email']}" readonly>
                                     <span class="input-group-btn">
