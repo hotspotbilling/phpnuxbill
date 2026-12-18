@@ -1,0 +1,24 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "coarena": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Coarena",
+      "options": {
+        "baseURL": "https://coarena.ai/api/v1",
+        "apiKey": "{env:COARENA_API_KEY}"
+      },
+      "models": {
+        "gpt-6-luna": {
+          "name": "GPT-6 Luna"
+        },
+        "gemini-3-8-flash": {
+          "name": "Gemini 3.8 Flash"
+        },
+        "deepseek-v4-1-flash-1017": {
+          "name": "DeepSeek V4.1 Flash 1017"
+        }
+      }
+    }
+  }
+}
