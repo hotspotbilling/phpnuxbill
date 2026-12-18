@@ -151,6 +151,193 @@ switch ($action) {
             echo '"' . implode('","', $row) . "\"\n";
         }
         break;
+    case 'import':
+        if (!in_array($admin['user_type'], ['SuperAdmin', 'Admin'])) {
+            _alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
+        }
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST' || empty($_FILES['import_file'])) {
+            $ui->assign('csrf_token', Csrf::generateAndStoreToken());
+            $ui->assign('import_mode', 'form');
+            $ui->display('admin/customers/import.tpl');
+            break;
+        }
+        $csrf_token = _post('csrf_token');
+        if (!Csrf::check($csrf_token)) {
+            r2(getUrl('customers/import'), 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
+        }
+        $import_file = $_FILES['import_file'];
+        if (!isset($import_file['error']) || $import_file['error'] !== UPLOAD_ERR_OK) {
+            if (isset($import_file['error']) && in_array($import_file['error'], [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
+                r2(getUrl('customers/import'), 'e', Lang::T('File exceeds the maximum size of 5 MB.'));
+            }
+            r2(getUrl('customers/import'), 'e', Lang::T('Failed to upload file. Please try again.'));
+        }
+        if (empty($import_file['tmp_name']) || !is_uploaded_file($import_file['tmp_name'])) {
+            r2(getUrl('customers/import'), 'e', Lang::T('Failed to upload file. Please try again.'));
+        }
+        if (!isset($import_file['size']) || (int)$import_file['size'] > 5 * 1024 * 1024) {
+            r2(getUrl('customers/import'), 'e', Lang::T('File exceeds the maximum size of 5 MB.'));
+        }
+        $extension = strtolower(pathinfo((string)($import_file['name'] ?? ''), PATHINFO_EXTENSION));
+        if (!in_array($extension, ['csv', 'xlsx'], true)) {
+            r2(getUrl('customers/import'), 'e', Lang::T('Only CSV or XLSX files are supported. Please save the file as CSV or XLSX and try again.'));
+        }
+        $parsed = ['columns' => [], 'rows' => []];
+        try {
+            if ($extension === 'xlsx') {
+                $parsed = CustomerImport::parseXlsxFile($import_file['tmp_name']);
+            } else {
+                $contents = file_get_contents($import_file['tmp_name']);
+                if ($contents === false) {
+                    r2(getUrl('customers/import'), 'e', Lang::T('Failed to read uploaded file.'));
+                }
+                $parsed = CustomerImport::parseCsvText($contents);
+            }
+        } catch (InvalidArgumentException $e) {
+            r2(getUrl('customers/import'), 'e', $e->getMessage());
+        }
+        if (count($parsed['rows']) > 5000) {
+            r2(getUrl('customers/import'), 'e', Lang::T('The file exceeds the maximum of 5,000 data rows.'));
+        }
+        $exists = function ($username) {
+            return (bool)ORM::for_table('tbl_customers')->where('username', $username)->find_one();
+        };
+        $result = CustomerImport::validateRows($parsed['rows'], $exists, function () {
+            return Password::_gen();
+        });
+        $_SESSION['customer_import'] = [
+            'valid' => $result['valid'],
+            'skipped' => $result['skipped'],
+            'created_at' => time(),
+        ];
+        $ui->assign('import_mode', 'preview');
+        $ui->assign('valid_rows', $result['valid']);
+        $ui->assign('skipped_rows', $result['skipped']);
+        $ui->assign('valid_count', count($result['valid']));
+        $ui->assign('skipped_count', count($result['skipped']));
+        $ui->assign('csrf_token', Csrf::generateAndStoreToken());
+        $ui->display('admin/customers/import.tpl');
+        break;
+    case 'import-confirm':
+        if (!in_array($admin['user_type'], ['SuperAdmin', 'Admin'])) {
+            _alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
+        }
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            r2(getUrl('customers/import'), 'e', Lang::T('Invalid request method.'));
+        }
+        $csrf_token = _post('csrf_token');
+        if (!Csrf::check($csrf_token)) {
+            r2(getUrl('customers/import'), 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
+        }
+        if (empty($_SESSION['customer_import']) || !isset($_SESSION['customer_import']['created_at']) || (time() - (int)$_SESSION['customer_import']['created_at'] > 1800)) {
+            unset($_SESSION['customer_import']);
+            r2(getUrl('customers/import'), 'e', 'Import preview expired. Please upload the file again.');
+        }
+        $preview = $_SESSION['customer_import'];
+        $valid_rows = $preview['valid'] ?? [];
+        $skipped_rows = $preview['skipped'] ?? [];
+        run_hook('add_customer'); #HOOK
+        $imported = [];
+        set_time_limit(-1);
+        foreach ($valid_rows as $entry) {
+            $data = $entry['data'] ?? [];
+            $username = (string)($data['username'] ?? '');
+            if (ORM::for_table('tbl_customers')->where('username', $username)->find_one()) {
+                $skipped_rows[] = [
+                    'row' => (int)($entry['row'] ?? 0),
+                    'username' => $username,
+                    'reason' => 'duplicate',
+                    'message' => 'Account already exists',
+                ];
+                continue;
+            }
+            $d = ORM::for_table('tbl_customers')->create();
+            $d->username = $username;
+            $d->password = $data['password'] ?? '';
+            $d->pppoe_username = $data['pppoe_username'] ?? '';
+            $d->pppoe_password = $data['pppoe_password'] ?? '';
+            $d->pppoe_ip = $data['pppoe_ip'] ?? '';
+            $d->email = $data['email'] ?? '';
+            $d->account_type = $data['account_type'] ?? 'Personal';
+            $d->fullname = $data['fullname'] ?? '';
+            $d->address = $data['address'] ?? '';
+            $d->created_by = $admin['id'];
+            $d->phonenumber = Lang::phoneFormat($data['phonenumber'] ?? '');
+            $d->service_type = $data['service_type'] ?? 'Others';
+            $d->coordinates = $data['coordinates'] ?? '';
+            $d->city = $data['city'] ?? '';
+            $d->district = $data['district'] ?? '';
+            $d->state = $data['state'] ?? '';
+            $d->zip = $data['zip'] ?? '';
+            $d->save();
+            $imported[] = [
+                'username' => $username,
+                'password' => (string)($data['password'] ?? ''),
+                'fullname' => (string)($data['fullname'] ?? ''),
+            ];
+        }
+        $_SESSION['customer_import_result'] = $imported;
+        unset($_SESSION['customer_import']);
+        if (function_exists('_log')) {
+            _log('Bulk imported ' . count($imported) . ' customers', 'User', 0);
+        }
+        $ui->assign('import_mode', 'result');
+        $ui->assign('imported_rows', $imported);
+        $ui->assign('skipped_rows', $skipped_rows);
+        $ui->assign('imported_count', count($imported));
+        $ui->assign('skipped_count', count($skipped_rows));
+        $ui->assign('csrf_token', Csrf::generateAndStoreToken());
+        $ui->display('admin/customers/import.tpl');
+        break;
+    case 'import-credentials':
+        if (!in_array($admin['user_type'], ['SuperAdmin', 'Admin'])) {
+            _alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
+        }
+        $csrf_token = _req('token');
+        if (!Csrf::check($csrf_token)) {
+            r2(getUrl('customers'), 'e', Lang::T('Invalid or Expired CSRF Token') . ".");
+        }
+        if (empty($_SESSION['customer_import_result'])) {
+            r2(getUrl('customers/import'), 'e', Lang::T('No import results available. Please import customers first.'));
+        }
+        set_time_limit(-1);
+        header('Pragma: public');
+        header('Expires: 0');
+        header('Cache-Control: must-revalidate, post-check=0, pre-check=0');
+        header("Content-type: text/csv");
+        header('Content-Disposition: attachment;filename="customer-import-credentials-' . date('Y-m-d_H_i') . '.csv"');
+        header('Content-Transfer-Encoding: binary');
+        $fp = fopen('php://output', 'wb');
+        fputcsv($fp, ['username', 'password', 'fullname']);
+        $guardFormula = function ($value) {
+            $value = (string)$value;
+            if ($value !== '' && in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+                return "'" . $value;
+            }
+            return $value;
+        };
+        foreach ($_SESSION['customer_import_result'] as $imported_customer) {
+            fputcsv($fp, [
+                $guardFormula($imported_customer['username'] ?? ''),
+                $guardFormula($imported_customer['password'] ?? ''),
+                $guardFormula($imported_customer['fullname'] ?? ''),
+            ]);
+        }
+        fclose($fp);
+        break;
+    case 'import-template':
+        if (!in_array($admin['user_type'], ['SuperAdmin', 'Admin'])) {
+            _alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
+        }
+        set_time_limit(-1);
+        header('Pragma: public');
+        header('Expires: 0');
+        header('Cache-Control: must-revalidate, post-check=0, pre-check=0');
+        header("Content-type: text/csv");
+        header('Content-Disposition: attachment;filename="customer-import-template.csv"');
+        header('Content-Transfer-Encoding: binary');
+        echo CustomerImport::sampleCsv();
+        break;
     case 'add':
         if (!in_array($admin['user_type'], ['SuperAdmin', 'Admin', 'Agent', 'Sales'])) {
             _alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");

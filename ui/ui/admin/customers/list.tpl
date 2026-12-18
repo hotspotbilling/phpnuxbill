@@ -47,6 +47,7 @@
                         href="{Text::url('customers/csv&token=', $csrf_token)}" onclick="return ask(this, '{Lang::T("
                         This will export to CSV")}?')"><span class="glyphicon glyphicon-download"
                             aria-hidden="true"></span> CSV</a>
+                    <a class="btn btn-default btn-xs" href="{Text::url('customers/import')}"><span class="glyphicon glyphicon-upload" aria-hidden="true"></span> {Lang::T('Import')}</a>
                 </div>
                 {/if}
                 {Lang::T('Manage Contact')}
@@ -164,7 +165,7 @@
                                 </td>
                                 <td>{$ds['account_type']}</td>
                                 <td onclick="window.location.href = '{Text::url('customers/view/', $ds['id'])}'"
-                                    style="cursor: pointer;">{$ds['fullname']}</td>
+                                    style="cursor: pointer;">{$ds['fullname']|escape:'html'}</td>
                                 <td>{Lang::moneyFormat($ds['balance'])}</td>
                                 <td align="center">
                                     {if $ds['phonenumber']}

@@ -11,6 +11,7 @@
                         href="{Text::url('customers/csv&token=', $csrf_token)}"
                         onclick="return ask(this, 'Export all customers to CSV?')"><i
                             class="fa fa-download"></i></a>
+                    <a class="btn btn-default btn-xs" href="{Text::url('customers/import')}"><span class="glyphicon glyphicon-upload" aria-hidden="true"></span> {Lang::T('Import')}</a>
                 </div>
                 {/if}
             </div>
