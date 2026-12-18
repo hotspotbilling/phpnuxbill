@@ -4,7 +4,7 @@ class graph_monthly_sales
 {
     public function getWidget()
     {
-        global $CACHE_PATH, $ui;
+        global $CACHE_PATH, $ui, $config;
 
 
         $cacheMSfile = $CACHE_PATH . File::pathFixer('/monthlySales.temp');
@@ -55,6 +55,27 @@ class graph_monthly_sales
         }
 
         $ui->assign('monthlySales', $monthlySales);
+
+        $monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        $points = [];
+        foreach ($monthlySales as $m) {
+            $points[] = [
+                'label' => $monthNames[(int) $m['month'] - 1],
+                'value' => (float) $m['totalSales'],
+            ];
+        }
+        $dec = isset($config['dec_point']) ? $config['dec_point'] : '.';
+        $thousands = isset($config['thousands_sep']) ? $config['thousands_sep'] : ',';
+        $tickFormat = function ($v) use ($dec, $thousands) {
+            if ($v >= 1000) {
+                $s = rtrim(rtrim(number_format($v / 1000, 1, '.', ''), '0'), '.');
+                return '₱' . $s . 'k';
+            }
+            return '₱' . number_format($v, 0, $dec, $thousands);
+        };
+        $ui->assign('chart', NuxChart::build($points, $tickFormat, function ($v) use ($dec, $thousands) {
+            return '₱' . number_format($v, 0, $dec, $thousands);
+        }));
         return $ui->fetch('widget/graph_monthly_sales.tpl');
     }
 }

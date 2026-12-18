@@ -1,29 +1,31 @@
-{if $_c['disable_voucher'] != 'yes' && $stocks['unused']>0 || $stocks['used']>0}
-    <div class="panel panel-primary mb20 panel-hovered project-stats table-responsive">
-        <div class="panel-heading">Vouchers Stock</div>
+{if $_c['disable_voucher'] != 'yes' && ($stocks['unused'] > 0 || $stocks['used'] > 0)}
+    <div class="panel panel-primary mb20 panel-hovered project-stats nux-widget-table">
+        <div class="panel-heading">{Lang::T('Vouchers Stock')}</div>
         <div class="table-responsive">
-            <table class="table table-condensed">
+            <table class="table table-condensed nux-stock-table">
                 <thead>
                     <tr>
                         <th>{Lang::T('Package Name')}</th>
-                        <th>unused</th>
-                        <th>used</th>
+                        <th class="nux-num">{Lang::T('Unused')}</th>
+                        <th class="nux-num">{Lang::T('Used')}</th>
                     </tr>
                 </thead>
                 <tbody>
                     {foreach $plans as $stok}
                         <tr>
                             <td>{$stok['name_plan']}</td>
-                            <td>{$stok['unused']}</td>
-                            <td>{$stok['used']}</td>
+                            <td class="nux-num">{$stok['unused']}</td>
+                            <td class="nux-num">{$stok['used']}</td>
                         </tr>
-                    </tbody>
-                {/foreach}
-                <tr>
-                    <td>Total</td>
-                    <td>{$stocks['unused']}</td>
-                    <td>{$stocks['used']}</td>
-                </tr>
+                    {/foreach}
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td>{Lang::T('Total')}</td>
+                        <td class="nux-num">{$stocks['unused']}</td>
+                        <td class="nux-num">{$stocks['used']}</td>
+                    </tr>
+                </tfoot>
             </table>
         </div>
     </div>

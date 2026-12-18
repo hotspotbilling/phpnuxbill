@@ -1,7 +1,5 @@
 <div class="box box-solid ">
     <div class="box-header">
-        <i class="fa fa-th"></i>
-
         <h3 class="box-title">{Lang::T('Monthly Registered Customers')}</h3>
 
         <div class="box-tools pull-right">
@@ -11,80 +9,33 @@
             </a>
         </div>
     </div>
-    <div class="box-body border-radius-none nux-widget-chart">
-        <canvas class="chart" id="chart" style="height: 250px;"></canvas>
+    <div class="box-body border-radius-none nux-widget-chart{if $chart.empty} is-empty{/if}">
+        {if !$chart.empty}
+        <div class="nux-chart" data-nux-chart>
+            <div class="nux-chart-layout">
+                <div class="nux-chart-ticks" aria-hidden="true">
+                    {foreach $chart.ticks as $t}<span style="top:{$t.top}%">{$t.label}</span>{/foreach}
+                </div>
+                <div class="nux-chart-plot" role="group" aria-label="{Lang::T('Monthly Registered Customers')}">
+                    {foreach $chart.ticks as $t}<i class="nux-chart-gridline" style="bottom:{$t.pos}%"></i>{/foreach}
+                    {foreach $chart.points as $p}
+                    <div class="nux-chart-col">
+                        <div class="nux-chart-bar" tabindex="-1" role="img" aria-label="{$p.label}, {$p.tooltip}" style="--h:{$p.height};--frac:{$p.frac};--d:{$p.delay}s">
+                            <div class="nux-chart-shape" aria-hidden="true">
+                                <div class="nux-chart-body"></div>
+                                <div class="nux-chart-cap"{if $p.height lt 1} style="opacity:0"{/if}></div>
+                            </div>
+                            <div class="nux-chart-tip" aria-hidden="true">{$p.tooltip}</div>
+                        </div>
+                    </div>
+                    {/foreach}
+                </div>
+            </div>
+            <div class="nux-chart-labels" aria-hidden="true">
+                {foreach $chart.points as $p}<span>{$p.label}</span>{/foreach}
+            </div>
+        </div>
+        {/if}
         <div class="nux-widget-empty">No data yet</div>
     </div>
 </div>
-
-
-<script type="text/javascript">
-    {literal}
-        document.addEventListener("DOMContentLoaded", function() {
-            var counts = JSON.parse('{/literal}{$monthlyRegistered|json_encode}{literal}');
-
-            var monthNames = [
-                'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-                'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
-            ];
-
-            var labels = [];
-            var data = [];
-
-            for (var i = 1; i <= 12; i++) {
-                var month = counts.find(count => count.date === i);
-                labels.push(month ? monthNames[i - 1] : monthNames[i - 1].substring(0, 3));
-                data.push(month ? month.count : 0);
-            }
-
-            var ctx = document.getElementById('chart').getContext('2d');
-            var total = data.reduce(function(a, b) { return a + Number(b || 0); }, 0);
-            if (!total) {
-                ctx.canvas.parentNode.classList.add('is-empty');
-                return;
-            }
-            var chart = new Chart(ctx, {
-                type: 'bar',
-                data: {
-                    labels: labels,
-                    datasets: [{
-                        label: 'Registered Members',
-                        data: data,
-                        backgroundColor: '#3b82f6',
-                        borderColor: '#3b82f6',
-                        borderRadius: 4,
-                        maxBarThickness: 26
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: {
-                            display: false
-                        }
-                    },
-                    scales: {
-                        x: {
-                            grid: {
-                                display: false
-                            },
-                            ticks: {
-                                color: '#a1a1aa'
-                            }
-                        },
-                        y: {
-                            beginAtZero: true,
-                            grid: {
-                                color: 'rgba(161, 161, 170, 0.18)'
-                            },
-                            ticks: {
-                                color: '#a1a1aa'
-                            }
-                        }
-                    }
-                }
-            });
-        });
-    {/literal}
-</script>

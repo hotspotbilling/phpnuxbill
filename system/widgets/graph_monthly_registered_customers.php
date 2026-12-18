@@ -33,6 +33,24 @@ class graph_monthly_registered_customers
             file_put_contents($cacheMRfile, json_encode($monthlyRegistered));
         }
         $ui->assign('monthlyRegistered', $monthlyRegistered);
+
+        $monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        $byMonth = [];
+        foreach ($monthlyRegistered as $r) {
+            $byMonth[(int) $r['date']] = (float) $r['count'];
+        }
+        $points = [];
+        for ($m = 1; $m <= 12; $m++) {
+            $points[] = [
+                'label' => $monthNames[$m - 1],
+                'value' => isset($byMonth[$m]) ? $byMonth[$m] : 0,
+            ];
+        }
+        $ui->assign('chart', NuxChart::build($points, function ($v) {
+            return number_format($v, 0, '.', ',');
+        }, function ($v) {
+            return number_format($v, 0, '.', ',') . ' ' . Lang::T('customers');
+        }, 1));
         return $ui->fetch('widget/graph_monthly_registered_customers.tpl');
     }
 }

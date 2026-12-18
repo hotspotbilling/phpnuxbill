@@ -1,11 +1,11 @@
-<div class="panel panel-warning mb20 panel-hovered project-stats table-responsive">
+<div class="panel panel-warning mb20 panel-hovered project-stats nux-widget-table">
     <div class="panel-heading">{Lang::T('Customers Expired, Today')}</div>
     <div class="table-responsive">
-        <table class="table table-condensed">
+        <table class="table table-condensed nux-expired-table" data-nux-empty="{Lang::T('No expired customers today')}">
             <thead>
                 <tr>
-                    <th>
-                        <select class="nux-th-select" onchange="changeExpiredDefault(this)">
+                    <th class="nux-expired-sort">
+                        <select class="nux-th-select" aria-label="{Lang::T('Display')}" onchange="changeExpiredDefault(this)">
                             <option value="username" {if $cookie['expdef'] == 'username'}selected{/if}>
                                 {Lang::T('Username')}
                             </option>
@@ -38,9 +38,10 @@
                                     {$expired['username']}
                                 {/if}
                             </a></td>
-                        <td><small data-toggle="tooltip" data-placement="top"
+                        <td class="nux-expired-when">
+                            <small data-toggle="tooltip" data-placement="top"
                                 title="{Lang::dateAndTimeFormat($expired['recharged_on'],$expired['recharged_time'])}">{Lang::timeElapsed($rem_started)}</small>
-                            /
+                            <span class="nux-expired-sep" aria-hidden="true">/</span>
                             <span data-toggle="tooltip" data-placement="top"
                                 title="{Lang::dateAndTimeFormat($expired['expiration'],$expired['time'])}">{Lang::timeElapsed($rem_exp)}</span>
                         </td>
@@ -51,7 +52,9 @@
             </tbody>
         </table>
     </div>
-    &nbsp; {include file="pagination.tpl"}
+    {if $paginator && $paginator.count > 1}
+        <div class="nux-widget-foot">{include file="pagination.tpl"}</div>
+    {/if}
 </div>
 <script>
     function changeExpiredDefault(fl) {
