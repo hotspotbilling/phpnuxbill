@@ -7,7 +7,7 @@
             <div class="panel-heading">{Lang::T('Routers')}
                 <div class="btn-group pull-right">
                     <a class="btn btn-primary btn-xs" title="save" href="{Text::url('')}routers/maps">
-                        <span class="glyphicon glyphicon-map-marker"></span></a>
+                        <span class="ph-bold ph-map-pin"></span></a>
                 </div>
             </div>
             <div class="panel-body">
@@ -17,7 +17,7 @@
                         <form id="site-search" method="post" action="{Text::url('')}routers/list/">
                             <div class="input-group">
                                 <div class="input-group-addon">
-                                    <span class="fa fa-search"></span>
+                                    <span class="ph-bold ph-magnifying-glass"></span>
                                 </div>
                                 <input type="text" name="name" class="form-control"
                                     placeholder="{Lang::T('Search by Name')}...">
@@ -29,7 +29,7 @@
                     </div>
                     <div class="col-md-4">
                         <a href="{Text::url('')}routers/add" class="btn btn-primary btn-block"><i
-                                class="ion ion-android-add">
+                                class="ph-bold ph-plus">
                             </i> {Lang::T('New Router')}</a>
                     </div>&nbsp;
                 </div>
@@ -57,7 +57,7 @@
                                         {if $ds['coordinates']}
                                             <a href="https://www.google.com/maps/dir//{$ds['coordinates']}/" target="_blank"
                                                 class="btn btn-default btn-xs" title="{$ds['coordinates']}"><i
-                                                    class="glyphicon glyphicon-map-marker"></i></a>
+                                                    class="ph-bold ph-map-pin"></i></a>
                                         {/if}
                                         {$ds['name']}
                                     </td>
@@ -87,7 +87,7 @@
                                             class="btn btn-info btn-xs">{Lang::T('Edit')}</a>
                                         <a href="{Text::url('')}routers/delete/{$ds['id']}" id="{$ds['id']}"
                                             onclick="return ask(this, '{Lang::T('Delete')}?')"
-                                            class="btn btn-danger btn-xs"><i class="glyphicon glyphicon-trash"></i></a>
+                                            class="btn btn-danger btn-xs"><i class="ph-bold ph-trash"></i></a>
                                     </td>
                                     <td>{$ds['id']}</td>
                                 </tr>

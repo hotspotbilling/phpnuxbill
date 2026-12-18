@@ -13,10 +13,10 @@
                             <div class="input-group">
                                 {if $_c['country_code_phone'] != ''}
                                     <span class="input-group-addon" id="basic-addon1"><i
-                                            class="glyphicon glyphicon-phone-alt"></i></span>
+                                            class="ph-bold ph-phone"></i></span>
                                 {else}
                                     <span class="input-group-addon" id="basic-addon1"><i
-                                            class="glyphicon glyphicon-user"></i></span>
+                                            class="ph-bold ph-user"></i></span>
                                 {/if}
                                 <input type="text" class="form-control" name="username" required
                                     placeholder="{if $_c['country_code_phone']!= ''}{$_c['country_code_phone']} {Lang::T('Phone Number')}{else}{Lang::T('Usernames')}{/if}">
@@ -43,7 +43,7 @@
                                     <span class="input-group-addon" id="basic-addon1">+</span>
                                 {else}
                                     <span class="input-group-addon" id="basic-addon1"><i
-                                            class="glyphicon glyphicon-phone-alt"></i></span>
+                                            class="ph-bold ph-phone"></i></span>
                                 {/if}
                                 <input type="text" class="form-control" name="phonenumber"
                                     placeholder="{if $_c['country_code_phone']!= ''}{$_c['country_code_phone']}{/if} {Lang::T('Phone Number')}">
@@ -168,7 +168,7 @@
                 <div class="box-header with-border">
                     <h3 class="box-title">{Lang::T('Additional Information')}</h3>
                     <div class="box-tools pull-right">
-                        <button type="button" class="btn btn-box-tool" data-widget="collapse"><i class="fa fa-plus"></i>
+                        <button type="button" class="btn btn-box-tool" data-widget="collapse"><i class="ph-bold ph-plus"></i>
                         </button>
                     </div>
                 </div>
@@ -278,40 +278,26 @@
             });
         });
     </script>
-    <script src="https://unpkg.com/leaflet@1.9.3/dist/leaflet.js"></script>
     <script>
-        function getLocation() {
-            if (window.location.protocol == "https:" && navigator.geolocation) {
-                navigator.geolocation.getCurrentPosition(showPosition);
-            } else {
-                // Cuartero, Capiz, Philippines default view
-                setupMap(11.4508, 122.7494);
+        document.addEventListener('DOMContentLoaded', function() {
+            var coordInput = document.getElementById('coordinates');
+            var cmap = CuarteroMap.create('map', {
+                mode: 'picker',
+                showLocate: true,
+                onPick: function(lat, lng) {
+                    if (coordInput) coordInput.value = lat + ',' + lng;
+                }
+            });
+            if (coordInput && cmap) {
+                coordInput.addEventListener('change', function() {
+                    var c = CuarteroMap.parseCoords(this.value);
+                    if (c) {
+                        cmap.setPickerPin(c[0], c[1], false);
+                        cmap.setCenter(c[0], c[1]);
+                    }
+                });
             }
-        }
-
-        function showPosition(position) {
-            setupMap(position.coords.latitude, position.coords.longitude);
-        }
-
-        function setupMap(lat, lon) {
-            var map = L.map('map').setView([lat, lon], 13);
-            L.tileLayer('https://{s}.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}&s=Ga', {
-            subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
-                maxZoom: 20
-        }).addTo(map);
-        var marker = L.marker([lat, lon]).addTo(map);
-        map.on('click', function(e) {
-            var coord = e.latlng;
-            var lat = coord.lat;
-            var lng = coord.lng;
-            var newLatLng = new L.LatLng(lat, lng);
-            marker.setLatLng(newLatLng);
-            $('#coordinates').val(lat + ',' + lng);
         });
-        }
-        window.onload = function() {
-            getLocation();
-        }
     </script>
 {/literal}
 

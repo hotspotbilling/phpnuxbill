@@ -12,7 +12,7 @@
                         <form id="site-search" method="post" action="{Text::url('')}reports/activation">
                             <div class="input-group">
                                 <div class="input-group-addon">
-                                    <span class="fa fa-search"></span>
+                                    <span class="ph-bold ph-magnifying-glass"></span>
                                 </div>
                                 <input type="text" name="q" class="form-control" value="{$q}"
                                     placeholder="{Lang::T('Invoice')}...">

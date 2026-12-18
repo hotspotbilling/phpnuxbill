@@ -7,8 +7,8 @@
             <div class="panel-body">
                 <p>{Lang::T('Captive-portal frontend for voucher-based hotspot access. Clients redeem a voucher code on the portal page; rates below come from your enabled Hotspot plans.')}</p>
                 <p>
-                    <a class="btn btn-primary" href="{$portal_url}" target="_blank"><i class="fa fa-wifi"></i> {Lang::T('Open Portal Page')}</a>
-                    <a class="btn btn-default" href="{Text::url('plan/add-voucher')}"><i class="fa fa-ticket"></i> {Lang::T('Create Vouchers')}</a>
+                    <a class="btn btn-primary" href="{$portal_url}" target="_blank"><i class="ph-bold ph-wifi-high"></i> {Lang::T('Open Portal Page')}</a>
+                    <a class="btn btn-default" href="{Text::url('plan/add-voucher')}"><i class="ph-bold ph-ticket"></i> {Lang::T('Create Vouchers')}</a>
                 </p>
                 <dl class="dl-horizontal">
                     <dt>{Lang::T('Portal URL')}</dt>

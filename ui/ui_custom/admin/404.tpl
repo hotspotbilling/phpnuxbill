@@ -3,12 +3,12 @@
 <div class="nux-404">
     <div class="nux-404-card">
         <span class="nux-404-code">404</span>
-        <span class="nux-404-icon"><i class="ion ion-wifi"></i></span>
+        <span class="nux-404-icon"><i class="ph-bold ph-wifi-high"></i></span>
         <h2>{Lang::T("Page Not Found")}</h2>
         <p>{Lang::T("Sorry, the page you are looking for is not available.")}<br>
             {Lang::T("Please return to the main page.")}</p>
         <a href="{Text::url('dashboard')}" class="btn btn-primary">
-            <i class="ion ion-ios-arrow-left"></i> {Lang::T("Back to Dashboard")}
+            <i class="ph-bold ph-arrow-left"></i> {Lang::T("Back to Dashboard")}
         </a>
     </div>
 </div>

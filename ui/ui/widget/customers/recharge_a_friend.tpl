@@ -12,7 +12,7 @@
                 <div class="form-group col-sm-2" align="center">
                     <button class="btn btn-success btn-block" id="sendBtn" type="submit" name="send"
                         onclick="return ask(this, '{Lang::T(" Are You Sure?")}')" value="plan"><i
-                            class="glyphicon glyphicon-send"></i></button>
+                            class="ph-bold ph-paper-plane-tilt"></i></button>
                 </div>
             </div>
         </form>

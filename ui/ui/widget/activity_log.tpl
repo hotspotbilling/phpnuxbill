@@ -13,7 +13,7 @@
             </ul>
         {else}
             <div class="nux-widget-empty-inline">
-                <i class="ion ion-ios-pulse" aria-hidden="true"></i>
+                <i class="ph-bold ph-pulse" aria-hidden="true"></i>
                 <span>{Lang::T('No activity yet')}</span>
             </div>
         {/if}

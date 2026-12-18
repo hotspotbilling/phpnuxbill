@@ -125,9 +125,9 @@
                 <h3 class="box-title">{Lang::T('Reports')}</h3>
                 <div class="box-tools pull-right">
                     <a href="{Text::url('export/print-by-date&')}{$filter}" class="btn btn-default btn-xs"
-                        target="_blank" title="Print"><i class="ion ion-printer"></i></a>
+                        target="_blank" title="Print"><i class="ph-bold ph-printer"></i></a>
                     <a href="{Text::url('export/pdf-by-date&')}{$filter}" class="btn btn-default btn-xs"
-                        title="PDF"><i class="fa fa-file-pdf-o"></i></a>
+                        title="PDF"><i class="ph-bold ph-file-pdf"></i></a>
                 </div>
             </div>
             <div class="table-responsive">

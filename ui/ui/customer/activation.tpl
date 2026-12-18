@@ -24,7 +24,7 @@
                             <span class="input-group-btn">
                                 <a class="btn btn-default"
                                     href="{$app_url|escape:'html'}/scan/?back={urlencode(Text::url('voucher/activation&code='))}"><i
-                                        class="glyphicon glyphicon-qrcode"></i></a>
+                                        class="ph-bold ph-qr-code"></i></a>
                             </span>
                         </div>
                     </div>

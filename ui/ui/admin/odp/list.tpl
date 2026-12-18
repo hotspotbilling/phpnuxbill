@@ -12,7 +12,7 @@
                         <form id="site-search" method="post" action="{Text::url('')}odp/list/">
                             <div class="input-group">
                                 <div class="input-group-addon">
-                                    <span class="fa fa-search"></span>
+                                    <span class="ph-bold ph-magnifying-glass"></span>
                                 </div>
                                 <input type="text" name="name" class="form-control"
                                     placeholder="{Lang::T('Search by Name')}..." value="{$name}">
@@ -24,7 +24,7 @@
                     </div>
                     <div class="col-md-4">
                         <a href="{Text::url('')}odp/add" class="btn btn-primary btn-block"><i
-                                class="ion ion-android-add"> </i> {Lang::T('New odp')}</a>
+                                class="ph-bold ph-plus"> </i> {Lang::T('New odp')}</a>
                     </div>&nbsp;
                 </div>
                 <div class="table-responsive">
@@ -53,15 +53,15 @@
                                         {if $ds['coordinates']}
                                         <a href="https://www.google.com/maps/dir//{$ds['coordinates']}/" target="_blank"
                                             class="btn btn-default btn-xs" title="{$ds['coordinates']}"><i
-                                                class="glyphicon glyphicon-map-marker"></i></a>
+                                                class="ph-bold ph-map-pin"></i></a>
                                         {/if}
                                     </td>
                                     <td align="center">
                                         <a href="{Text::url('')}odp/edit/{$ds['id']}" class="btn btn-primary btn-xs"
-                                            title="{Lang::T('Edit')}"><i class="glyphicon glyphicon-edit"></i></a>
+                                            title="{Lang::T('Edit')}"><i class="ph-bold ph-pencil-simple"></i></a>
                                         <a href="{Text::url('')}odp/delete/{$ds['id']}" class="btn btn-danger btn-xs"
                                             onclick="return ask(this, '{Lang::T('Are you sure you want to delete this ODP?')}')" title="{Lang::T('Delete')}"><i
-                                                class="glyphicon glyphicon-trash"></i></a>
+                                                class="ph-bold ph-trash"></i></a>
                                     </td>
                                     <td>{$ds['id']}</td>
                                 </tr>

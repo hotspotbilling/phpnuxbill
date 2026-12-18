@@ -16,7 +16,7 @@
     </script>
 
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/bootstrap.min.css">
-    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/ionicons/css/ionicons.min.css">
+    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/phosphor-bold/style.css" />
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/modern-AdminLTE.min.css">
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/sweetalert2.min.css" />
     <script src="{$app_url}/ui/ui/scripts/sweetalert2.all.min.js"></script>
@@ -32,7 +32,7 @@
     <div class="container">
         <div class="nux-public-head">
             <span class="nux-public-brand">
-                <span class="nux-public-mark"><i class="ion ion-wifi"></i></span>
+                <span class="nux-public-mark"><i class="ph-bold ph-wifi-high"></i></span>
                 <span>{$_c['CompanyName']}</span>
             </span>
         </div>

@@ -94,7 +94,7 @@
                     </div>
                     <div class="form-group">
                         <div class="col-lg-offset-2 col-lg-10">
-                            <button class="btn btn-primary waves-effect waves-light" name="save" value="save"
+                            <button class="btn btn-primary" name="save" value="save"
                                 type="submit">{Lang::T('Save')}</button>
                         </div>
                     </div>

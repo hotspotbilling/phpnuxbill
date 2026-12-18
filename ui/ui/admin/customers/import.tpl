@@ -24,10 +24,10 @@
                     <div class="form-group">
                         <div class="col-md-9 col-md-offset-3">
                             <button class="btn btn-primary" type="submit">
-                                <span class="glyphicon glyphicon-upload" aria-hidden="true"></span> {Lang::T('Upload and Preview')}
+                                <span class="ph-bold ph-upload-simple" aria-hidden="true"></span> {Lang::T('Upload and Preview')}
                             </button>
                             <a href="{Text::url('customers/import-template')}" class="btn btn-default">
-                                <span class="glyphicon glyphicon-download" aria-hidden="true"></span> {Lang::T('Download Sample Template')}
+                                <span class="ph-bold ph-download-simple" aria-hidden="true"></span> {Lang::T('Download Sample Template')}
                             </a>
                             <a href="{Text::url('customers/list')}" class="btn btn-link">{Lang::T('Cancel')}</a>
                         </div>
@@ -161,7 +161,7 @@
                 {/if}
 
                 <a href="{Text::url('customers/import-credentials&token=', $csrf_token)}" class="btn btn-primary">
-                    <span class="glyphicon glyphicon-download" aria-hidden="true"></span> {Lang::T('Download Credentials CSV')}
+                    <span class="ph-bold ph-download-simple" aria-hidden="true"></span> {Lang::T('Download Credentials CSV')}
                 </a>
                 <a href="{Text::url('customers/list')}" class="btn btn-link">{Lang::T('Back to Customers')}</a>
             </div>

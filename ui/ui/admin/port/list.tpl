@@ -7,7 +7,7 @@
                 <div class="btn-group pull-right">
                     <a class="btn btn-primary btn-xs" title="save" href="{Text::url('')}pool/sync"
                         onclick="return ask(this, '{Lang::T('This will sync/send IP port to Mikrotik')}?')"><span
-                            class="glyphicon glyphicon-refresh" aria-hidden="true"></span> sync</a>
+                            class="ph-bold ph-arrows-clockwise" aria-hidden="true"></span> sync</a>
                 </div>
                 {Lang::T('Port Pool')} - VPN Tunnels
             </div>
@@ -17,7 +17,7 @@
                         <form id="site-search" method="post" action="{Text::url('')}pool/port/">
                             <div class="input-group">
                                 <div class="input-group-addon">
-                                    <span class="fa fa-search"></span>
+                                    <span class="ph-bold ph-magnifying-glass"></span>
                                 </div>
                                 <input type="text" name="name" class="form-control"
                                     placeholder="{Lang::T('Search by Name')}...">
@@ -29,7 +29,7 @@
                     </div>
                     <div class="col-md-4">
                         <a href="{Text::url('')}pool/add-port" class="btn btn-primary btn-block"><i
-                                class="ion ion-android-add"> </i> {Lang::T('New port')}</a>
+                                class="ph-bold ph-plus"> </i> {Lang::T('New port')}</a>
                     </div>&nbsp;
                 </div>
                 <div class="table-responsive">
@@ -55,7 +55,7 @@
                                         <a href="{Text::url('')}pool/edit-port/{$ds['id']}" class="btn btn-info btn-xs">{Lang::T('Edit')}</a>
                                         <a href="{Text::url('')}pool/delete-port/{$ds['id']}" id="{$ds['id']}"
                                             onclick="return ask(this, '{Lang::T('Delete')}?')"
-                                            class="btn btn-danger btn-xs"><i class="glyphicon glyphicon-trash"></i></a>
+                                            class="btn btn-danger btn-xs"><i class="ph-bold ph-trash"></i></a>
                                     </td>
                                     <td>{$ds['id']}</td>
                                 </tr>

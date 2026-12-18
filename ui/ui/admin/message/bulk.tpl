@@ -1,6 +1,5 @@
 {include file="sections/header.tpl"}
 <link rel="stylesheet" type="text/css" href="https://cdn.datatables.net/1.11.3/css/jquery.dataTables.min.css">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
 
 <div class="row">
     <div class="col-sm-12 col-md-12">
@@ -214,7 +213,7 @@
             beforeSend: function () {
                 $('#status').html(`
                     <div class="alert alert-info">
-                        <i class="fas fa-spinner fa-spin"></i> Sending batch ${page + 1}...
+                        <i class="ph-bold ph-spinner-gap ph-spin"></i> Sending batch ${page + 1}...
                     </div>
                 `);
             },
@@ -229,7 +228,7 @@
 
                     $('#status').html(`
                         <div class="alert alert-success">
-                            <i class="fas fa-check-circle"></i> Batch ${page} sent! (Total Sent: ${totalSent}, Failed: ${totalFailed})
+                            <i class="ph-bold ph-check-circle"></i> Batch ${page} sent! (Total Sent: ${totalSent}, Failed: ${totalFailed})
                         </div>
                     `);
 
@@ -251,7 +250,7 @@
                     } else {
                         $('#status').html(`
                             <div class="alert alert-success">
-                                <i class="fas fa-check-circle"></i> All batches sent! Total Sent: ${totalSent}, Failed: ${totalFailed}
+                                <i class="ph-bold ph-check-circle"></i> All batches sent! Total Sent: ${totalSent}, Failed: ${totalFailed}
                             </div>
                         `);
                     }
@@ -259,7 +258,7 @@
                     console.error("Unexpected response format:", response);
                     $('#status').html(`
                         <div class="alert alert-danger">
-                            <i class="fas fa-exclamation-circle"></i> Error: ${response.message}
+                            <i class="ph-bold ph-warning-circle"></i> Error: ${response.message}
                         </div>
                     `);
                 }
@@ -267,7 +266,7 @@
             error: function () {
                 $('#status').html(`
                     <div class="alert alert-danger">
-                        <i class="fas fa-exclamation-circle"></i> Error: Failed to send batch ${page + 1}.
+                        <i class="ph-bold ph-warning-circle"></i> Error: Failed to send batch ${page + 1}.
                     </div>
                 `);
             }
@@ -280,7 +279,7 @@
         totalSent = 0;
         totalFailed = 0;
         hasMore = true;
-        $('#status').html('<div class="alert alert-info"><i class="fas fa-spinner fa-spin"></i> Starting bulk message sending...</div>');
+        $('#status').html('<div class="alert alert-info"><i class="ph-bold ph-spinner-gap ph-spin"></i> Starting bulk message sending...</div>');
         historyTable.clear().draw(); // Clear history table before starting
         sendBatch();
     });

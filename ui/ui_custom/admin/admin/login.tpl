@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&display=swap">
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/bootstrap.min.css">
-    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/ionicons/css/ionicons.min.css">
+    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/phosphor-bold/style.css" />
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/modern-AdminLTE.min.css">
     <link rel="stylesheet" href="{$app_url}/ui/ui_custom/styles/theme.css?v=2026.12.12bs" />
     <script>
@@ -24,7 +24,7 @@
     </script>
     <main class="nux-auth-wrap">
         <div class="nux-auth-brand">
-            <span class="nux-auth-mark"><i class="ion ion-wifi"></i></span>
+            <span class="nux-auth-mark"><i class="ph-bold ph-wifi-high"></i></span>
             <span>{$_c['CompanyName']}</span>
         </div>
         <div class="nux-auth-card">
@@ -55,7 +55,7 @@
                 <button type="submit" class="btn btn-primary btn-block">{Lang::T('Login')}</button>
             </form>
         </div>
-        <a href="{Text::url('login')}" class="nux-auth-back"><i class="ion ion-ios-arrow-back"></i>
+        <a href="{Text::url('login')}" class="nux-auth-back"><i class="ph-bold ph-arrow-left"></i>
             {Lang::T('Go Back')}</a>
     </main>
 </body>

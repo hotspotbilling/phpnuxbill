@@ -59,43 +59,26 @@
 </div>
 
 {literal}
-    <script src="https://unpkg.com/leaflet@1.9.3/dist/leaflet.js"></script>
     <script>
-        function getLocation() {
-            if (navigator.geolocation) {
-                navigator.geolocation.getCurrentPosition(showPosition);
-            } else {
-                // Cuartero, Capiz, Philippines default view
-                setupMap(11.4508, 122.7494);
-            }
-        }
-
-        function showPosition(position) {
-            setupMap(position.coords.latitude, position.coords.longitude);
-            document.getElementById('coordinates').value = position.coords.latitude + ',' + position.coords.longitude;
-        }
-
-        function setupMap(lat, lon) {
-            var map = L.map('map').setView([lat, lon], 13);
-            L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}.png', {
-                attribution:
-                    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-                    subdomains: 'abcd',
-                    maxZoom: 20
-            }).addTo(map);
-            var marker = L.marker([lat, lon]).addTo(map);
-            map.on('click', function(e){
-                var coord = e.latlng;
-                var lat = coord.lat;
-                var lng = coord.lng;
-                var newLatLng = new L.LatLng(lat, lng);
-                marker.setLatLng(newLatLng);
-                $('#coordinates').val(lat + ',' + lng);
+        document.addEventListener('DOMContentLoaded', function() {
+            var coordInput = document.getElementById('coordinates');
+            var cmap = CuarteroMap.create('map', {
+                mode: 'picker',
+                showLocate: true,
+                onPick: function(lat, lng) {
+                    if (coordInput) coordInput.value = lat + ',' + lng;
+                }
             });
-        }
-        window.onload = function() {
-            getLocation();
-        }
+            if (coordInput && cmap) {
+                coordInput.addEventListener('change', function() {
+                    var c = CuarteroMap.parseCoords(this.value);
+                    if (c) {
+                        cmap.setPickerPin(c[0], c[1], false);
+                        cmap.setCenter(c[0], c[1]);
+                    }
+                });
+            }
+        });
     </script>
 {/literal}
 

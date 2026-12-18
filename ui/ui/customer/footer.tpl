@@ -96,16 +96,16 @@
     const savedMode = localStorage.getItem('mode');
     if (savedMode === 'dark') {
         body.classList.add('dark-mode');
-        toggleIcon.textContent = '🌞';
+        toggleIcon.innerHTML = '<i class="ph-bold ph-sun" aria-hidden="true"></i>';
     }
 
     function setMode(mode) {
         if (mode === 'dark') {
             body.classList.add('dark-mode');
-            toggleIcon.textContent = '🌞';
+            toggleIcon.innerHTML = '<i class="ph-bold ph-sun" aria-hidden="true"></i>';
         } else {
             body.classList.remove('dark-mode');
-            toggleIcon.textContent = '🌜';
+            toggleIcon.innerHTML = '<i class="ph-bold ph-moon" aria-hidden="true"></i>';
         }
     }
 

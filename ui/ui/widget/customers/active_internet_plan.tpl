@@ -124,7 +124,7 @@
                                     <input type="hidden" name="home_action" value="deactivate">
                                     <input type="hidden" name="deactivate" value="{$_bill['id']}">
                                     <input type="hidden" name="csrf_token" value="{$csrf_token}">
-                                    <button type="submit" onclick="return confirm('{Lang::T('Deactivate')}?')" class="btn btn-danger btn-xs"><i class="glyphicon glyphicon-trash"></i></button>
+                                    <button type="submit" onclick="return confirm('{Lang::T('Deactivate')}?')" class="btn btn-danger btn-xs"><i class="ph-bold ph-trash"></i></button>
                                 </form>
                             {/if}
                         </td>
@@ -145,7 +145,7 @@
                                 <input type="hidden" name="home_action" value="sync">
                                 <input type="hidden" name="sync" value="{$_bill['id']}">
                                 <input type="hidden" name="csrf_token" value="{$csrf_token}">
-                                <button type="submit" class="btn btn-warning text-black btn-sm" onclick="return confirm('{Lang::T('Sync account if you failed login to internet')}?')" data-toggle="tooltip" data-placement="top" title="{Lang::T('Sync account if you failed login to internet')}"><span class="glyphicon glyphicon-refresh" aria-hidden="true"></span> {Lang::T('Sync')}</button>
+                                <button type="submit" class="btn btn-warning text-black btn-sm" onclick="return confirm('{Lang::T('Sync account if you failed login to internet')}?')" data-toggle="tooltip" data-placement="top" title="{Lang::T('Sync account if you failed login to internet')}"><span class="ph-bold ph-arrows-clockwise" aria-hidden="true"></span> {Lang::T('Sync')}</button>
                             </form>
                         </td>
                     </tr>

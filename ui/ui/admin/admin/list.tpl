@@ -12,7 +12,7 @@
                             <input type="hidden" name="csrf_token" value="{$csrf_token}">
                             <div class="input-group">
                                 <div class="input-group-addon">
-                                    <span class="fa fa-search"></span>
+                                    <span class="ph-bold ph-magnifying-glass"></span>
                                 </div>
                                 <input type="text" name="search" value="{$search}" class="form-control"
                                     placeholder="Search by Username...">
@@ -24,7 +24,7 @@
                     </div>
                     <div class="col-md-4">
                         <a href="{Text::url('settings/users-add')}" class="btn btn-primary btn-block"><i
-                                class="ion ion-android-add"> </i> {Lang::T('Add New Administrator')}</a>
+                                class="ph-bold ph-plus"> </i> {Lang::T('Add New Administrator')}</a>
                     </div>&nbsp;
                 </div>
                 <div class="table-responsive">
@@ -63,7 +63,7 @@
                                             class="btn btn-info btn-xs">{Lang::T('Edit')}</a>
                                         {if ($_admin['id']) neq ($ds['id'])}
                                             <a href="{Text::url('settings/users-delete/',$ds['id'])}" id="{$ds['id']}"
-                                                class="btn btn-danger btn-xs" onclick="return ask(this, '{Lang::T('Delete')}?')"><i class="glyphicon glyphicon-trash"></i></a>
+                                                class="btn btn-danger btn-xs" onclick="return ask(this, '{Lang::T('Delete')}?')"><i class="ph-bold ph-trash"></i></a>
                                         {/if}
                                     </td>
                                     <td>{$ds['id']}</td>

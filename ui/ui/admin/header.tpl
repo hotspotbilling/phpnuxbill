@@ -12,10 +12,9 @@
     </script>
 
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/bootstrap.min.css">
-    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/ionicons/css/ionicons.min.css">
-    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/font-awesome/css/font-awesome.min.css">
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/modern-AdminLTE.min.css">
-    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/phosphor-fill/style.css" />
+    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/phosphor-regular/style.css" />
+    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/phosphor-bold/style.css" />
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/select2.min.css" />
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/select2-bootstrap.min.css" />
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/sweetalert2.min.css" />
@@ -27,8 +26,6 @@
 
 
     <script src="{$app_url}/ui/ui/scripts/sweetalert2.all.min.js"></script>
-    <script src="{$app_url}/ui/ui/scripts/lucide.min.js"></script>   <!-- NEW: Lucide library -->
-<script>document.addEventListener('DOMContentLoaded', function () { lucide.createIcons(); });</script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@3.5.1/dist/chart.min.js"></script>
     <style>
 
@@ -48,7 +45,7 @@
             </a>
             <nav class="navbar navbar-static-top">
                     <a href="#" class="sidebar-toggle" data-toggle="push-menu" role="button" onclick="return setKolaps()" aria-label="Toggle sidebar">
-                        <i data-lucide="panel-left"></i>
+                        <i class="ph-bold ph-sidebar-simple"></i>
                         <span class="sr-only">Toggle navigation</span>
                     </a>
                 <div class="navbar-custom-menu">
@@ -56,7 +53,7 @@
                         <li class="nux-search-item">
                             <button type="button" class="nux-header-search" id="openSearch"
                                 aria-label="{Lang::T('Search Users')}" title="{Lang::T('Search Users')}">
-                                <i data-lucide="search" aria-hidden="true"></i>
+                                <i aria-hidden="true" class="ph-bold ph-magnifying-glass"></i>
                                 <span class="nux-header-search-label">{Lang::T('Search Users')}</span>
                                 <kbd class="nux-header-search-kbd" aria-hidden="true">/</kbd>
                             </button>
@@ -87,19 +84,19 @@
                                     <div class="row">
                                         <div class="col-xs-7 text-center text-sm">
                                             <a href="{Text::url('settings/change-password')}">
-                                                <i data-lucide="key-round"></i>
+                                                <i class="ph-bold ph-key"></i>
                                                 {Lang::T('Change Password')}</a>
                                         </div>
                                         <div class="col-xs-5 text-center text-sm">
                                             <a href="{Text::url('settings/users-view/', $_admin['id'])}">
-                                                <i data-lucide="user"></i> {Lang::T('My Account')}</a>
+                                                <i class="ph-bold ph-user"></i> {Lang::T('My Account')}</a>
                                         </div>
                                     </div>
                                 </li>
                                 <li class="user-footer">
                                     <div class="pull-right">
                                         <a href="{Text::url('logout')}" class="btn btn-default btn-flat">
-                                            <i data-lucide="log-out"></i> {Lang::T('Logout')}</a>
+                                            <i class="ph-bold ph-sign-out"></i> {Lang::T('Logout')}</a>
                                     </div>
                                 </li>
                             </ul>
@@ -111,7 +108,7 @@
                         aria-label="{Lang::T('Search Users')}" tabindex="-1">
                         <label class="nux-search-label" for="searchTerm">{Lang::T('Search Users')}</label>
                         <div class="nux-search-inputwrap">
-                            <span class="nux-search-input-icon"><i data-lucide="search" aria-hidden="true"></i></span>
+                            <span class="nux-search-input-icon"><i aria-hidden="true" class="ph-bold ph-magnifying-glass"></i></span>
                             <input type="search" id="searchTerm" class="form-control"
                                 placeholder="{Lang::T('Search Users')}" autocomplete="off">
                             <button type="button" id="searchEsc" class="nux-search-esc"
@@ -120,10 +117,10 @@
                         <div id="searchSuggestions" class="nux-search-suggestions nux-search-results">
                             <p class="nux-search-suggest-label">{Lang::T('Suggestions')}</p>
                             <ul>
-                                <li><a href="{Text::url('customers/list')}"><span class="nux-suggest-icon"><i data-lucide="users" aria-hidden="true"></i></span><span class="nux-suggest-name">{Lang::T('Customers')}</span></a></li>
-                                <li><a href="{Text::url('plan/voucher')}"><span class="nux-suggest-icon"><i data-lucide="ticket" aria-hidden="true"></i></span><span class="nux-suggest-name">{Lang::T('Vouchers')}</span></a></li>
-                                <li><a href="{Text::url('services/pppoe')}"><span class="nux-suggest-icon"><i data-lucide="network" aria-hidden="true"></i></span><span class="nux-suggest-name">{Lang::T('PPPoE')}</span></a></li>
-                                <li><a href="{Text::url('settings/app')}"><span class="nux-suggest-icon"><i data-lucide="settings" aria-hidden="true"></i></span><span class="nux-suggest-name">{Lang::T('Settings')}</span></a></li>
+                                <li><a href="{Text::url('customers/list')}"><span class="nux-suggest-icon"><i aria-hidden="true" class="ph-bold ph-users"></i></span><span class="nux-suggest-name">{Lang::T('Customers')}</span></a></li>
+                                <li><a href="{Text::url('plan/voucher')}"><span class="nux-suggest-icon"><i aria-hidden="true" class="ph-bold ph-ticket"></i></span><span class="nux-suggest-name">{Lang::T('Vouchers')}</span></a></li>
+                                <li><a href="{Text::url('services/pppoe')}"><span class="nux-suggest-icon"><i aria-hidden="true" class="ph-bold ph-network"></i></span><span class="nux-suggest-name">{Lang::T('PPPoE')}</span></a></li>
+                                <li><a href="{Text::url('settings/app')}"><span class="nux-suggest-icon"><i aria-hidden="true" class="ph-bold ph-gear"></i></span><span class="nux-suggest-name">{Lang::T('Settings')}</span></a></li>
                             </ul>
                         </div>
                         <div id="searchResults" class="nux-search-results" aria-live="polite"></div>
@@ -141,14 +138,14 @@
                 <ul class="sidebar-menu" data-widget="tree">
                     <li {if $_system_menu eq 'dashboard' }class="active" {/if}>
                         <a href="{Text::url('dashboard')}">
-                            <i class="ph-fill ph-monitor" aria-hidden="true"></i>
+                            <i class="ph-bold ph-squares-four" aria-hidden="true"></i>
                             <span>{Lang::T('Dashboard')}</span>
                         </a>
                     </li>
                     {$_MENU_AFTER_DASHBOARD}
                     <li {if $_system_menu eq 'customers' }class="active" {/if}>
                         <a href="{Text::url('customers')}">
-                            <i class="fa fa-user"></i>
+                            <i class="ph-bold ph-user"></i>
                             <span>{Lang::T('Customer')}</span>
                         </a>
                     </li>
@@ -156,9 +153,9 @@
                     {if !in_array($_admin['user_type'],['Report'])}
                     <li class="{if $_routes[0] eq 'plan' || $_routes[0] eq 'coupons'}active{/if} treeview">
                         <a href="#">
-                            <i class="fa fa-ticket"></i> <span>{Lang::T('Services')}</span>
+                            <i class="ph-bold ph-ticket"></i> <span>{Lang::T('Services')}</span>
                             <span class="pull-right-container">
-                                <i data-lucide="chevron-down" class="pull-right" aria-hidden="true"></i>
+                                <i class="ph ph-caret-down pull-right" aria-hidden="true"></i>
                             </span>
                         </a>
                         <ul class="treeview-menu">
@@ -190,9 +187,9 @@
                     {if in_array($_admin['user_type'],['SuperAdmin','Admin'])}
                     <li class="{if $_system_menu eq 'services'}active{/if} treeview">
                         <a href="#">
-                            <i class="ion ion-cube"></i> <span>{Lang::T('Internet Plan')}</span>
+                            <i class="ph-bold ph-package"></i> <span>{Lang::T('Internet Plan')}</span>
                             <span class="pull-right-container">
-                                <i data-lucide="chevron-down" class="pull-right" aria-hidden="true"></i>
+                                <i class="ph ph-caret-down pull-right" aria-hidden="true"></i>
                             </span>
                         </a>
                         <ul class="treeview-menu">
@@ -216,9 +213,9 @@
                     {$_MENU_AFTER_PLANS}
                     <li class="{if in_array($_routes[0], ['maps'])}active{/if} treeview">
                         <a href="#">
-                            <i class="fa fa-map-marker"></i> <span>{Lang::T('Maps')}</span>
+                            <i class="ph-bold ph-map-pin"></i> <span>{Lang::T('Maps')}</span>
                             <span class="pull-right-container">
-                                <i data-lucide="chevron-down" class="pull-right" aria-hidden="true"></i>
+                                <i class="ph ph-caret-down pull-right" aria-hidden="true"></i>
                             </span>
                         </a>
                         <ul class="treeview-menu">
@@ -234,9 +231,9 @@
                     <li class="{if $_system_menu eq 'reports'}active{/if} treeview">
                         {if in_array($_admin['user_type'],['SuperAdmin','Admin', 'Report'])}
                         <a href="#">
-                            <i class="ion ion-clipboard"></i> <span>{Lang::T('Reports')}</span>
+                            <i class="ph-bold ph-clipboard-text"></i> <span>{Lang::T('Reports')}</span>
                             <span class="pull-right-container">
-                                <i data-lucide="chevron-down" class="pull-right" aria-hidden="true"></i>
+                                <i class="ph ph-caret-down pull-right" aria-hidden="true"></i>
                             </span>
                         </a>
                         {/if}
@@ -253,9 +250,9 @@
                     {$_MENU_AFTER_REPORTS}
                     <li class="{if $_system_menu eq 'message'}active{/if} treeview">
                         <a href="#">
-                            <i class="ion ion-android-chat"></i> <span>{Lang::T('Send Message')}</span>
+                            <i class="ph-bold ph-chat-circle-dots"></i> <span>{Lang::T('Send Message')}</span>
                             <span class="pull-right-container">
-                                <i data-lucide="chevron-down" class="pull-right" aria-hidden="true"></i>
+                                <i class="ph ph-caret-down pull-right" aria-hidden="true"></i>
                             </span>
                         </a>
                         <ul class="treeview-menu">
@@ -270,9 +267,9 @@
                     {if in_array($_admin['user_type'],['SuperAdmin','Admin'])}
                     <li class="{if $_system_menu eq 'network'}active{/if} treeview">
                         <a href="#">
-                            <i class="ion ion-network"></i> <span>{Lang::T('Network')}</span>
+                            <i class="ph-bold ph-network"></i> <span>{Lang::T('Network')}</span>
                             <span class="pull-right-container">
-                                <i data-lucide="chevron-down" class="pull-right" aria-hidden="true"></i>
+                                <i class="ph ph-caret-down pull-right" aria-hidden="true"></i>
                             </span>
                         </a>
                         <ul class="treeview-menu">
@@ -291,9 +288,9 @@
                     {if $_c['radius_enable']}
                     <li class="{if $_system_menu eq 'radius'}active{/if} treeview">
                         <a href="#">
-                            <i class="fa fa-database"></i> <span>{Lang::T('Radius')}</span>
+                            <i class="ph-bold ph-database"></i> <span>{Lang::T('Radius')}</span>
                             <span class="pull-right-container">
-                                <i data-lucide="chevron-down" class="pull-right" aria-hidden="true"></i>
+                                <i class="ph ph-caret-down pull-right" aria-hidden="true"></i>
                             </span>
                         </a>
                         <ul class="treeview-menu">
@@ -306,9 +303,9 @@
                     {$_MENU_AFTER_RADIUS}
                     <li class="{if $_system_menu eq 'pages'}active{/if} treeview">
                         <a href="#">
-                            <i class="ion ion-document"></i> <span>{Lang::T("Static Pages")}</span>
+                            <i class="ph-bold ph-file-text"></i> <span>{Lang::T("Static Pages")}</span>
                             <span class="pull-right-container">
-                                <i data-lucide="chevron-down" class="pull-right" aria-hidden="true"></i>
+                                <i class="ph ph-caret-down pull-right" aria-hidden="true"></i>
                             </span>
                         </a>
                         <ul class="treeview-menu">
@@ -340,9 +337,9 @@
                     <li
                         class="{if $_system_menu eq 'settings' || $_system_menu eq 'paymentgateway' }active{/if} treeview">
                         <a href="#">
-                            <i class="ion ion-gear-a"></i> <span>{Lang::T('Settings')}</span>
+                            <i class="ph-bold ph-gear"></i> <span>{Lang::T('Settings')}</span>
                             <span class="pull-right-container">
-                                <i data-lucide="chevron-down" class="pull-right" aria-hidden="true"></i>
+                                <i class="ph ph-caret-down pull-right" aria-hidden="true"></i>
                             </span>
                         </a>
                         <ul class="treeview-menu">
@@ -378,7 +375,7 @@
                             </li>
                             {$_MENU_SETTINGS}
                             <li {if $_routes[0] eq 'pluginmanager' }class="active" {/if}>
-                                <a href="{Text::url('pluginmanager')}"><i class="glyphicon glyphicon-tasks"></i>
+                                <a href="{Text::url('pluginmanager')}"><i class="ph-bold ph-list-checks"></i>
                                     {Lang::T('Plugin Manager')}</a>
                             </li>
                             {/if}
@@ -388,9 +385,9 @@
                     {if in_array($_admin['user_type'],['SuperAdmin','Admin'])}
                     <li class="{if $_system_menu eq 'logs' }active{/if} treeview">
                         <a href="#">
-                            <i class="ion ion-clock"></i> <span>{Lang::T('Logs')}</span>
+                            <i class="ph-bold ph-clock"></i> <span>{Lang::T('Logs')}</span>
                             <span class="pull-right-container">
-                                <i data-lucide="chevron-down" class="pull-right" aria-hidden="true"></i>
+                                <i class="ph ph-caret-down pull-right" aria-hidden="true"></i>
                             </span>
                         </a>
                         <ul class="treeview-menu">
@@ -412,7 +409,7 @@
                     <li {if $_routes[1] eq 'docs' }class="active" {/if}>
                         <a
                             href="{if $_c['docs_clicked'] != 'yes'}{Text::url('settings/docs')}{else}{$app_url}/docs{/if}">
-                            <i class="ion ion-ios-bookmarks"></i>
+                            <i class="ph-bold ph-bookmarks"></i>
                             <span class="text">{Lang::T('Documentation')}</span>
                             {if $_c['docs_clicked'] != 'yes'}
                             <span class="pull-right-container"><small
@@ -422,7 +419,7 @@
                     </li>
                     <li {if $_system_menu eq 'community' }class="active" {/if}>
                         <a href="{Text::url('community')}">
-                            <i class="ion ion-chatboxes"></i>
+                            <i class="ph-bold ph-chats"></i>
                             <span class="text">Community</span>
                         </a>
                     </li>

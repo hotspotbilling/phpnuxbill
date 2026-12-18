@@ -12,14 +12,12 @@
 <script src="{$app_url}/ui/ui/scripts/adminlte.min.js"></script>
 {* ui_custom footer override: same behaviour as ui/ui/admin/footer.tpl, with
    non-critical libraries deferred / route-scoped (see docs/perf-optimization.md).
-   - Lucide is loaded here (end of body, sync) instead of in <head>.
    - select2 is deferred: every consumer runs inside $(document).ready,
      and deferred scripts execute before DOMContentLoaded.
    - Pace removed: ui.js provides the slim top progress bar instead.
    - Summernote (only used by the Pages editor and Widget editor) is loaded
      synchronously only on those routes, because their inline
      $('#summernote').summernote() calls run during parsing. *}
-<script src="{$app_url}/ui/ui/scripts/lucide.min.js"></script>
 <script src="{$app_url}/ui/ui/scripts/plugins/select2.min.js" defer></script>
 {if $_routes[0] eq 'pages' || $_routes[0] eq 'widgets'}
 <script src="{$app_url}/ui/ui/summernote/summernote.min.js"></script>
@@ -43,7 +41,6 @@
     function renderSearchResults(data) {
         if (data.trim() !== '') {
             $('#searchResults').html(data).show();
-            if (window.lucide) lucide.createIcons();
         } else {
             $('#searchResults').empty().hide();
         }
@@ -130,8 +127,7 @@
     function setMode(mode) {
         const dark = mode === 'dark';
         body.classList.toggle('dark-mode', dark);
-        toggleIcon.innerHTML = '<i data-lucide="' + (dark ? 'sun' : 'moon') + '"></i>';
-        lucide.createIcons();
+        toggleIcon.innerHTML = '<i class="ph-bold ' + (dark ? 'ph-sun' : 'ph-moon') + '" aria-hidden="true"></i>';
     }
 
     setMode(localStorage.getItem('mode') === 'dark' ? 'dark' : 'light');

@@ -102,7 +102,7 @@
                     {if $d['coordinates']}
                         <li class="list-group-item">
                             <b>{Lang::T('Coordinates')}</b> <span class="pull-right">
-                                <i class="glyphicon glyphicon-road"></i> <a style="color: black;"
+                                <i class="ph-bold ph-road-horizon"></i> <a style="color: black;"
                                     href="https://www.google.com/maps/dir//{$d['coordinates']}/"
                                     target="_blank">{Lang::T('Get Directions')}</a>
                             </span>
@@ -114,7 +114,7 @@
                     <div class="col-xs-4">
                         <a href="{Text::url('customers/delete/', $d['id'], '&token=', $csrf_token)}" id="{$d['id']}"
                             class="btn btn-danger btn-block btn-sm"
-                            onclick="return ask(this, '{Lang::T('Delete')}?')"><span class="fa fa-trash"></span></a>
+                            onclick="return ask(this, '{Lang::T('Delete')}?')"><span class="ph-bold ph-trash"></span></a>
                     </div>
                     <div class="col-xs-8">
                         <a href="{Text::url('customers/edit/', $d['id'], '&token=', $csrf_token)}"

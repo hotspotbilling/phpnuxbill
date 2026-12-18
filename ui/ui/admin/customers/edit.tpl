@@ -29,10 +29,10 @@
                             <div class="input-group">
                                 {if $_c['country_code_phone']!= ''}
                                     <span class="input-group-addon" id="basic-addon1"><i
-                                            class="glyphicon glyphicon-phone-alt"></i></span>
+                                            class="ph-bold ph-phone"></i></span>
                                 {else}
                                     <span class="input-group-addon" id="basic-addon1"><i
-                                            class="glyphicon glyphicon-user"></i></span>
+                                            class="ph-bold ph-user"></i></span>
                                 {/if}
                                 <input type="text" class="form-control" name="username" value="{$d['username']}"
                                     required
@@ -61,7 +61,7 @@
                                     <span class="input-group-addon" id="basic-addon1">+</span>
                                 {else}
                                     <span class="input-group-addon" id="basic-addon1"><i
-                                            class="glyphicon glyphicon-phone-alt"></i></span>
+                                            class="ph-bold ph-phone"></i></span>
                                 {/if}
                                 <input type="text" class="form-control" name="phonenumber" value="{$d['phonenumber']}"
                                     placeholder="{if $_c['country_code_phone']!= ''}{$_c['country_code_phone']}{/if} {Lang::T('Phone Number')}">
@@ -202,7 +202,7 @@
                 <div class="box-header with-border">
                     <h3 class="box-title">{Lang::T('Additional Information')}</h3>
                     <div class="box-tools pull-right">
-                        <button type="button" class="btn btn-box-tool" data-widget="collapse"><i class="fa fa-plus"></i>
+                        <button type="button" class="btn btn-box-tool" data-widget="collapse"><i class="ph-bold ph-plus"></i>
                         </button>
                     </div>
                 </div>

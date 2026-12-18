@@ -34,7 +34,7 @@ if ($query !== '') {
     if ($results) {
         echo '<ul>';
         foreach ($results as $user) {
-            echo '<li><a href="' . $_url . '?_route=customers/view/' . (int)$user->id . '"><span class="nux-suggest-icon"><i data-lucide="user" aria-hidden="true"></i></span><span class="nux-suggest-name">' . htmlspecialchars((string)$user->username, ENT_QUOTES, 'UTF-8') . '</span>';
+            echo '<li><a href="' . $_url . '?_route=customers/view/' . (int)$user->id . '"><span class="nux-suggest-icon"><i aria-hidden="true" class="ph-bold ph-user"></i></span><span class="nux-suggest-name">' . htmlspecialchars((string)$user->username, ENT_QUOTES, 'UTF-8') . '</span>';
             if (!empty($user->fullname) && $user->fullname !== $user->username) {
                 echo '<span class="nux-suggest-sub">' . htmlspecialchars((string)$user->fullname, ENT_QUOTES, 'UTF-8') . '</span>';
             }

@@ -16,9 +16,7 @@ if (!in_array($admin['user_type'], ['SuperAdmin', 'Admin'])) {
 	r2(U."dashboard",'e',Lang::T('You do not have permission to access this page'));
 }
 
-$leafletpickerHeader = <<<EOT
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.3/dist/leaflet.css">
-EOT;
+$leafletpickerHeader = '<script src="' . APP_URL . '/ui/ui_custom/maps/cuartero-geo.js"></script><script src="' . APP_URL . '/ui/ui_custom/maps/cuartero-map.js"></script>';
 
 switch ($action) {
     case 'add':

@@ -7,7 +7,7 @@
    ============================================================ */
 
 /* ponytail: header polish only; colors left alone so the dark/light toggle keeps working */
-.lucide { width: 20px; height: 20px; stroke-width: 2.2; vertical-align: middle; }
+.ph-bold { vertical-align: middle; }
 
 .main-header .sidebar-toggle:before { content: none; }
 
@@ -23,7 +23,7 @@
 .main-header .user-menu > a .user-image {
   float: none; margin: 0; width: 30px; height: 30px; border-radius: 50%;
 }
-.dropdown-menu .lucide { width: 16px; height: 16px; margin-right: 4px; }
+.dropdown-menu .ph-bold { font-size: 14px; margin-right: 4px; }
 
 
 
@@ -34,8 +34,6 @@ body .main-header .navbar .navbar-custom-menu .navbar-nav > li:hover {
   box-shadow: none !important;
 }
 
-.main-header .sidebar-toggle:hover .lucide { opacity: .7; }
-
 /* Dark-mode toggle styling lives in theme.css (.toggle-container ghost
    icon-button, matched to .nux-header-search / .sidebar-toggle). The old
    bordered-box rules that used to live here were removed so the toggle
@@ -44,7 +42,7 @@ body .main-header .navbar .navbar-custom-menu .navbar-nav > li:hover {
   display: flex; align-items: center; justify-content: center;
   margin: 0; padding: 0; line-height: 0; width: auto; height: auto;
 }
-.main-header .toggle-icon .lucide { display: block; margin: 0; }
+.main-header .toggle-icon .ph-bold { display: block; margin: 0; }
 
 /* Sidebar-toggle hover treatment lives in theme.css (same ghost-box style
    as search/dark-mode/profile controls); the old forced-transparent rules

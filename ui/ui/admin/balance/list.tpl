@@ -10,7 +10,7 @@
 						<form id="site-search" method="post" action="{Text::url('services/balance/')}">
 							<div class="input-group">
 								<div class="input-group-addon">
-									<span class="fa fa-search"></span>
+									<span class="ph-bold ph-magnifying-glass"></span>
 								</div>
 								<input type="text" name="name" class="form-control"
 									placeholder="{Lang::T('Search by Name')}...">
@@ -22,7 +22,7 @@
 					</div>
 					<div class="col-md-4">
 						<a href="{Text::url('services/balance-add')}" class="btn btn-primary btn-block"><i
-								class="ion ion-android-add"> </i> {Lang::T('New Service Package')}</a>
+								class="ph-bold ph-plus"> </i> {Lang::T('New Service Package')}</a>
 					</div>&nbsp;
 				</div>
 				<div class="table-responsive">
@@ -48,7 +48,7 @@
 											class="btn btn-info btn-xs">{Lang::T('Edit')}</a>
 										<a href="{Text::url('services/balance-delete/',$ds['id'])}"
 											onclick="return ask(this, '{Lang::T('Delete')}?')" id="{$ds['id']}"
-											class="btn btn-danger btn-xs"><i class="glyphicon glyphicon-trash"></i></a>
+											class="btn btn-danger btn-xs"><i class="ph-bold ph-trash"></i></a>
 									</td>
 								</tr>
 							{/foreach}

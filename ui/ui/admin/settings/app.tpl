@@ -70,7 +70,7 @@
                     </div>
                 </div>
                 <div class="form-group">
-                    <label class="col-md-3 control-label"><i class="glyphicon glyphicon-print"></i>
+                    <label class="col-md-3 control-label"><i class="ph-bold ph-printer"></i>
                         {Lang::T('Print Max Char')}</label>
                     <div class="col-md-5">
                         <input type="number" class="form-control" id="printer_cols" placeholder="37"
@@ -766,15 +766,13 @@
 
     <div class="panel">
         <div class="panel-heading" role="tab" id="TelegramNotification">
-            <h4 class="panel-title">
+            <h4 class="panel-title" style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
                 <a class="collapsed" role="button" data-toggle="collapse" data-parent="#accordion"
                     href="#collapseTelegramNotification" aria-expanded="false"
-                    aria-controls="collapseTelegramNotification">
+                    aria-controls="collapseTelegramNotification" style="flex:1;">
                     {Lang::T('Telegram Notification')}
-                    <div class="btn-group pull-right">
-                        <a class="btn btn-success btn-xs" style="color: black;" href="javascript:testTg()">Test TG</a>
-                    </div>
                 </a>
+                <a class="btn btn-default btn-sm" href="javascript:testTg()">Test TG</a>
             </h4>
         </div>
         <div id="collapseTelegramNotification" class="panel-collapse collapse" role="tabpanel">
@@ -806,15 +804,13 @@
 
     <div class="panel">
         <div class="panel-heading" role="tab" id="SMSNotification">
-            <h4 class="panel-title">
+            <h4 class="panel-title" style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
                 <a class="collapsed" role="button" data-toggle="collapse" data-parent="#accordion"
-                    href="#collapseSMSNotification" aria-expanded="false" aria-controls="collapseSMSNotification">
+                    href="#collapseSMSNotification" aria-expanded="false" aria-controls="collapseSMSNotification" style="flex:1;">
                     {Lang::T('SMS Notification')}
-                    <div class="btn-group pull-right">
-                        <a class="btn btn-success btn-xs" style="color: black;" href="javascript:testSms()">
-                            {Lang::T('Test SMS')}
-                        </a>
-                    </div>
+                </a>
+                <a class="btn btn-default btn-sm" href="javascript:testSms()">
+                    {Lang::T('Test SMS')}
                 </a>
             </h4>
         </div>
@@ -865,15 +861,13 @@
 
     <div class="panel">
         <div class="panel-heading" role="tab" id="WhatsappNotification">
-            <h4 class="panel-title">
+            <h4 class="panel-title" style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
                 <a class="collapsed" role="button" data-toggle="collapse" data-parent="#accordion"
                     href="#collapseWhatsappNotification" aria-expanded="false"
-                    aria-controls="collapseWhatsappNotification">
+                    aria-controls="collapseWhatsappNotification" style="flex:1;">
                     {Lang::T('Whatsapp Notification')}
-                    <div class="btn-group pull-right">
-                        <a class="btn btn-success btn-xs" style="color: black;" href="javascript:testWa()">Test WA</a>
-                    </div>
                 </a>
+                <a class="btn btn-default btn-sm" href="javascript:testWa()">Test WA</a>
             </h4>
         </div>
         <div id="collapseWhatsappNotification" class="panel-collapse collapse" role="tabpanel">
@@ -899,15 +893,13 @@
 
     <div class="panel">
         <div class="panel-heading" role="tab" id="EmailNotification">
-            <h4 class="panel-title">
+            <h4 class="panel-title" style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
                 <a class="collapsed" role="button" data-toggle="collapse" data-parent="#accordion"
-                    href="#collapseEmailNotification" aria-expanded="false" aria-controls="collapseEmailNotification">
+                    href="#collapseEmailNotification" aria-expanded="false" aria-controls="collapseEmailNotification" style="flex:1;">
                     {Lang::T('Email Notification')}
-                    <div class="btn-group pull-right">
-                        <a class="btn btn-success btn-xs" style="color: black;" href="javascript:testEmail()">Test
-                            Email</a>
-                    </div>
                 </a>
+                <a class="btn btn-default btn-sm" href="javascript:testEmail()">Test
+                    Email</a>
             </h4>
         </div>
         <div id="collapseEmailNotification" class="panel-collapse collapse" role="tabpanel">

@@ -15,9 +15,9 @@
             <div class="nux-pm-installer-actions">
                 <a class="btn btn-default btn-xs" title="info"
                     href="https://github.com/hotspotbilling/phpnuxbill/wiki/Installing-Plugin-or-Payment-Gateway"
-                    target="_blank"><i class="fa fa-info-circle"></i> info</a>
+                    target="_blank"><i class="ph-bold ph-info"></i> info</a>
                 <a class="btn btn-default btn-xs" title="refresh cache"
-                    href="{Text::url('')}pluginmanager/refresh"><i class="fa fa-refresh"></i> refresh</a>
+                    href="{Text::url('')}pluginmanager/refresh"><i class="ph-bold ph-arrows-clockwise"></i> refresh</a>
             </div>
         </div>
         <div class="panel-body">
@@ -62,29 +62,29 @@
                             {/if}
                             <a href="{Text::url('')}pluginmanager/delete/plugin/{$plugin['id']}"
                                 onclick="return ask(this, '{Lang::T('Delete')}?')" class="nux-pm-del"
-                                title="{Lang::T('Delete')}"><i class="fa fa-trash"></i></a>
+                                title="{Lang::T('Delete')}"><i class="ph-bold ph-trash"></i></a>
                         </div>
                         <p class="nux-pm-desc">{$plugin['description']}</p>
                         <div class="nux-pm-meta">@{$plugin['author']} &middot; Last update: {$plugin['last_update']}</div>
                         <div class="nux-pm-actions">
                             <a href="{$plugin['url']}" target="_blank" class="btn btn-default btn-sm">
-                                <i class="fa fa-globe"></i> {if $plugin['ispaid']}Buy{else}Web{/if}
+                                <i class="ph-bold ph-globe"></i> {if $plugin['ispaid']}Buy{else}Web{/if}
                             </a>
                             <a href="{$plugin['github']}" target="_blank" class="btn btn-default btn-sm">
-                                <i class="fa fa-code"></i> Source
+                                <i class="ph-bold ph-code"></i> Source
                             </a>
                             <a {if $zipExt } href="{Text::url('')}pluginmanager/install/plugin/{$plugin['id']}"
                                     onclick="return ask(this, 'Installing plugin will take some time to complete, do not close the page while it loading to install the plugin')"
                                 {else} href="#" onclick="alert('PHP ZIP extension is not installed')"
                                 {/if}
                                 class="btn btn-primary btn-sm">
-                                <i class="fa fa-download"></i> Install
+                                <i class="ph-bold ph-download-simple"></i> Install
                             </a>
                         </div>
                     </div>
                 {foreachelse}
                     <div class="nux-empty">
-                        <i class="fa fa-plug"></i>
+                        <i class="ph-bold ph-plug"></i>
                         <span>No plugins found</span>
                     </div>
                 {/foreach}
@@ -104,23 +104,23 @@
                         <div class="nux-pm-meta">@{$pg['author']} &middot; Last update: {$pg['last_update']}</div>
                         <div class="nux-pm-actions">
                             <a href="{$pg['url']}" target="_blank" class="btn btn-default btn-sm">
-                                <i class="fa fa-globe"></i> {if $pg['ispaid']}Buy{else}Web{/if}
+                                <i class="ph-bold ph-globe"></i> {if $pg['ispaid']}Buy{else}Web{/if}
                             </a>
                             <a href="{$pg['github']}" target="_blank" class="btn btn-default btn-sm">
-                                <i class="fa fa-code"></i> Source
+                                <i class="ph-bold ph-code"></i> Source
                             </a>
                             <a {if $zipExt } href="{Text::url('')}pluginmanager/install/payment/{$pg['id']}"
                                     onclick="return ask(this, 'Installing plugin will take some time to complete, do not close the page while it loading to install the plugin')"
                                 {else} href="#" onclick="alert('PHP ZIP extension is not available')"
                                 {/if}
                                 class="btn btn-primary btn-sm">
-                                <i class="fa fa-download"></i> Install
+                                <i class="ph-bold ph-download-simple"></i> Install
                             </a>
                         </div>
                     </div>
                 {foreachelse}
                     <div class="nux-empty">
-                        <i class="fa fa-credit-card"></i>
+                        <i class="ph-bold ph-credit-card"></i>
                         <span>No payment gateways found</span>
                     </div>
                 {/foreach}
@@ -140,23 +140,23 @@
                         <div class="nux-pm-meta">@{$dvc['author']} &middot; Last update: {$dvc['last_update']}</div>
                         <div class="nux-pm-actions">
                             <a href="{$dvc['url']}" target="_blank" class="btn btn-default btn-sm">
-                                <i class="fa fa-globe"></i> {if $dvc['ispaid']}Buy{else}Web{/if}
+                                <i class="ph-bold ph-globe"></i> {if $dvc['ispaid']}Buy{else}Web{/if}
                             </a>
                             <a href="{$dvc['github']}" target="_blank" class="btn btn-default btn-sm">
-                                <i class="fa fa-code"></i> Source
+                                <i class="ph-bold ph-code"></i> Source
                             </a>
                             <a {if $zipExt } href="{Text::url('')}pluginmanager/install/device/{$dvc['id']}"
                                     onclick="return ask(this, 'Installing plugin will take some time to complete, do not close the page while it loading to install the plugin')"
                                 {else} href="#" onclick="alert('PHP ZIP extension is not available')"
                                 {/if}
                                 class="btn btn-primary btn-sm">
-                                <i class="fa fa-download"></i> Install
+                                <i class="ph-bold ph-download-simple"></i> Install
                             </a>
                         </div>
                     </div>
                 {foreachelse}
                     <div class="nux-empty">
-                        <i class="fa fa-server"></i>
+                        <i class="ph-bold ph-hard-drives"></i>
                         <span>No devices found</span>
                     </div>
                 {/foreach}

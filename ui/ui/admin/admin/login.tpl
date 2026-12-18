@@ -49,11 +49,11 @@
                 <input type="hidden" name="csrf_token" value="{$csrf_token}">
                 <div class="form-group has-feedback">
                     <input type="text" required class="form-control" name="username" placeholder="{Lang::T('Username')}">
-                    <span class="glyphicon glyphicon-user form-control-feedback"></span>
+                    <span class="ph-bold ph-user form-control-feedback"></span>
                 </div>
                 <div class="form-group has-feedback">
                     <input type="password" required class="form-control" name="password" placeholder="{Lang::T('Password')}">
-                    <span class="glyphicon glyphicon-lock form-control-feedback"></span>
+                    <span class="ph-bold ph-lock form-control-feedback"></span>
                 </div>
                 {if $_c['turnstile_admin_enabled']=='1' && $_c['turnstile_site_key'] ne ''}
                     <div class="form-group">

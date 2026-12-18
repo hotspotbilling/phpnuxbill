@@ -7,7 +7,7 @@
     <title>{$_title} - {$_c['CompanyName']}</title>
     <link rel="shortcut icon" href="./{$favicon}" type="image/x-icon" />
     <link rel='stylesheet' href='https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css' />
-    <link rel='stylesheet' href='https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.css' />
+    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/phosphor-bold/style.css" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" />
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.all.min.js"></script>
     <style>
@@ -573,10 +573,10 @@
                         <h4>{Lang::T('Sign in into your account')}</h4>
                         <!-- <ul class="social">
                             <li><a href="#" class="facebook"><i
-                                        class="fa fa-facebook facebook-i"></i><span>Facebook</span></a></li>
+                                        class="ph-bold ph-facebook-logo facebook-i"></i><span>Facebook</span></a></li>
                             <li><a href="#" class="twitter"><i
-                                        class="fa fa-twitter twitter-i"></i><span>Twitter</span></a></li>
-                            <li><a href="#" class="google"><i class="fa fa-google google-i"></i><span>Google</span></a>
+                                        class="ph-bold ph-twitter-logo twitter-i"></i><span>Twitter</span></a></li>
+                            <li><a href="#" class="google"><i class="ph-bold ph-google-logo google-i"></i><span>Google</span></a>
                             </li>
                         </ul>
                         <div class="or-login clearfix">

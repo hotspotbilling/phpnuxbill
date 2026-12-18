@@ -31,13 +31,13 @@
                 <div class="btn-group">
                     <a href="{Text::url('order/view/', $unpaid['id'], '/cancel')}" class="btn btn-danger btn-sm"
                         onclick="return ask(this, '{Lang::T('Cancel it?')}')">
-                        <span class="glyphicon glyphicon-trash"></span>
+                        <span class="ph-bold ph-trash"></span>
                         {Lang::T('Cancel')}
                     </a>
                 </div>
                 <div class="btn-group">
                     <a class="btn btn-success btn-block btn-sm" href="{Text::url('order/view/',$unpaid['id'])}">
-                        <span class="icon"><i class="ion ion-card"></i></span>
+                        <span class="icon"><i class="ph-bold ph-credit-card"></i></span>
                         <span>{Lang::T('PAY NOW')}</span>
                     </a>
                 </div>

@@ -18,12 +18,12 @@
                     <input type="hidden" name="id" value="{$in['id']}">
                     {if !empty($_user)}
                         <a href="{Text::url('voucher/list-activated')}" class="btn btn-default btn-sm"><i
-                            class="ion-reply-all"></i>{Lang::T('Finish')}</a>
+                            class="ph-bold ph-arrow-bend-up-left"></i>{Lang::T('Finish')}</a>
                     {/if}
                     <a href="javascript:download()" class="btn btn-success btn-sm text-black">
-                        <i class="glyphicon glyphicon-share"></i> Download</a>
+                        <i class="ph-bold ph-share-network"></i> Download</a>
                     <a href="https://api.whatsapp.com/send/?text={$whatsapp}" class="btn btn-primary btn-sm">
-                        <i class="glyphicon glyphicon-share"></i> WhatsApp</a>
+                        <i class="ph-bold ph-share-network"></i> WhatsApp</a>
                         <br><br>
                         <input type="text" class="form-control form-sm" style="border: 0px; padding: 1px; background-color: white;" readonly onclick="this.select()" value="{$public_url}">
                 </form>

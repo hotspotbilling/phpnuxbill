@@ -7,7 +7,7 @@
                 {if in_array($_admin['user_type'],['SuperAdmin','Admin'])}
                     <div class="btn-group pull-right">
                         <a class="btn btn-primary btn-xs" title="save" href="{Text::url('logs/list-csv')}"
-                            onclick="return ask(this, '{Lang::T('This will export to CSV')}?')"><span class="glyphicon glyphicon-download"
+                            onclick="return ask(this, '{Lang::T('This will export to CSV')}?')"><span class="ph-bold ph-download-simple"
                                 aria-hidden="true"></span> CSV</a>
                     </div>
                 {/if}
@@ -19,7 +19,7 @@
                         <form id="site-search" method="post" action="{Text::url('logs/list/')}">
                             <div class="input-group">
                                 <div class="input-group-addon">
-                                    <span class="fa fa-search"></span>
+                                    <span class="ph-bold ph-magnifying-glass"></span>
                                 </div>
                                 <input type="text" name="q" class="form-control" value="{$q}"
                                     placeholder="{Lang::T('Search by Name')}...">

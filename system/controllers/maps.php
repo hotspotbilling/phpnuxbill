@@ -15,15 +15,15 @@ if (empty($action)) {
     $action = 'customer';
 }
 
-$ui->assign('xheader', '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.3/dist/leaflet.css">');
-$ui->assign('xfooter', '<script src="https://unpkg.com/leaflet@1.9.3/dist/leaflet.js"></script>');
+$ui->assign('xheader', '');
+$ui->assign('xfooter', '<script src="' . APP_URL . '/ui/ui_custom/maps/cuartero-geo.js"></script><script src="' . APP_URL . '/ui/ui_custom/maps/cuartero-map.js"></script>');
 
 switch ($action) {
     case 'customer':
         if(!empty(_req('search'))){
             $search = _req('search');
             $like = '%' . $search . '%';
-            $query = ORM::for_table('tbl_customers')->whereRaw("coordinates != '' AND fullname LIKE ? OR username LIKE ? OR email LIKE ? OR phonenumber LIKE ?", [$like, $like, $like, $like])->order_by_desc('fullname');
+            $query = ORM::for_table('tbl_customers')->whereRaw("coordinates != '' AND (fullname LIKE ? OR username LIKE ? OR email LIKE ? OR phonenumber LIKE ? OR address LIKE ?)", [$like, $like, $like, $like, $like])->order_by_desc('fullname');
             $c = Paginator::findMany($query, ['search' => $search], 50);
         }else{
             $query = ORM::for_table('tbl_customers')->where_not_equal('coordinates','');
@@ -35,6 +35,7 @@ switch ($action) {
             if (!empty($customer->coordinates)) {
                 $customerData[] = [
                     'id' => $customer->id,
+                    'username' => $customer->username,
                     'name' => $customer->fullname,
                     'balance' => $customer->balance,
                     'address' => $customer->address,
@@ -50,11 +51,11 @@ switch ($action) {
         $ui->display('admin/maps/customers.tpl');
         break;
     case 'routers':
-            $name = _post('name');
+            $name = _req('name');
             $query = ORM::for_table('tbl_routers')->where_not_equal('coordinates', '')->order_by_desc('id');
             $query->selects(['id', 'name', 'coordinates', 'description', 'coverage', 'enabled']);
             if ($name != '') {
-                $query->where_like('name', '%' . $name . '%');
+                $query->whereRaw('(name LIKE ? OR description LIKE ? OR coordinates LIKE ?)', ['%' . $name . '%', '%' . $name . '%', '%' . $name . '%']);
             }
             $d = Paginator::findMany($query, ['name' => $name], '20', '', true);
             $ui->assign('name', $name);
@@ -65,11 +66,11 @@ switch ($action) {
     /*   ODPs Geo Location  */
     /*  Added by ItsLiLxyzx  */
     case 'odp':
-            $name = _post('name');
+            $name = _req('name');
             $query = ORM::for_table('tbl_odps')->where_not_equal('coordinates', '')->order_by_desc('id');
             $query->selects(['id', 'name', 'port_amount', 'coordinates', 'address', 'attenuation', 'coverage']);
             if ($name != '') {
-                $query->where_like('name', '%' . $name . '%');
+                $query->whereRaw('(name LIKE ? OR address LIKE ? OR coordinates LIKE ?)', ['%' . $name . '%', '%' . $name . '%', '%' . $name . '%']);
             }
             $d = Paginator::findMany($query, ['name' => $name], '20', '', true);
             $ui->assign('name', $name);

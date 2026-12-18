@@ -90,61 +90,44 @@
 </div>
 
 {literal}
-    <script src="https://unpkg.com/leaflet@1.9.3/dist/leaflet.js"></script>
     <script>
-        var circle;
-        function getLocation() {
-            if (window.location.protocol == "https:" && navigator.geolocation) {
-                navigator.geolocation.getCurrentPosition(showPosition);
-            } else {
-                // Cuartero, Capiz, Philippines default view
-                setupMap(11.4508, 122.7494);
-            }
-        }
-
-        function showPosition(position) {
-            setupMap(position.coords.latitude, position.coords.longitude);
-        }
-
+        var cmap, currentCoords;
         function updateCoverage() {
-            if(circle != undefined){
-                circle.setRadius($("#coverage").val());
-            }
+            if (!cmap || !currentCoords) return;
+            var covEl = document.getElementById('coverage');
+            var radius = covEl ? (parseFloat(covEl.value) || 0) : 0;
+            cmap.setMarkers([{
+                coords: currentCoords,
+                color: 'var(--blue)',
+                coverageFill: 'rgba(59, 130, 246, 0.12)',
+                radiusMeters: radius
+            }]);
         }
-
-
-        function setupMap(lat, lon) {
-            var map = L.map('map').setView([lat, lon], 13);
-            L.tileLayer('https://{s}.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}&s=Ga', {
-            subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
-                maxZoom: 20
-            }).addTo(map);
-            circle = L.circle([lat, lon], 5, {
-            color: 'blue',
-            fillOpacity: 0.1
-            }).addTo(map);
-            var marker = L.marker([lat, lon]).addTo(map);
-            map.on('click', function(e) {
-                var coord = e.latlng;
-                var lat = coord.lat;
-                var lng = coord.lng;
-                newLatLng = new L.LatLng(lat, lng);
-                marker.setLatLng(newLatLng);
-                circle.setLatLng(newLatLng);
-                $('#coordinates').val(lat + ',' + lng);
-                updateCoverage();
+        document.addEventListener('DOMContentLoaded', function() {
+            var coordInput = document.getElementById('coordinates');
+            currentCoords = (coordInput && CuarteroMap.parseCoords(coordInput.value)) || (window.CUARTERO_GEO && window.CUARTERO_GEO.center) || [11.3116, 122.7526];
+            cmap = CuarteroMap.create('map', {
+                mode: 'picker',
+                center: currentCoords,
+                showLocate: true,
+                onPick: function(lat, lng) {
+                    currentCoords = [lat, lng];
+                    if (coordInput) coordInput.value = lat + ',' + lng;
+                    updateCoverage();
+                }
             });
             updateCoverage();
-        }
-        window.onload = function() {
-        {/literal}
-        {if $d['coordinates']}
-            setupMap({$d['coordinates']});
-        {else}
-            getLocation();
-        {/if}
-        {literal}
-        }
+            if (coordInput) {
+                coordInput.addEventListener('change', function() {
+                    var c = CuarteroMap.parseCoords(this.value);
+                    if (c) {
+                        currentCoords = c;
+                        cmap.setCenter(c[0], c[1]);
+                        updateCoverage();
+                    }
+                });
+            }
+        });
     </script>
 {/literal}
 {include file="sections/footer.tpl"}

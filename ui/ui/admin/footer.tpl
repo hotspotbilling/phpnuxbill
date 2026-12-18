@@ -32,7 +32,6 @@
     function renderSearchResults(data) {
         if (data.trim() !== '') {
             $('#searchResults').html(data).show();
-            if (window.lucide) lucide.createIcons();
         } else {
             $('#searchResults').empty().hide();
         }
@@ -119,8 +118,7 @@
     function setMode(mode) {
         const dark = mode === 'dark';
         body.classList.toggle('dark-mode', dark);
-        toggleIcon.innerHTML = '<i data-lucide="' + (dark ? 'sun' : 'moon') + '"></i>';
-        lucide.createIcons();
+        toggleIcon.innerHTML = '<i class="ph-bold ' + (dark ? 'ph-sun' : 'ph-moon') + '" aria-hidden="true"></i>';
     }
 
     setMode(localStorage.getItem('mode') === 'dark' ? 'dark' : 'light');

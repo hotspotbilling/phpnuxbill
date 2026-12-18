@@ -10,8 +10,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&display=swap">
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/bootstrap.min.css">
-    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/ionicons/css/ionicons.min.css">
-    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/font-awesome/css/font-awesome.min.css">
+    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/phosphor-bold/style.css" />
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/modern-AdminLTE.min.css">
     <link rel="stylesheet" href="{$app_url}/ui/ui_custom/styles/theme.css?v=2026.12.12bs" />
 </head>
@@ -23,7 +22,7 @@
     <main class="nux-auth-wrap">
         <div class="nux-auth-card nux-error-card">
             <div class="nux-error-head">
-                <span class="nux-metric-icon tone-red"><i class="ion ion-alert-circled"></i></span>
+                <span class="nux-metric-icon tone-red"><i class="ph-bold ph-warning-circle"></i></span>
                 <h1>{$error_title}</h1>
             </div>
             <div class="nux-error-msg">{$error_message}</div>
@@ -40,7 +39,7 @@
 
             <div class="nux-error-actions">
                 <a href="javascript::history.back()" onclick="history.back()" class="btn btn-default btn-sm"><i
-                        class="fa fa-arrow-left"></i> {Lang::T('Back')}</a>
+                        class="ph-bold ph-arrow-left"></i> {Lang::T('Back')}</a>
                 <span class="nux-spacer"></span>
                 <a href="./update.php" class="btn btn-default btn-sm">{Lang::T('Update')} Database</a>
                 <a href="{Text::url('community#update')}" class="btn btn-primary btn-sm">{Lang::T('Update PHPNuxBill')}</a>

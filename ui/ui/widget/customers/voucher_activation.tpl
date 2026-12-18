@@ -10,7 +10,7 @@
                     <span class="input-group-btn">
                         <a class="btn btn-default"
                             href="{$app_url}/scan/?back={urlencode(Text::url('home&code='))}"><i
-                                class="glyphicon glyphicon-qrcode"></i></a>
+                                class="ph-bold ph-qr-code"></i></a>
                     </span>
                     <input type="text" id="code" name="code" class="form-control"
                         placeholder="{Lang::T('Enter voucher code here')}" value="{$code}">
@@ -23,12 +23,12 @@
         <div class="box-body">
             <div class="btn-group btn-group-justified" role="group">
                 <a class="btn btn-default" href="{Text::url('voucher/activation')}">
-                    <i class="ion ion-ios-cart"></i>
+                    <i class="ph-bold ph-shopping-cart"></i>
                     {Lang::T('Order Voucher')}
                 </a>
                 {if $_c['payment_gateway'] != 'none' or $_c['payment_gateway'] == '' }
                     <a href="{Text::url('order/package')}" class="btn btn-default">
-                        <i class="ion ion-ios-cart"></i>
+                        <i class="ph-bold ph-shopping-cart"></i>
                         {Lang::T('Order Package')}
                     </a>
                 {/if}

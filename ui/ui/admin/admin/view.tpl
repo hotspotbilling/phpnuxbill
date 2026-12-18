@@ -17,22 +17,22 @@
                         </div>
                         <ul class="list-group list-group-unbordered nux-profile-contacts">
                             <li class="list-group-item">
-                                <b><i class="fa fa-at" aria-hidden="true"></i>{Lang::T('Username')}</b> <span class="pull-right">{$d['username']}</span>
+                                <b><i class="ph-bold ph-at" aria-hidden="true"></i>{Lang::T('Username')}</b> <span class="pull-right">{$d['username']}</span>
                             </li>
                             <li class="list-group-item">
-                                <b><i class="fa fa-phone" aria-hidden="true"></i>{Lang::T('Phone')}</b> <span class="pull-right">{if $d['phone'] neq ''}{$d['phone']}{else}&mdash;{/if}</span>
+                                <b><i class="ph-bold ph-phone" aria-hidden="true"></i>{Lang::T('Phone')}</b> <span class="pull-right">{if $d['phone'] neq ''}{$d['phone']}{else}&mdash;{/if}</span>
                             </li>
                             <li class="list-group-item">
-                                <b><i class="fa fa-envelope-o" aria-hidden="true"></i>{Lang::T('Email')}</b> <span class="pull-right">{if $d['email'] neq ''}{$d['email']}{else}&mdash;{/if}</span>
+                                <b><i class="ph-bold ph-envelope-simple" aria-hidden="true"></i>{Lang::T('Email')}</b> <span class="pull-right">{if $d['email'] neq ''}{$d['email']}{else}&mdash;{/if}</span>
                             </li>
                             {assign var='addr' value=$d['city']}
                             {if $d['subdistrict'] neq ''}{if $addr neq ''}{assign var='addr' value="`$addr`, "}{/if}{assign var='addr' value="`$addr``$d['subdistrict']`"}{/if}
                             {if $d['ward'] neq ''}{if $addr neq ''}{assign var='addr' value="`$addr`, "}{/if}{assign var='addr' value="`$addr``$d['ward']`"}{/if}
                             <li class="list-group-item">
-                                <b><i class="fa fa-map-marker" aria-hidden="true"></i>{Lang::T('Address')}</b> <span class="pull-right">{if $addr neq ''}{$addr}{else}&mdash;{/if}</span>
+                                <b><i class="ph-bold ph-map-pin" aria-hidden="true"></i>{Lang::T('Address')}</b> <span class="pull-right">{if $addr neq ''}{$addr}{else}&mdash;{/if}</span>
                             </li>
                             <li class="list-group-item">
-                                <b><i class="fa fa-clock-o" aria-hidden="true"></i>{Lang::T('Last Login')}</b> <span class="pull-right">{if $d['last_login']}{Lang::dateTimeFormat($d['last_login'])}{else}&mdash;{/if}</span>
+                                <b><i class="ph-bold ph-clock" aria-hidden="true"></i>{Lang::T('Last Login')}</b> <span class="pull-right">{if $d['last_login']}{Lang::dateTimeFormat($d['last_login'])}{else}&mdash;{/if}</span>
                             </li>
                         </ul>
                     </div>
@@ -40,7 +40,7 @@
                         <div class="nux-form-actions">
                             <a href="{Text::url('settings/users-edit/', $d['id'])}"
                                 class="btn btn-primary">{Lang::T('Edit')}</a>
-                            <a href="{Text::url('settings/users')}" class="btn btn-default">{Lang::T('Cancel')}</a>
+                            <a href="{Text::url('settings/users')}" class="btn btn-danger">{Lang::T('Cancel')}</a>
                         </div>
                     </div>
                 </div>

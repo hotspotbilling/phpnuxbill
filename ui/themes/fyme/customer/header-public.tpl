@@ -12,6 +12,7 @@
     </script>
 
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/bootstrap.min.css">
+    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/phosphor-bold/style.css" />
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/modern-AdminLTE.min.css">
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/sweetalert2.min.css" />
     <script src="{$app_url}/ui/ui/scripts/sweetalert2.all.min.js"></script>
@@ -20,7 +21,6 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <script src="https://unpkg.com/feather-icons"></script>
     <link rel="stylesheet" href="{$app_url}/ui/themes/fyme/assets/style.css?v=1" />
 
     <script>
@@ -29,11 +29,6 @@
             if (localStorage.getItem('theme') === 'dark') {
                 document.body.setAttribute('data-theme', 'dark');
                 document.body.classList.add('dark-mode');
-            }
-
-            // Initialize feather icons
-            if(typeof feather !== 'undefined') {
-                feather.replace();
             }
         });
     </script>

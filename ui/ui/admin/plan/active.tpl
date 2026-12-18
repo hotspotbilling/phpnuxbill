@@ -8,11 +8,11 @@
                     <div class="btn-group pull-right">
                         <a class="btn btn-primary btn-xs" title="save" href="{Text::url('')}plan/sync"
                             onclick="return ask(this, '{Lang::T("This will sync dan send Customer active package to Mikrotik")}?')"><span
-                                class="glyphicon glyphicon-refresh" aria-hidden="true"></span> {Lang::T("Sync")}</a>
+                                class="ph-bold ph-arrows-clockwise" aria-hidden="true"></span> {Lang::T("Sync")}</a>
                     </div>
                     {* <div class="btn-group pull-right">
                     <a class="btn btn-info btn-xs" title="save" href="{Text::url('plan/csv',$append_url)}"
-                        onclick="return ask(this, '{Lang::T("This will export to CSV?")}')"><span class="glyphicon glyphicon-download"
+                        onclick="return ask(this, '{Lang::T("This will export to CSV?")}')"><span class="ph-bold ph-download-simple"
                             aria-hidden="true"></span> CSV</a>
                 </div> *}
                 {/if}
@@ -27,7 +27,7 @@
                                 <div class="input-group-btn">
                                     <a class="btn btn-danger" title="Clear Search Query"
                                         href="{Text::url('')}plan/list"><span
-                                            class="glyphicon glyphicon-remove-circle"></span></a>
+                                            class="ph-bold ph-x-circle"></span></a>
                                 </div>
                                 <input type="text" name="search" class="form-control"
                                     placeholder="{Lang::T("Search")}..." value="{$search}">
@@ -60,11 +60,11 @@
                         </div>
                         <div class="col-md-2 col-xs-6">
                             <button class="btn btn-success btn-block" type="submit"><span
-                                    class="fa fa-search"></span></button>
+                                    class="ph-bold ph-magnifying-glass"></span></button>
                         </div>
                         <div class="col-md-2 col-xs-6">
                             <a href="{Text::url('')}plan/recharge" class="btn btn-primary btn-block"><i
-                                    class="ion ion-android-add">
+                                    class="ph-bold ph-plus">
                                 </i> {Lang::T("Recharge Account")}</a>
                         </div>
                     </div>
@@ -123,7 +123,7 @@
                                         {if in_array($_admin['user_type'],['SuperAdmin','Admin'])}
                                             <a href="{Text::url('')}plan/delete/{$ds['id']}" id="{$ds['id']}"
                                                 onclick="return ask(this, '{Lang::T("Delete")}?')"
-                                                class="btn btn-danger btn-xs"><i class="glyphicon glyphicon-trash"></i></a>
+                                                class="btn btn-danger btn-xs"><i class="ph-bold ph-trash"></i></a>
                                         {/if}
                                         {if $ds['status']=='off' && $_c['extend_expired']}
                                             <a href="javascript:extend('{$ds['id']}')"

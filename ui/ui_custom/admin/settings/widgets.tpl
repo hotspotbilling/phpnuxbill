@@ -34,12 +34,12 @@
                                         onclick="return ask(this, '{Lang::T("Delete this widget?")}')"
                                         class="btn btn-sm btn-default nux-icon-danger"
                                         aria-label="{Lang::T("Delete")}" title="{Lang::T("Delete")}">
-                                        <i class="glyphicon glyphicon-trash"></i>
+                                        <i class="ph-bold ph-trash"></i>
                                     </a>
                                     <a href="{Text::url('widgets/edit/', $w['id'], '&user=', $tipeUser)}"
                                         class="btn btn-sm btn-default" aria-label="{Lang::T("Edit")}"
                                         title="{Lang::T("Edit")}">
-                                        <i class="glyphicon glyphicon-pencil"></i>
+                                        <i class="ph-bold ph-pencil-simple"></i>
                                     </a>
                                 </div>
                             </div>

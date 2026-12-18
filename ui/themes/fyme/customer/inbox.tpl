@@ -21,20 +21,20 @@
         <div class="box-footer">
             <div class="pull-right">
                 {if $prev}
-                    <a href="{Text::url('mail/view/', $prev)}" class="btn btn-default"><i class="fa fa-chevron-left"></i>
+                    <a href="{Text::url('mail/view/', $prev)}" class="btn btn-default"><i class="ph-bold ph-caret-left"></i>
                         {Lang::T("Previous")}</a>
                 {/if}
                 {if $next}
-                    <a href="{Text::url('mail/view/', $next)}" class="btn btn-default"><i class="fa fa-chevron-right"></i>
+                    <a href="{Text::url('mail/view/', $next)}" class="btn btn-default"><i class="ph-bold ph-caret-right"></i>
                         {Lang::T("Next")}</a>
                 {/if}
             </div>
-            <a href="{Text::url('mail')}" class="btn btn-primary"><i class="fa fa-arrow-left"></i> {Lang::T("Back")}</a>
+            <a href="{Text::url('mail')}" class="btn btn-primary"><i class="ph-bold ph-arrow-left"></i> {Lang::T("Back")}</a>
             <a href="{Text::url('mail/delete/')}{$mail.id}" class="btn btn-danger"
-                onclick="return ask(this, '{Lang::T("Delete")}?')"><i class="fa fa-trash-o"></i>
+                onclick="return ask(this, '{Lang::T("Delete")}?')"><i class="ph-bold ph-trash"></i>
                 {Lang::T("Delete")}</a>
             <a href="https://api.whatsapp.com/send?text={if Text::is_html($mail.body)}{urlencode(strip_tags($mail.body))}{else}{urlencode($mail.body)}{/if}"
-                class="btn btn-success"><i class="fa fa-share"></i> {Lang::T("Share")}</a>
+                class="btn btn-success"><i class="ph-bold ph-share"></i> {Lang::T("Share")}</a>
         </div>
         <!-- /.box-footer -->
     </div>
@@ -47,7 +47,7 @@
                         <input type="text" name="q" class="form-control" placeholder="{Lang::T('Search')}..." value="{$q|escape:'html':'UTF-8'}">
                         <div class="input-group-btn">
                             <button type="submit" class="btn btn-success"><span
-                                    class="glyphicon glyphicon-search"></span></button>
+                                    class="ph-bold ph-magnifying-glass"></span></button>
                         </div>
                     </div>
                 </div>
@@ -55,15 +55,15 @@
         </div>
         <div class="box-body no-padding">
             <div class="mailbox-controls">
-                <a href="{Text::url('mail')}" class="btn btn-default btn-sm"><i class="fa fa-refresh"></i></a>
+                <a href="{Text::url('mail')}" class="btn btn-default btn-sm"><i class="ph-bold ph-arrows-clockwise"></i></a>
                 <div class="pull-right">
                     <div class="btn-group">
                         {if $p>0}
                             <a href="{Text::url('mail&p=')}{$p-1}&q={urlencode($q)}" class="btn btn-default btn-sm"><i
-                                    class="fa fa-chevron-left"></i></a>
+                                    class="ph-bold ph-caret-left"></i></a>
                         {/if}
                         <a href="{Text::url('mail&p=')}{$p+1}&q={urlencode($q)}" class="btn btn-default btn-sm"><i
-                                class="fa fa-chevron-right"></i></a>
+                                class="ph-bold ph-caret-right"></i></a>
                     </div>
                 </div>
             </div>
@@ -76,9 +76,9 @@
                                     <a href="{Text::url('mail/view/')}{$mail.id}">
                                         <div>
                                             {if $mail.date_read == null}
-                                                <i class="fa fa-envelope text-yellow" title="unread"></i>
+                                                <i class="ph-bold ph-envelope text-yellow" title="unread"></i>
                                             {else}
-                                                <i class="fa fa-envelope-o text-yellow" title="read"></i>
+                                                <i class="ph-bold ph-envelope-simple text-yellow" title="read"></i>
                                             {/if}
                                             <b>{$mail.subject|escape:'html':'UTF-8'}</b>
                                         </div>
@@ -100,15 +100,15 @@
         </div>
         <div class="box-footer no-padding">
             <div class="mailbox-controls">
-                <a href="{Text::url('mail')}" class="btn btn-default btn-sm"><i class="fa fa-refresh"></i></a>
+                <a href="{Text::url('mail')}" class="btn btn-default btn-sm"><i class="ph-bold ph-arrows-clockwise"></i></a>
                 <div class="pull-right">
                     <div class="btn-group">
                         {if $p>0}
                             <a href="{Text::url('mail&p=')}{$p-1}&q={urlencode($q)}" class="btn btn-default btn-sm"><i
-                                    class="fa fa-chevron-left"></i></a>
+                                    class="ph-bold ph-caret-left"></i></a>
                         {/if}
                         <a href="{Text::url('mail&p=')}{$p+1}&q={urlencode($q)}" class="btn btn-default btn-sm"><i
-                                class="fa fa-chevron-right"></i></a>
+                                class="ph-bold ph-caret-right"></i></a>
                     </div>
                 </div>
             </div>

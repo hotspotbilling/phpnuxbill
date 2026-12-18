@@ -23,7 +23,7 @@
                                             <div class="btn-group" role="group">
                                                 <a href="{Text::url('paymentgateway/delete/')}{$pg}"
                                                     onclick="return ask(this, '{Lang::T('Delete')} {$pg}?')"
-                                                    class="btn btn-danger"><i class="glyphicon glyphicon-trash"></i></a>
+                                                    class="btn btn-danger"><i class="ph-bold ph-trash"></i></a>
                                             </div>
                                         </div>
                                     </td>

@@ -5,7 +5,7 @@
     <input type="hidden" name="_route" value="odp/maps">
     <div class="input-group">
         <div class="input-group-addon">
-            <span class="fa fa-search"></span>
+            <span class="ph-bold ph-magnifying-glass"></span>
         </div>
         <input type="text" name="name" class="form-control" value="{$name}" placeholder="{Lang::T('Search')}...">
         <div class="input-group-btn">

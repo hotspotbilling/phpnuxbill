@@ -16,14 +16,12 @@
     <link rel="stylesheet"
         href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&display=swap">
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/bootstrap.min.css">
-    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/ionicons/css/ionicons.min.css">
-    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/font-awesome/css/font-awesome.min.css">
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/modern-AdminLTE.min.css">
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/sweetalert2.min.css" />
     <script src="{$app_url}/ui/ui/scripts/sweetalert2.all.min.js"></script>
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/phpnuxbill.customer.css?2025.2.4" />
-    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/phosphor-fill/style.css" />
-    <link rel="stylesheet" href="{$app_url}/ui/ui_custom/styles/theme.css?v=2026.12.12bs" />
+    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/phosphor-bold/style.css" />
+    <link rel="stylesheet" href="{$app_url}/ui/ui_custom/styles/theme.css?v=2026.12.18aa" />
     <script src="{$app_url}/ui/ui_custom/styles/ui.js?v=2026.12.12b" defer></script>
 
     <style>
@@ -52,12 +50,12 @@
                     <ul class="nav navbar-nav">
                         <li>
                             <a class="toggle-container" href="#">
-                                <i class="toggle-icon" id="toggleIcon">🌜</i>
+                                <span class="toggle-icon" id="toggleIcon"><i class="ph-bold ph-moon" aria-hidden="true"></i></span>
                             </a>
                         </li>
                         <li class="dropdown tasks-menu">
                             <a href="#" class="dropdown-toggle" data-toggle="dropdown" aria-expanded="true">
-                                <i class="fa fa-flag-o"></i>
+                                <i class="ph-bold ph-flag"></i>
                             </a>
                             <ul class="dropdown-menu">
                                 <li>
@@ -68,7 +66,7 @@
                         </li>
                         <li class="dropdown notifications-menu">
                             <a href="#" class="dropdown-toggle" data-toggle="dropdown" aria-expanded="false">
-                                <i class="fa fa-envelope-o"></i>
+                                <i class="ph-bold ph-envelope-simple"></i>
                                 <span class="label label-warning"
                                     api-get-text="{Text::url('autoload_user/inbox_unread')}"><span class="nux-skel nux-skel-dot" aria-hidden="true"></span></span>
                             </a>
@@ -107,11 +105,11 @@
                                 <li class="user-body">
                                     <div class="row">
                                         <div class="col-xs-7 text-center text-sm">
-                                            <a href="{Text::url('accounts/change-password')}"><i class="ion ion-settings"></i>
+                                            <a href="{Text::url('accounts/change-password')}"><i class="ph-bold ph-gear"></i>
                                                 {Lang::T('Change Password')}</a>
                                         </div>
                                         <div class="col-xs-5 text-center text-sm">
-                                            <a href="{Text::url('accounts/profile')}"><i class="ion ion-person"></i>
+                                            <a href="{Text::url('accounts/profile')}"><i class="ph-bold ph-user"></i>
                                                 {Lang::T('My Account')}</a>
                                         </div>
                                     </div>
@@ -119,7 +117,7 @@
                                 <li class="user-footer">
                                     <div class="pull-right">
                                         <a href="{Text::url('logout')}" class="btn btn-default btn-flat"><i
-                                                class="ion ion-power"></i> {Lang::T('Logout')}</a>
+                                                class="ph-bold ph-power"></i> {Lang::T('Logout')}</a>
                                     </div>
                                 </li>
                             </ul>
@@ -134,14 +132,14 @@
                 <ul class="sidebar-menu" data-widget="tree">
                     <li {if $_system_menu eq 'home'}class="active" {/if}>
                         <a href="{Text::url('home')}">
-                            <i class="ph-fill ph-monitor" aria-hidden="true"></i>
+                            <i class="ph-bold ph-squares-four" aria-hidden="true"></i>
                             <span>{Lang::T('Dashboard')}</span>
                         </a>
                     </li>
                     {$_MENU_AFTER_DASHBOARD}
                     <li {if $_system_menu eq 'inbox'}class="active" {/if}>
                         <a href="{Text::url('mail')}">
-                            <i class="fa fa-envelope"></i>
+                            <i class="ph-bold ph-envelope"></i>
                             <span>{Lang::T('Inbox')}</span>
                         </a>
                     </li>
@@ -149,7 +147,7 @@
                     {if $_c['disable_voucher'] != 'yes'}
                         <li {if $_system_menu eq 'voucher'}class="active" {/if}>
                             <a href="{Text::url('voucher/activation')}">
-                                <i class="fa fa-ticket"></i>
+                                <i class="ph-bold ph-ticket"></i>
                                 <span>Voucher</span>
                             </a>
                         </li>
@@ -158,20 +156,20 @@
                         {if $_c['enable_balance'] == 'yes'}
                             <li {if $_system_menu eq 'balance'}class="active" {/if}>
                                 <a href="{Text::url('order/balance')}">
-                                    <i class="ion ion-ios-cart"></i>
+                                    <i class="ph-bold ph-shopping-cart"></i>
                                     <span>{Lang::T('Buy Balance')}</span>
                                 </a>
                             </li>
                         {/if}
                         <li {if $_system_menu eq 'package'}class="active" {/if}>
                             <a href="{Text::url('order/package')}">
-                                <i class="ion ion-ios-cart"></i>
+                                <i class="ph-bold ph-shopping-cart"></i>
                                 <span>{Lang::T('Buy Package')}</span>
                             </a>
                         </li>
                         <li {if $_system_menu eq 'history'}class="active" {/if}>
                             <a href="{Text::url('order/history')}">
-                                <i class="fa fa-file-text"></i>
+                                <i class="ph-bold ph-file-text"></i>
                                 <span>{Lang::T('Payment History')}</span>
                             </a>
                         </li>
@@ -179,7 +177,7 @@
                     {$_MENU_AFTER_ORDER}
                     <li {if $_system_menu eq 'list-activated'}class="active" {/if}>
                         <a href="{Text::url('voucher/list-activated')}">
-                            <i class="fa fa-list-alt"></i>
+                            <i class="ph-bold ph-list-bullets"></i>
                             <span>{Lang::T('Activation History')}</span>
                         </a>
                     </li>

@@ -13,7 +13,7 @@
             </div>
         {else}
             <div class="nux-widget-empty-inline">
-                <i class="ion ion-card" aria-hidden="true"></i>
+                <i class="ph-bold ph-credit-card" aria-hidden="true"></i>
                 <span>{Lang::T('No payment gateway configured')}</span>
             </div>
         {/if}

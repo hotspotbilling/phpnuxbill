@@ -12,8 +12,7 @@
 
     <link rel="shortcut icon" href="{$app_url}/ui/ui/images/logo.png" type="image/x-icon" />
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/bootstrap.min.css">
-    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/ionicons/css/ionicons.min.css">
-    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/font-awesome/css/font-awesome.min.css">
+    <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/phosphor-bold/style.css" />
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/modern-AdminLTE.min.css">
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/sweetalert2.min.css" />
     <script src="{$app_url}/ui/ui/scripts/sweetalert2.all.min.js"></script>
@@ -23,7 +22,6 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <script src="https://unpkg.com/feather-icons"></script>
     <link rel="stylesheet" href="{$app_url}/ui/themes/fyme/assets/style.css?v=1" />
 
     <script>
@@ -35,7 +33,7 @@
             if (localStorage.getItem('theme') === 'dark') {
                 body.setAttribute('data-theme', 'dark');
                 body.classList.add('dark-mode');
-                if(toggle) toggle.innerHTML = '☀️';
+                if(toggle) toggle.innerHTML = '<i class="ph-bold ph-sun" aria-hidden="true"></i>';
             }
 
             if (toggle) {
@@ -45,19 +43,14 @@
                         body.removeAttribute('data-theme');
                         body.classList.remove('dark-mode');
                         localStorage.setItem('theme', 'light');
-                        toggle.innerHTML = '🌜';
+                        toggle.innerHTML = '<i class="ph-bold ph-moon" aria-hidden="true"></i>';
                     } else {
                         body.setAttribute('data-theme', 'dark');
                         body.classList.add('dark-mode');
                         localStorage.setItem('theme', 'dark');
-                        toggle.innerHTML = '☀️';
+                        toggle.innerHTML = '<i class="ph-bold ph-sun" aria-hidden="true"></i>';
                     }
                 });
-            }
-
-            // Initialize feather icons
-            if(typeof feather !== 'undefined') {
-                feather.replace();
             }
         });
     </script>
@@ -146,12 +139,12 @@
                     <ul class="nav navbar-nav">
                         <li>
                             <a class="toggle-container" href="#" style="font-size: 1.2rem; padding-top: 15px;">
-                                <span id="toggleIcon">🌜</span>
+                                <span id="toggleIcon"><i class="ph-bold ph-moon" aria-hidden="true"></i></span>
                             </a>
                         </li>
                         <li class="dropdown tasks-menu">
                             <a href="#" class="dropdown-toggle" data-toggle="dropdown" aria-expanded="true">
-                                <i class="fa fa-flag-o"></i>
+                                <i class="ph-bold ph-flag"></i>
                             </a>
                             <ul class="dropdown-menu">
                                 <li>
@@ -162,7 +155,7 @@
                         </li>
                         <li class="dropdown notifications-menu">
                             <a href="#" class="dropdown-toggle" data-toggle="dropdown" aria-expanded="false">
-                                <i class="fa fa-envelope-o"></i>
+                                <i class="ph-bold ph-envelope-simple"></i>
                                 <span class="label label-warning"
                                     api-get-text="{Text::url('autoload_user/inbox_unread')}"></span>
                             </a>
@@ -201,11 +194,11 @@
                                 <li class="user-body">
                                     <div class="row">
                                         <div class="col-xs-7 text-center text-sm">
-                                            <a href="{Text::url('accounts/change-password')}"><i class="ion ion-settings"></i>
+                                            <a href="{Text::url('accounts/change-password')}"><i class="ph-bold ph-gear"></i>
                                                 {Lang::T('Change Password')}</a>
                                         </div>
                                         <div class="col-xs-5 text-center text-sm">
-                                            <a href="{Text::url('accounts/profile')}"><i class="ion ion-person"></i>
+                                            <a href="{Text::url('accounts/profile')}"><i class="ph-bold ph-user"></i>
                                                 {Lang::T('My Account')}</a>
                                         </div>
                                     </div>
@@ -213,7 +206,7 @@
                                 <li class="user-footer">
                                     <div class="pull-right">
                                         <a href="{Text::url('logout')}" class="btn btn-default btn-flat"><i
-                                                class="ion ion-power"></i> {Lang::T('Logout')}</a>
+                                                class="ph-bold ph-power"></i> {Lang::T('Logout')}</a>
                                     </div>
                                 </li>
                             </ul>

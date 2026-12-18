@@ -31,7 +31,7 @@
                         <div class="col-md-6">{Lang::T('Don\'t select logs if it failed')}</div>
                         <div class="col-md-4 text-right">
                             <button type="submit" class="btn btn-primary btn-xs btn-block" aria-label="Download Backup Database">
-                                <i class="fa fa-download"></i> {Lang::T('Download Backup Database')}
+                                <i class="ph-bold ph-download-simple"></i> {Lang::T('Download Backup Database')}
                             </button>
                         </div>
                     </div>
@@ -49,7 +49,7 @@
                         <div class="col-md-7"><input type="file" name="json" accept="application/json"></div>
                         <div class="col-md-5 text-right">
                             <button type="submit" class="btn btn-primary btn-block btn-xs" aria-label="Restore Database">
-                                <i class="fa fa-upload"></i> {Lang::T('Restore Database')}
+                                <i class="ph-bold ph-upload-simple"></i> {Lang::T('Restore Database')}
                             </button>
                         </div>
                     </div>

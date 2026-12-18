@@ -134,7 +134,7 @@
                     </div>
                 </div>
             {/foreach}
-            <button class="btn btn-success btn-sm btn-block" type="submit">{Lang::T('Save')}</button>
+            <button class="btn btn-primary btn-block" type="submit">{Lang::T('Save')}</button>
         </div>
     </div>
 </form>

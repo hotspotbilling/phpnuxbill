@@ -20,14 +20,14 @@
                         <input type="hidden" name="fdate" value="{$fdate}">
                         <input type="hidden" name="tdate" value="{$tdate}">
                         <input type="hidden" name="stype" value="{$stype}">
-                        <button type="submit" class="btn btn-default"><i class="fa fa-print"></i>
+                        <button type="submit" class="btn btn-default"><i class="ph-bold ph-printer"></i>
                             {Lang::T('Export for Print')}</button>
                     </form>
                     <form method="post" action="{Text::url('')}export/pdf-by-period" target="_blank">
                         <input type="hidden" name="fdate" value="{$fdate}">
                         <input type="hidden" name="tdate" value="{$tdate}">
                         <input type="hidden" name="stype" value="{$stype}">
-                        <button type="submit" class="btn btn-default"><i class="fa fa-file-pdf-o"></i>
+                        <button type="submit" class="btn btn-default"><i class="ph-bold ph-file-pdf"></i>
                             {Lang::T('Export to PDF')}</button>
                     </form>
                 </div>

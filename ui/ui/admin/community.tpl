@@ -28,10 +28,10 @@
             <div class="box-footer">
                 <div class="btn-group btn-group-justified" role="group" aria-label="...">
                     <a href="https://github.com/hotspotbilling/phpnuxbill/discussions" target="_blank"
-                        class="btn btn-primary btn-sm btn-block"><i class="ion ion-chatboxes"></i> {Lang::T('Github
+                        class="btn btn-primary btn-sm btn-block"><i class="ph-bold ph-chats"></i> {Lang::T('Github
                         Discussions')}</a>
                     <a href="https://t.me/phpnuxbill" target="_blank" class="btn btn-primary btn-sm btn-block"><i
-                            class="ion ion-chatboxes"></i> {Lang::T('Telegram Group')}</a>
+                            class="ph-bold ph-chats"></i> {Lang::T('Telegram Group')}</a>
                 </div>
             </div>
         </div>
@@ -193,7 +193,7 @@
                         <td>Bootstrap V3</td>
                         <td>
                             <a href="https://getbootstrap.com/docs/3.4/" target="_blank">
-                                <i class="glyphicon glyphicon-globe"></i> {Lang::T('Visit')}
+                                <i class="ph-bold ph-globe"></i> {Lang::T('Visit')}
                             </a>
                         </td>
                     </tr>
@@ -201,7 +201,7 @@
                         <td>Admin LTE V3</td>
                         <td>
                             <a href="https://adminlte.io/themes/v3/" target="_blank">
-                                <i class="glyphicon glyphicon-globe"></i> {Lang::T('Visit')}
+                                <i class="ph-bold ph-globe"></i> {Lang::T('Visit')}
                             </a>
                         </td>
                     </tr>
@@ -209,7 +209,7 @@
                         <td>Smarty Template V4</td>
                         <td>
                             <a href="https://www.smarty.net/" target="_blank">
-                                <i class="glyphicon glyphicon-globe"></i> {Lang::T('Visit')}
+                                <i class="ph-bold ph-globe"></i> {Lang::T('Visit')}
                             </a>
                         </td>
                     </tr>
@@ -217,7 +217,7 @@
                         <td>PHP IdiORM</td>
                         <td>
                             <a href="https://idiorm.readthedocs.io/" target="_blank">
-                                <i class="glyphicon glyphicon-globe"></i> {Lang::T('Visit')}
+                                <i class="ph-bold ph-globe"></i> {Lang::T('Visit')}
                             </a>
                         </td>
                     </tr>
@@ -225,7 +225,7 @@
                         <td>PHP mPDF</td>
                         <td>
                             <a href="https://mpdf.github.io/" target="_blank">
-                                <i class="glyphicon glyphicon-globe"></i> {Lang::T('Visit')}
+                                <i class="ph-bold ph-globe"></i> {Lang::T('Visit')}
                             </a>
                         </td>
                     </tr>
@@ -233,7 +233,7 @@
                         <td>PHP QRCode</td>
                         <td>
                             <a href="http://phpqrcode.sourceforge.net/" target="_blank">
-                                <i class="glyphicon glyphicon-globe"></i> {Lang::T('Visit')}
+                                <i class="ph-bold ph-globe"></i> {Lang::T('Visit')}
                             </a>
                         </td>
                     </tr>
@@ -241,7 +241,7 @@
                         <td>PHP Net_RouterOS</td>
                         <td>
                             <a href="https://github.com/pear2/Net_RouterOS" target="_blank">
-                                <i class="glyphicon glyphicon-globe"></i> {Lang::T('Visit')}
+                                <i class="ph-bold ph-globe"></i> {Lang::T('Visit')}
                             </a>
                         </td>
                     </tr>
@@ -249,7 +249,7 @@
                         <td>Summernote</td>
                         <td>
                             <a href="https://summernote.org/" target="_blank">
-                                <i class="glyphicon glyphicon-globe"></i> {Lang::T('Visit')}
+                                <i class="ph-bold ph-globe"></i> {Lang::T('Visit')}
                             </a>
                         </td>
                     </tr>
@@ -257,7 +257,7 @@
                         <td>PHP Mailer</td>
                         <td>
                             <a href="https://github.com/PHPMailer/PHPMailer/" target="_blank">
-                                <i class="glyphicon glyphicon-globe"></i> {Lang::T('Visit')}
+                                <i class="ph-bold ph-globe"></i> {Lang::T('Visit')}
                             </a>
                         </td>
                     </tr>

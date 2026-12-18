@@ -185,6 +185,7 @@
     }
 
     function buildRow(r) {
+        var frag = document.createDocumentFragment();
         var tr = el('tr');
 
         // Select checkbox
@@ -196,6 +197,17 @@
         check.setAttribute('aria-label', r.username || '');
         tdCheck.appendChild(check);
         tr.appendChild(tdCheck);
+
+        // Expand toggle (mobile only via CSS)
+        var tdExpand = el('td', 'nux-col-expand');
+        var expandBtn = el('button', 'nux-expand-btn');
+        expandBtn.type = 'button';
+        expandBtn.setAttribute('aria-expanded', 'false');
+        expandBtn.setAttribute('aria-label', 'Show details');
+        expandBtn.title = 'Show details';
+        expandBtn.appendChild(el('i', 'ph-bold ph-caret-right'));
+        tdExpand.appendChild(expandBtn);
+        tr.appendChild(tdExpand);
 
         // Customer (avatar + username + fullname)
         var tdCust = el('td');
@@ -214,7 +226,22 @@
             img.style.borderRadius = '50%';
             img.style.objectFit = 'cover';
             img.style.flex = '0 0 auto';
-            img.addEventListener('error', function () { img.style.visibility = 'hidden'; });
+            img.addEventListener('error', function () {
+                var fallback = el('span', null, (r.username || '?').charAt(0).toUpperCase());
+                fallback.style.display = 'inline-flex';
+                fallback.style.alignItems = 'center';
+                fallback.style.justifyContent = 'center';
+                fallback.style.width = '28px';
+                fallback.style.height = '28px';
+                fallback.style.borderRadius = '50%';
+                fallback.style.background = 'var(--surface-2)';
+                fallback.style.border = '1px solid var(--border)';
+                fallback.style.color = 'var(--text-2)';
+                fallback.style.fontSize = '11px';
+                fallback.style.fontWeight = '600';
+                fallback.style.flex = '0 0 auto';
+                if (img.parentNode) { img.parentNode.replaceChild(fallback, img); }
+            });
             link.appendChild(img);
         }
         var nameWrap = el('span');
@@ -237,64 +264,48 @@
         tdCust.appendChild(link);
         tr.appendChild(tdCust);
 
-        // Account type / balance
-        tr.appendChild(el('td', null, r.account_type || ''));
-        tr.appendChild(el('td', null, r.balance_formatted || ''));
+        // Desktop detail columns (hidden on mobile via .nux-col-detail)
+        tr.appendChild(el('td', 'nux-col-detail', r.account_type || ''));
+        tr.appendChild(el('td', 'nux-col-detail', r.balance_formatted || ''));
 
-        // Contact icon links
-        var tdContact = el('td');
-        var contactDiv = el('div');
-        contactDiv.style.display = 'flex';
-        contactDiv.style.gap = '4px';
-        if (r.phonenumber) {
-            var tel = iconLink('tel:' + r.phonenumber, 'glyphicon glyphicon-earphone', r.phonenumber);
-            contactDiv.appendChild(tel);
-        }
-        if (r.email) {
-            var mail = iconLink('mailto:' + r.email, 'glyphicon glyphicon-envelope', r.email);
-            contactDiv.appendChild(mail);
-        }
+        var tdContactCol = el('td', 'nux-col-detail');
+        var contactColDiv = el('div');
+        contactColDiv.style.display = 'flex';
+        contactColDiv.style.gap = '4px';
+        if (r.phonenumber) { contactColDiv.appendChild(iconLink('tel:' + r.phonenumber, 'ph-bold ph-phone', r.phonenumber)); }
+        if (r.email) { contactColDiv.appendChild(iconLink('mailto:' + r.email, 'ph-bold ph-envelope', r.email)); }
         if (r.coordinates) {
-            var map = iconLink('https://www.google.com/maps/dir//' + r.coordinates, 'glyphicon glyphicon-map-marker', r.coordinates);
-            map.target = '_blank';
-            map.rel = 'noopener';
-            contactDiv.appendChild(map);
+            var mapCol = iconLink('https://www.google.com/maps/dir//' + r.coordinates, 'ph-bold ph-map-pin', r.coordinates);
+            mapCol.target = '_blank';
+            mapCol.rel = 'noopener';
+            contactColDiv.appendChild(mapCol);
         }
-        tdContact.appendChild(contactDiv);
-        tr.appendChild(tdContact);
+        tdContactCol.appendChild(contactColDiv);
+        tr.appendChild(tdContactCol);
 
-        // Package labels with cached online dots
-        var tdPlans = el('td');
+        var tdPlansCol = el('td', 'nux-col-detail');
         (r.plans || []).forEach(function (plan, idx) {
-            if (idx > 0) { tdPlans.appendChild(document.createElement('br')); }
-            var label = el('span', plan.status === 'on' ? 'label label-primary m-1' : 'label label-danger m-1', plan.namebp || '');
-            label.title = 'Expired ' + (plan.expired_formatted || '');
+            if (idx > 0) { tdPlansCol.appendChild(document.createElement('br')); }
+            var labelCol = el('span', plan.status === 'on' ? 'label label-primary m-1' : 'label label-danger m-1', plan.namebp || '');
+            labelCol.title = 'Expired ' + (plan.expired_formatted || '');
             if (plan.status === 'on') {
-                label.appendChild(document.createTextNode(' '));
-                var dot = el('span', null, '\u2022');
-                if (plan.online === true) {
-                    dot.style.color = 'green';
-                    dot.title = 'online';
-                } else if (plan.online === false) {
-                    dot.style.color = 'yellow';
-                    dot.title = 'offline';
-                } else {
-                    dot.style.color = 'var(--text-3)';
-                    dot.title = 'status unknown (cached)';
-                }
-                label.appendChild(dot);
+                labelCol.appendChild(document.createTextNode(' '));
+                var dotCol = el('span', null, '\u2022');
+                if (plan.online === true) { dotCol.style.color = 'green'; dotCol.title = 'online'; }
+                else if (plan.online === false) { dotCol.style.color = 'yellow'; dotCol.title = 'offline'; }
+                else { dotCol.style.color = 'var(--text-3)'; dotCol.title = 'status unknown (cached)'; }
+                labelCol.appendChild(dotCol);
             }
-            tdPlans.appendChild(label);
+            tdPlansCol.appendChild(labelCol);
         });
-        tr.appendChild(tdPlans);
+        tr.appendChild(tdPlansCol);
 
-        // Service type (+ PPPoE sub-line)
-        var tdService = el('td', null, r.service_type || '');
+        var tdServiceCol = el('td', 'nux-col-detail', r.service_type || '');
         if (r.pppoe_username) {
-            var sub = r.pppoe_username + (r.pppoe_ip ? ':' + r.pppoe_ip : '');
-            tdService.appendChild(el('span', 'nux-cell-sub', sub));
+            var subCol = r.pppoe_username + (r.pppoe_ip ? ':' + r.pppoe_ip : '');
+            tdServiceCol.appendChild(el('span', 'nux-cell-sub', subCol));
         }
-        tr.appendChild(tdService);
+        tr.appendChild(tdServiceCol);
 
         // Status pill
         var tdStatus = el('td');
@@ -302,31 +313,157 @@
         tdStatus.appendChild(el('span', pillCls, r.status_label || r.status || ''));
         tr.appendChild(tdStatus);
 
-        // Created
-        tr.appendChild(el('td', 'nux-cell-created', r.created_formatted || ''));
+        tr.appendChild(el('td', 'nux-col-detail nux-cell-created', r.created_formatted || ''));
 
-        // Manage actions
-        var tdManage = el('td', 'text-right');
+        // Manage actions (single shadcn-style action menu)
+        var tdManage = el('td', 'text-center');
         tdManage.style.whiteSpace = 'nowrap';
-        var group = el('div', 'btn-group btn-group-xs');
-        group.appendChild(iconLink((ds.viewBase || '#') + r.id, 'fa fa-eye', 'View'));
-        group.appendChild(iconLink((ds.editBase || '#') + r.id + '&token=' + (ds.token || ''), 'fa fa-pencil', 'Edit'));
-        group.appendChild(iconLink((ds.syncBase || '#') + r.id + '&token=' + (ds.token || ''), 'fa fa-refresh', 'Sync'));
-        var recharge = el('a', 'btn btn-primary', ds.labelRecharge || 'Recharge');
-        recharge.href = (ds.rechargeBase || '#') + r.id + '&token=' + (ds.token || '');
-        group.appendChild(recharge);
-        tdManage.appendChild(group);
+        var wrap = el('div', 'dropdown nux-row-actions');
+        wrap.style.display = 'inline-block';
+
+        var trigger = el('button', 'btn btn-default btn-xs dropdown-toggle');
+        trigger.type = 'button';
+        trigger.setAttribute('data-toggle', 'dropdown');
+        trigger.setAttribute('aria-haspopup', 'true');
+        trigger.setAttribute('aria-expanded', 'false');
+        trigger.setAttribute('aria-label', 'Actions');
+        trigger.title = 'Actions';
+        trigger.appendChild(el('i', 'ph-bold ph-dots-three'));
+
+        var menu = el('ul', 'dropdown-menu dropdown-menu-right');
+        function menuItem(href, iconCls, label, isPrimary) {
+            var li = el('li');
+            var a = el('a');
+            a.href = href;
+            a.appendChild(el('i', iconCls));
+            a.appendChild(document.createTextNode(' ' + label));
+            if (isPrimary) {
+                a.style.color = 'var(--blue)';
+                a.style.fontWeight = '550';
+            }
+            li.appendChild(a);
+            return li;
+        }
+        menu.appendChild(menuItem((ds.viewBase || '#') + r.id, 'ph-bold ph-eye', 'View'));
+        menu.appendChild(menuItem((ds.editBase || '#') + r.id + '&token=' + (ds.token || ''), 'ph-bold ph-pencil-simple', 'Edit'));
+        menu.appendChild(menuItem((ds.syncBase || '#') + r.id + '&token=' + (ds.token || ''), 'ph-bold ph-arrows-clockwise', 'Sync'));
+        menu.appendChild(el('li', 'divider'));
+        menu.appendChild(menuItem((ds.rechargeBase || '#') + r.id + '&token=' + (ds.token || ''), 'ph-bold ph-lightning', ds.labelRecharge || 'Recharge', true));
+
+        trigger.addEventListener('click', function () {
+            window.requestAnimationFrame(function () {
+                if (!wrap.classList.contains('open')) { return; }
+                var rect = trigger.getBoundingClientRect();
+                menu.style.position = 'fixed';
+                menu.style.left = 'auto';
+                menu.style.right = Math.max(8, window.innerWidth - rect.right) + 'px';
+                var menuH = menu.offsetHeight || 160;
+                if (rect.bottom + menuH + 8 > window.innerHeight && rect.top > menuH + 8) {
+                    menu.style.top = (rect.top - menuH - 4) + 'px';
+                } else {
+                    menu.style.top = (rect.bottom + 4) + 'px';
+                }
+            });
+        });
+
+        wrap.appendChild(trigger);
+        wrap.appendChild(menu);
+        tdManage.appendChild(wrap);
         tr.appendChild(tdManage);
 
-        return tr;
+        // Expandable detail row (mobile only: 5 visible columns)
+        var detailTr = el('tr', 'nux-detail-row');
+        detailTr.hidden = true;
+        var detailTd = el('td');
+        detailTd.colSpan = 5;
+        var grid = el('div', 'nux-detail-grid');
+
+        function detailItem(labelText, contentNodeOrText) {
+            var item = el('div', 'nux-detail-item');
+            item.appendChild(el('span', 'nux-detail-label', labelText));
+            var val = el('div', 'nux-detail-value');
+            if (typeof contentNodeOrText === 'string') {
+                val.textContent = contentNodeOrText || '\u2014';
+            } else if (contentNodeOrText) {
+                val.appendChild(contentNodeOrText);
+            } else {
+                val.textContent = '\u2014';
+            }
+            item.appendChild(val);
+            return item;
+        }
+
+        grid.appendChild(detailItem('Account Type', r.account_type || '\u2014'));
+        grid.appendChild(detailItem('Balance', r.balance_formatted || '\u2014'));
+
+        // Contact
+        var contactDiv = el('div');
+        contactDiv.style.display = 'flex';
+        contactDiv.style.flexWrap = 'wrap';
+        contactDiv.style.gap = '6px';
+        if (r.phonenumber) { contactDiv.appendChild(iconLink('tel:' + r.phonenumber, 'ph-bold ph-phone', r.phonenumber)); }
+        if (r.email) { contactDiv.appendChild(iconLink('mailto:' + r.email, 'ph-bold ph-envelope', r.email)); }
+        if (r.coordinates) {
+            var map = iconLink('https://www.google.com/maps/dir//' + r.coordinates, 'ph-bold ph-map-pin', r.coordinates);
+            map.target = '_blank';
+            map.rel = 'noopener';
+            contactDiv.appendChild(map);
+        }
+        grid.appendChild(detailItem('Contact', contactDiv.childNodes.length ? contactDiv : '\u2014'));
+
+        // Package
+        var plansDiv = el('div');
+        plansDiv.style.display = 'flex';
+        plansDiv.style.flexWrap = 'wrap';
+        plansDiv.style.gap = '4px';
+        (r.plans || []).forEach(function (plan) {
+            var label = el('span', plan.status === 'on' ? 'label label-primary' : 'label label-danger', plan.namebp || '');
+            label.title = 'Expired ' + (plan.expired_formatted || '');
+            if (plan.status === 'on') {
+                label.appendChild(document.createTextNode(' '));
+                var dot = el('span', null, '\u2022');
+                if (plan.online === true) { dot.style.color = 'green'; dot.title = 'online'; }
+                else if (plan.online === false) { dot.style.color = 'yellow'; dot.title = 'offline'; }
+                else { dot.style.color = 'var(--text-3)'; dot.title = 'status unknown (cached)'; }
+                label.appendChild(dot);
+            }
+            plansDiv.appendChild(label);
+        });
+        grid.appendChild(detailItem('Package', plansDiv.childNodes.length ? plansDiv : '\u2014'));
+
+        // Service Type
+        var svcWrap = el('div');
+        svcWrap.appendChild(document.createTextNode(r.service_type || '\u2014'));
+        if (r.pppoe_username) {
+            var sub = r.pppoe_username + (r.pppoe_ip ? ':' + r.pppoe_ip : '');
+            svcWrap.appendChild(el('span', 'nux-cell-sub', sub));
+        }
+        grid.appendChild(detailItem('Service Type', svcWrap));
+
+        // Created On
+        grid.appendChild(detailItem('Created On', r.created_formatted || '\u2014'));
+
+        detailTd.appendChild(grid);
+        detailTr.appendChild(detailTd);
+
+        expandBtn.addEventListener('click', function () {
+            var open = detailTr.hidden;
+            detailTr.hidden = !open;
+            expandBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            expandBtn.classList.toggle('is-open', open);
+        });
+
+        frag.appendChild(tr);
+        frag.appendChild(detailTr);
+        return frag;
     }
 
     function emptyRow() {
         var tr = el('tr');
         var td = el('td');
-        td.colSpan = 10;
+        td.colSpan = 11;
         var wrap = el('div', 'nux-empty');
-        var icon = el('i', 'ion ion-person-add');
+        var icon = el('i', 'ph-bold ph-user-plus');
         wrap.appendChild(icon);
         wrap.appendChild(el('strong', null, 'No customers found'));
         wrap.appendChild(el('span', null, 'Try a different status filter or add your first customer.'));
@@ -681,7 +818,7 @@
         var del = el('a', 'btn btn-danger btn-xs');
         del.href = (ds.deleteBase || '#') + r.id;
         del.id = String(r.id);
-        del.appendChild(el('i', 'glyphicon glyphicon-trash'));
+        del.appendChild(el('i', 'ph-bold ph-trash'));
         del.addEventListener('click', function (e) {
             e.preventDefault();
             var ok = window.ask ? window.ask(del, (ds.labelDelete || 'Delete') + '?')

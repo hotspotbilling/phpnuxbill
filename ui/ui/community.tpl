@@ -28,10 +28,10 @@
             <div class="box-footer">
                 <div class="btn-group btn-group-justified" role="group" aria-label="...">
                     <a href="https://github.com/hotspotbilling/phpnuxbill/discussions" target="_blank"
-                        class="btn btn-primary btn-sm btn-block"><i class="ion ion-chatboxes"></i> Github
+                        class="btn btn-primary btn-sm btn-block"><i class="ph-bold ph-chats"></i> Github
                         Discussions</a>
                     <a href="https://t.me/phpnuxbill" target="_blank" class="btn btn-primary btn-sm btn-block"><i
-                            class="ion ion-chatboxes"></i> Telegram Group</a>
+                            class="ph-bold ph-chats"></i> Telegram Group</a>
                 </div>
             </div>
         </div>
@@ -44,7 +44,7 @@
             </div>
             <div class="box-footer">
                 <a href="https://github.com/hotspotbilling/phpnuxbill/issues" target="_blank"
-                    class="btn btn-primary btn-sm btn-block"><i class="ion ion-chatboxes"></i> Give Feedback</a>
+                    class="btn btn-primary btn-sm btn-block"><i class="ph-bold ph-chats"></i> Give Feedback</a>
             </div>
         </div>
     </div>

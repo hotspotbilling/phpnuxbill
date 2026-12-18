@@ -21,7 +21,7 @@
                             <label>{Lang::T('Phone Number')}</label>
                             <div class="input-group">
                                 <span class="input-group-addon" id="basic-addon1"><i
-                                        class="glyphicon glyphicon-phone-alt"></i></span>
+                                        class="ph-bold ph-phone"></i></span>
                                 <input type="text" class="form-control" name="phone_number" value="{$phone_number}"
                                     readonly
                                     placeholder="{if $_c['country_code_phone']!= '' || $_c['registration_username'] == 'phone'}{$_c['country_code_phone']} {Lang::T('Phone Number')}{else}{Lang::T('Phone Number')}{/if}">

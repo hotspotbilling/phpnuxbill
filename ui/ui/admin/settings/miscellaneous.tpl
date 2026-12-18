@@ -3,12 +3,10 @@
     <div class="row">
         <div class="col-sm-12 col-md-12">
             <div class="panel panel-primary panel-hovered panel-stacked mb30">
-                <div class="panel-heading">
-                    <div class="btn-group pull-right">
-                        <button class="btn btn-primary btn-xs" title="save" name="save" value="save" type="submit"><span
-                                class="glyphicon glyphicon-floppy-disk" aria-hidden="true"></span></button>
-                    </div>
-                    {Lang::T('Miscellaneous')}
+                <div class="panel-heading" style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+                    <span>{Lang::T('Miscellaneous')}</span>
+                    <button class="btn btn-default btn-sm" title="save" name="save" value="save" type="submit"><i
+                            class="ph-bold ph-floppy-disk" aria-hidden="true"></i> {Lang::T('Save')}</button>
                 </div>
                 <div class="panel-body">
                     <input type="hidden" name="csrf_token" value="{$csrf_token}">

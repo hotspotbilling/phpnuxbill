@@ -16,9 +16,9 @@
             <div class="btn-group pull-right">
                 <a class="btn btn-warning btn-xs" title="info"
                     href="https://github.com/hotspotbilling/phpnuxbill/wiki/Installing-Plugin-or-Payment-Gateway"
-                    target="_blank"><span class="glyphicon glyphicon-info-sign" aria-hidden="true"></span> info</a>
+                    target="_blank"><span class="ph-bold ph-info" aria-hidden="true"></span> info</a>
                 <a class="btn btn-success btn-xs" title="refresh cache"
-                    href="{Text::url('')}pluginmanager/refresh"><span class="glyphicon glyphicon-refresh"
+                    href="{Text::url('')}pluginmanager/refresh"><span class="ph-bold ph-arrows-clockwise"
                         aria-hidden="true"></span> refresh</a>
             </div>
         </div>
@@ -72,20 +72,20 @@
                                 <div class="btn-group btn-group-justified" role="group" aria-label="...">
                                     <a href="{$plugin['url']}" target="_blank" style="color: black;"
                                         class="btn btn-{if $plugin['ispaid']}warning{else}primary{/if}"><i
-                                            class="glyphicon glyphicon-globe"></i>
+                                            class="ph-bold ph-globe"></i>
                                         {if $plugin['ispaid']}Buy{else}Web{/if}</a>
                                     <a href="{$plugin['github']}" target="_blank" style="color: black;"
-                                        class="btn btn-info"><i class="glyphicon glyphicon-align-left"></i> Source</a>
+                                        class="btn btn-info"><i class="ph-bold ph-code"></i> Source</a>
                                 </div>
                                 <div class="btn-group btn-group-justified" role="group" aria-label="...">
                                     <form method="post" action="{Text::url('')}pluginmanager/delete/plugin/{$plugin['id']}" class="inline-block">
                                         <input type="hidden" name="csrf_token" value="{$csrf_token}">
-                                        <button type="submit" onclick="return confirm('{Lang::T('Delete')}?')" class="btn btn-danger"><i class="glyphicon glyphicon-trash"></i> Delete</button>
+                                        <button type="submit" onclick="return confirm('{Lang::T('Delete')}?')" class="btn btn-danger"><i class="ph-bold ph-trash"></i> Delete</button>
                                     </form>
                                     {if $zipExt}
                                         <form method="post" action="{Text::url('')}pluginmanager/install/plugin/{$plugin['id']}" class="inline-block">
                                             <input type="hidden" name="csrf_token" value="{$csrf_token}">
-                                            <button type="submit" onclick="return confirm('Installing plugin will take some time to complete, do not close the page while it loading to install the plugin')" style="color: black;" class="btn btn-success"><i class="glyphicon glyphicon-circle-arrow-down"></i> Install</button>
+                                            <button type="submit" onclick="return confirm('Installing plugin will take some time to complete, do not close the page while it loading to install the plugin')" style="color: black;" class="btn btn-success"><i class="ph-bold ph-arrow-circle-down"></i> Install</button>
                                         </form>
                                     {else}<button type="button" onclick="alert('PHP ZIP extension is not installed')" class="btn btn-success">Install</button>{/if}
                                 </div>
@@ -112,15 +112,15 @@
                                 <div class="btn-group btn-group-justified" role="group" aria-label="...">
                                     <a href="{$pg['url']}" target="_blank" style="color: black;"
                                         class="btn btn-{if $pg['ispaid']}warning{else}primary{/if}"><i
-                                            class="glyphicon glyphicon-globe"></i>
+                                            class="ph-bold ph-globe"></i>
                                         {if $pg['ispaid']}Buy{else}Web{/if}
                                     </a>
                                     <a href="{$pg['github']}" target="_blank" style="color: black;" class="btn btn-info"><i
-                                            class="glyphicon glyphicon-align-left"></i> Source</a>
+                                            class="ph-bold ph-code"></i> Source</a>
                                     {if $zipExt}
                                         <form method="post" action="{Text::url('')}pluginmanager/install/payment/{$pg['id']}" class="inline-block">
                                             <input type="hidden" name="csrf_token" value="{$csrf_token}">
-                                            <button type="submit" onclick="return confirm('Installing plugin will take some time to complete, do not close the page while it loading to install the plugin')" style="color: black;" class="btn btn-success"><i class="glyphicon glyphicon-circle-arrow-down"></i> Install</button>
+                                            <button type="submit" onclick="return confirm('Installing plugin will take some time to complete, do not close the page while it loading to install the plugin')" style="color: black;" class="btn btn-success"><i class="ph-bold ph-arrow-circle-down"></i> Install</button>
                                         </form>
                                     {else}<button type="button" onclick="alert('PHP ZIP extension is not available')" class="btn btn-success">Install</button>{/if}
                                 </div>
@@ -147,15 +147,15 @@
                                 <div class="btn-group btn-group-justified" role="group" aria-label="...">
                                     <a href="{$dvc['url']}" target="_blank" style="color: black;"
                                         class="btn btn-{if $dvc['ispaid']}warning{else}primary{/if}"><i
-                                            class="glyphicon glyphicon-globe"></i>
+                                            class="ph-bold ph-globe"></i>
                                         {if $dvc['ispaid']}Buy{else}Web{/if}
                                     </a>
                                     <a href="{$dvc['github']}" target="_blank" style="color: black;" class="btn btn-info"><i
-                                            class="glyphicon glyphicon-align-left"></i> Source</a>
+                                            class="ph-bold ph-code"></i> Source</a>
                                     {if $zipExt}
                                         <form method="post" action="{Text::url('')}pluginmanager/install/device/{$dvc['id']}" class="inline-block">
                                             <input type="hidden" name="csrf_token" value="{$csrf_token}">
-                                            <button type="submit" onclick="return confirm('Installing plugin will take some time to complete, do not close the page while it loading to install the plugin')" style="color: black;" class="btn btn-success"><i class="glyphicon glyphicon-circle-arrow-down"></i> Install</button>
+                                            <button type="submit" onclick="return confirm('Installing plugin will take some time to complete, do not close the page while it loading to install the plugin')" style="color: black;" class="btn btn-success"><i class="ph-bold ph-arrow-circle-down"></i> Install</button>
                                         </form>
                                     {else}<button type="button" onclick="alert('PHP ZIP extension is not available')" class="btn btn-success">Install</button>{/if}
                                 </div>

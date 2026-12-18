@@ -3,15 +3,19 @@
 <div class="row">
     <div class="col-sm-12">
         <div class="panel panel-hovered mb20 panel-primary">
-            <div class="panel-heading">
+            <div class="panel-heading" style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
                 <span>{Lang::T('Manage Contact')}</span>
                 {if in_array($_admin['user_type'],['SuperAdmin','Admin'])}
-                <div class="pull-right">
-                    <a class="btn btn-default btn-xs" title="CSV"
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <a class="btn btn-default btn-sm" title="{Lang::T('Export CSV')}"
                         href="{Text::url('customers/csv&token=', $csrf_token)}"
-                        onclick="return ask(this, 'Export all customers to CSV?')"><i
-                            class="fa fa-download"></i></a>
-                    <a class="btn btn-default btn-xs" href="{Text::url('customers/import')}"><span class="glyphicon glyphicon-upload" aria-hidden="true"></span> {Lang::T('Import')}</a>
+                        onclick="return ask(this, 'Export all customers to CSV?')">
+                        <i class="ph-bold ph-download-simple" aria-hidden="true"></i> {Lang::T('Export')}
+                    </a>
+                    <a class="btn btn-default btn-sm" title="{Lang::T('Import')}"
+                        href="{Text::url('customers/import')}">
+                        <i class="ph-bold ph-upload-simple" aria-hidden="true"></i> {Lang::T('Import')}
+                    </a>
                 </div>
                 {/if}
             </div>
@@ -22,7 +26,7 @@
                         <div class="nux-field" style="flex: 1 1 200px; min-width: 170px;">
                             <label for="search">{Lang::T('Search')}</label>
                             <div class="nux-search">
-                                <i class="ion ion-ios-search search-icon"></i>
+                                <i class="ph-bold ph-magnifying-glass search-icon"></i>
                                 <input type="text" id="search" name="search" class="form-control"
                                     placeholder="{Lang::T('Search')}..." value="{$search}">
                             </div>
@@ -63,14 +67,9 @@
                             </div>
                         </div>
                         <div class="nux-toolbar-actions">
-                            <button class="btn btn-primary" type="submit"><i class="fa fa-search"></i>
-                                {Lang::T('Search')}</button>
-                            <button class="btn btn-default" type="submit" name="export" value="csv">
-                                <i class="fa fa-download"></i> CSV
-                            </button>
                             <a href="{Text::url('customers/add')}" class="btn btn-success"
                                 title="{Lang::T('Add')}">
-                                <i class="fa fa-plus"></i> {Lang::T('Add')}
+                                <i class="ph-bold ph-plus"></i> {Lang::T('Add')}
                             </a>
                         </div>
                     </div>
@@ -94,15 +93,16 @@
                             <tr>
                                 <th style="width: 34px;"><input type="checkbox" id="select-all"
                                         aria-label="Select all"></th>
+                                <th class="nux-col-expand" style="width: 32px;"></th>
                                 <th>{Lang::T('Customer')}</th>
-                                <th>{Lang::T('Account Type')}</th>
-                                <th>{Lang::T('Balance')}</th>
-                                <th style="width: 110px;">{Lang::T('Contact')}</th>
-                                <th>{Lang::T('Package')}</th>
-                                <th>{Lang::T('Service Type')}</th>
+                                <th class="nux-col-detail">{Lang::T('Account Type')}</th>
+                                <th class="nux-col-detail">{Lang::T('Balance')}</th>
+                                <th class="nux-col-detail" style="width: 110px;">{Lang::T('Contact')}</th>
+                                <th class="nux-col-detail">{Lang::T('Package')}</th>
+                                <th class="nux-col-detail">{Lang::T('Service Type')}</th>
                                 <th>{Lang::T('Status')}</th>
-                                <th>{Lang::T('Created On')}</th>
-                                <th class="text-right">{Lang::T('Manage')}</th>
+                                <th class="nux-col-detail">{Lang::T('Created On')}</th>
+                                <th class="text-center" style="width: 76px;">{Lang::T('Manage')}</th>
                             </tr>
                         </thead>
                         <tbody id="nux-customer-rows"
@@ -123,22 +123,23 @@
                             {for $sk_row=1 to 10}
                             <tr class="sk-row" aria-hidden="true">
                                 <td><span class="sk-bar" style="width:16px"></span></td>
+                                <td class="nux-col-expand"><span class="sk-bar" style="width:16px"></span></td>
                                 <td><div class="sk-cell-flex"><span class="sk-bar sk-circle"></span><span class="sk-lines"><span class="sk-bar" style="width:68%"></span><span class="sk-bar" style="width:44%"></span></span></div></td>
-                                <td><span class="sk-bar" style="width:62%"></span></td>
-                                <td><span class="sk-bar" style="width:52%"></span></td>
-                                <td><div class="sk-icons"><span class="sk-bar"></span><span class="sk-bar"></span><span class="sk-bar"></span></div></td>
-                                <td><span class="sk-bar sk-pill" style="width:66%"></span></td>
-                                <td><span class="sk-bar" style="width:58%"></span></td>
+                                <td class="nux-col-detail"><span class="sk-bar" style="width:62%"></span></td>
+                                <td class="nux-col-detail"><span class="sk-bar" style="width:52%"></span></td>
+                                <td class="nux-col-detail"><div class="sk-icons"><span class="sk-bar"></span><span class="sk-bar"></span><span class="sk-bar"></span></div></td>
+                                <td class="nux-col-detail"><span class="sk-bar sk-pill" style="width:66%"></span></td>
+                                <td class="nux-col-detail"><span class="sk-bar" style="width:58%"></span></td>
                                 <td><span class="sk-bar sk-pill" style="width:58%"></span></td>
-                                <td><span class="sk-bar" style="width:72%"></span></td>
-                                <td class="text-right"><div class="sk-icons" style="justify-content:flex-end"><span class="sk-bar" style="width:30px"></span><span class="sk-bar" style="width:30px"></span><span class="sk-bar" style="width:30px"></span><span class="sk-bar" style="width:64px"></span></div></td>
+                                <td class="nux-col-detail"><span class="sk-bar" style="width:72%"></span></td>
+                                <td class="text-center"><div class="sk-icons" style="justify-content:center"><span class="sk-bar" style="width:28px"></span></div></td>
                             </tr>
                             {/for}
                         </tbody>
                     </table>
                     <div class="nux-bulkbar">
                         <button id="sendMessageToSelected" class="btn btn-default">
-                            <i class="fa fa-envelope-o"></i> {Lang::T('Send Message')}
+                            <i class="ph-bold ph-envelope-simple"></i> {Lang::T('Send Message')}
                         </button>
                     </div>
                 </div>

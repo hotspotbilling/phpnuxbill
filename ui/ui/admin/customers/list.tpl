@@ -45,9 +45,9 @@
                 <div class="btn-group pull-right">
                     <a class="btn btn-primary btn-xs" title="save"
                         href="{Text::url('customers/csv&token=', $csrf_token)}" onclick="return ask(this, '{Lang::T("
-                        This will export to CSV")}?')"><span class="glyphicon glyphicon-download"
+                        This will export to CSV")}?')"><span class="ph-bold ph-download-simple"
                             aria-hidden="true"></span> CSV</a>
-                    <a class="btn btn-default btn-xs" href="{Text::url('customers/import')}"><span class="glyphicon glyphicon-upload" aria-hidden="true"></span> {Lang::T('Import')}</a>
+                    <a class="btn btn-default btn-xs" href="{Text::url('customers/import')}"><span class="ph-bold ph-upload-simple" aria-hidden="true"></span> {Lang::T('Import')}</a>
                 </div>
                 {/if}
                 {Lang::T('Manage Contact')}
@@ -103,10 +103,10 @@
                                 <input type="text" name="search" class="form-control"
                                     placeholder="{Lang::T('Search')}..." value="{$search}">
                                 <div class="input-group-btn">
-                                    <button class="btn btn-primary" type="submit"><span class="fa fa-search"></span>
+                                    <button class="btn btn-primary" type="submit"><span class="ph-bold ph-magnifying-glass"></span>
                                         {Lang::T('Search')}</button>
                                     <button class="btn btn-info" type="submit" name="export" value="csv">
-                                        <span class="glyphicon glyphicon-download" aria-hidden="true"></span> CSV
+                                        <span class="ph-bold ph-download-simple" aria-hidden="true"></span> CSV
                                     </button>
                                 </div>
                             </div>
@@ -114,7 +114,7 @@
                         <div class="col-lg-1">
                             <a href="{Text::url('customers/add')}" class="btn btn-success text-black btn-block"
                                 title="{Lang::T('Add')}">
-                                <i class="ion ion-android-add"></i><i class="glyphicon glyphicon-user"></i>
+                                <i class="ph-bold ph-plus"></i><i class="ph-bold ph-user"></i>
                             </a>
                         </div>
                     </div>
@@ -170,16 +170,16 @@
                                 <td align="center">
                                     {if $ds['phonenumber']}
                                     <a href="tel:{$ds['phonenumber']}" class="btn btn-default btn-xs"
-                                        title="{$ds['phonenumber']}"><i class="glyphicon glyphicon-earphone"></i></a>
+                                        title="{$ds['phonenumber']}"><i class="ph-bold ph-phone-call"></i></a>
                                     {/if}
                                     {if $ds['email']}
                                     <a href="mailto:{$ds['email']}" class="btn btn-default btn-xs"
-                                        title="{$ds['email']}"><i class="glyphicon glyphicon-envelope"></i></a>
+                                        title="{$ds['email']}"><i class="ph-bold ph-envelope"></i></a>
                                     {/if}
                                     {if $ds['coordinates']}
                                     <a href="https://www.google.com/maps/dir//{$ds['coordinates']}/" target="_blank"
                                         class="btn btn-default btn-xs" title="{$ds['coordinates']}"><i
-                                            class="glyphicon glyphicon-map-marker"></i></a>
+                                            class="ph-bold ph-map-pin"></i></a>
                                     {/if}
                                 </td>
                                 <td align="center" api-get-text="{Text::url('autoload/plan_is_active/')}{$ds['id']}">

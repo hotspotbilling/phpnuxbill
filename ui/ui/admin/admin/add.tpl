@@ -105,7 +105,7 @@
             <div class="form-group">
                 <div class="nux-form-actions">
                     <button class="btn btn-primary" onclick="return ask(this, 'Continue the process of adding Admin?')" type="submit">{Lang::T('Save Changes')}</button>
-                    <a href="{Text::url('settings/users')}" class="btn btn-default">{Lang::T('Cancel')}</a>
+                    <a href="{Text::url('settings/users')}" class="btn btn-danger">{Lang::T('Cancel')}</a>
                 </div>
             </div>
         </div>

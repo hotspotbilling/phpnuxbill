@@ -7,7 +7,7 @@
                 <div class="btn-group pull-right">
                     <a class="btn btn-primary btn-xs" title="save" href="{Text::url('services/sync/hotspot')}"
                         onclick="return ask(this, 'This will sync/send hotspot package to Mikrotik?')"><span
-                            class="glyphicon glyphicon-refresh" aria-hidden="true"></span> sync</a>
+                            class="ph-bold ph-arrows-clockwise" aria-hidden="true"></span> sync</a>
                 </div>{Lang::T('Hotspot Plans')}
             </div>
             <form id="site-search" method="post" action="{Text::url('services/hotspot/')}">
@@ -18,7 +18,7 @@
                                 <div class="input-group-btn">
                                     <a class="btn btn-danger" title="Clear Search Query"
                                         href="{Text::url('services/hotspot/')}"><span
-                                            class="glyphicon glyphicon-remove-circle"></span></a>
+                                            class="ph-bold ph-x-circle"></span></a>
                                 </div>
                                 <input type="text" name="name" class="form-control"
                                     placeholder="{Lang::T('Search by Name')}...">
@@ -94,11 +94,11 @@
                         </div>
                         <div class="col-lg-1 col-xs-8">
                             <button class="btn btn-success btn-block" type="submit"><span
-                                    class="fa fa-search"></span></button>
+                                    class="ph-bold ph-magnifying-glass"></span></button>
                         </div>
                         <div class="col-lg-1 col-xs-4">
                             <a href="{Text::url('services/add')}" class="btn btn-primary btn-block"
-                                title="{Lang::T('New Service Package')}"><i class="ion ion-android-add"></i></a>
+                                title="{Lang::T('New Service Package')}"><i class="ph-bold ph-plus"></i></a>
                         </div>
                     </div>
                 </div>
@@ -171,7 +171,7 @@
                                             class="btn btn-info btn-xs">{Lang::T('Edit')}</a>
                                         <a href="{Text::url('services/delete/')}{$ds['id']}" id="{$ds['id']}"
                                             onclick="return ask(this, '{Lang::T('Delete')}?')"
-                                            class="btn btn-danger btn-xs"><i class="glyphicon glyphicon-trash"></i></a>
+                                            class="btn btn-danger btn-xs"><i class="ph-bold ph-trash"></i></a>
                                     </td>
                                 </tr>
                             {/foreach}

@@ -31,12 +31,12 @@
     <div class="col-lg-3 col-lg-offset-9">
         <div class="btn-group btn-group-justified" role="group">
             <div class="btn-group" role="group">
-                <a href="{Text::url('')}plan/add-voucher" class="btn btn-primary"><i class="ion ion-android-add"></i>
+                <a href="{Text::url('')}plan/add-voucher" class="btn btn-primary"><i class="ph-bold ph-plus"></i>
                     {Lang::T('Vouchers')}</a>
             </div>
             <div class="btn-group" role="group">
                 <a href="{Text::url('')}plan/print-voucher" target="print_voucher" class="btn btn-info"><i
-                        class="ion ion-android-print"></i> {Lang::T('Print')}</a>
+                        class="ph-bold ph-printer"></i> {Lang::T('Print')}</a>
             </div>
         </div>
     </div>
@@ -48,7 +48,7 @@
         <div class="btn-group pull-right">
             <a class="btn btn-danger btn-xs" title="Remove used Voucher" href="{Text::url('')}plan/remove-voucher"
                 onclick="return ask(this, 'Delete all used voucher code more than 3 months?')"><span
-                    class="glyphicon glyphicon-trash" aria-hidden="true"></span> {Lang::T('Delete')} &gt; {Lang::T('3
+                    class="ph-bold ph-trash" aria-hidden="true"></span> {Lang::T('Delete')} &gt; {Lang::T('3
                 Months')}</a>
         </div>
         {/if}
@@ -124,13 +124,13 @@
                         <div class="btn-group" role="group">
                             <button type="submit" class="btn btn-success btn-block" data-toggle="tooltip"
                                 title="{Lang::T('Search')}">
-                                <i class="fa fa-search"></i> <span class="hidden-xs">{Lang::T('Search')}</span>
+                                <i class="ph-bold ph-magnifying-glass"></i> <span class="hidden-xs">{Lang::T('Search')}</span>
                             </button>
                         </div>
                         <div class="btn-group" role="group">
                             <a href="{Text::url('')}plan/voucher/" class="btn btn-warning btn-block"
                                 data-toggle="tooltip" title="{Lang::T('Reset Search')}">
-                                <i class="fa fa-undo"></i> <span class="hidden-xs">{Lang::T('Reset')}</span>
+                                <i class="ph-bold ph-arrow-counter-clockwise"></i> <span class="hidden-xs">{Lang::T('Reset')}</span>
                             </a>
                         </div>
                     </div>
@@ -211,7 +211,7 @@
                             {if in_array($_admin['user_type'],['SuperAdmin','Admin'])}
                             <a href="{Text::url('')}plan/voucher-delete/{$ds['id']}" id="{$ds['id']}"
                                 class="btn btn-danger btn-xs" onclick="return ask(this, '{Lang::T('Delete')}?')"><i
-                                    class="glyphicon glyphicon-trash"></i></a>
+                                    class="ph-bold ph-trash"></i></a>
                             {/if}
                         </td>
                     </tr>

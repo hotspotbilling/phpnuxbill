@@ -16,7 +16,7 @@ register_plugin_endpoint('konekt_portal_page', false, [], true);
 register_plugin_endpoint('konekt_portal_status', false, [], true);
 register_plugin_endpoint('konekt_portal_voucher', false, [], true);
 register_plugin_endpoint('konekt_portal_pause', false, [], true);
-register_menu('Konekt Portal', true, 'konekt_portal_admin', 'NETWORK', 'fa fa-wifi');
+register_menu('Konekt Portal', true, 'konekt_portal_admin', 'NETWORK', 'ph-bold ph-wifi-high');
 
 function konekt_portal_page()
 {

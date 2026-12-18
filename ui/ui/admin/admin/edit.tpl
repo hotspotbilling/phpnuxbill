@@ -14,8 +14,8 @@
                         <label class="nux-avatar-upload" for="adminPhotoInput" title="{Lang::T('Change photo')}">
                             <img src="{$app_url}/{$UPLOAD_PATH}{$d['photo']}.thumb.jpg"
                                 onerror="this.src='{$app_url}/{$UPLOAD_PATH}/admin.default.png'" class="img-circle nux-profile-avatar" alt="Foto">
-                            <span class="nux-avatar-overlay"><i class="fa fa-camera" aria-hidden="true"></i><span>{Lang::T('Change photo')}</span></span>
-                            <span class="nux-avatar-badge"><i class="fa fa-camera" aria-hidden="true"></i></span>
+                            <span class="nux-avatar-overlay"><i class="ph-bold ph-camera" aria-hidden="true"></i><span>{Lang::T('Change photo')}</span></span>
+                            <span class="nux-avatar-badge"><i class="ph-bold ph-camera" aria-hidden="true"></i></span>
                         </label>
                         <input type="file" id="adminPhotoInput" class="nux-avatar-input" name="photo" accept="image/*">
                         <div class="nux-profile-name">{$d['fullname']}</div>
@@ -135,7 +135,7 @@
                     <div class="nux-form-actions">
                         <button class="btn btn-primary" onclick="return ask(this, 'Continue the Admin change process?')"
                             type="submit">{Lang::T('Save Changes')}</button>
-                        <a href="{Text::url('settings/users')}" class="btn btn-default">{Lang::T('Cancel')}</a>
+                        <a href="{Text::url('settings/users')}" class="btn btn-danger">{Lang::T('Cancel')}</a>
                     </div>
                 </div>
             </div>

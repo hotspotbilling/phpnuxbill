@@ -106,7 +106,7 @@
 <form id="" method="post" action="">
     <div class="input-group">
         <div class="input-group-addon">
-            <a href=""><span class="fa fa-refresh"></span></a>
+            <a href=""><span class="ph-bold ph-arrows-clockwise"></span></a>
         </div>
         <input type="text" name="search" class="form-control" value="{$search}" placeholder="{Lang::T('Search')}...">
         <div class="input-group-btn">

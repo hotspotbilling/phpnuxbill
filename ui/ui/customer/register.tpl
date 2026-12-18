@@ -29,13 +29,13 @@
                             <div class="input-group">
                                 {if $_c['registration_username'] == 'phone'}
                                     <span class="input-group-addon" id="basic-addon1"><i
-                                            class="glyphicon glyphicon-phone-alt"></i></span>
+                                            class="ph-bold ph-phone"></i></span>
                                 {elseif $_c['registration_username'] == 'email'}
                                     <span class="input-group-addon" id="basic-addon1"><i
-                                            class="glyphicon glyphicon-envelope"></i></span>
+                                            class="ph-bold ph-envelope"></i></span>
                                 {else}
                                     <span class="input-group-addon" id="basic-addon1"><i
-                                            class="glyphicon glyphicon-user"></i></span>
+                                            class="ph-bold ph-user"></i></span>
                                 {/if}
                                 <input type="text" class="form-control" name="username"
                                     placeholder="{if $_c['country_code_phone']!= '' || $_c['registration_username'] == 'phone'}{$_c['country_code_phone']} {Lang::T('Phone Number')}{elseif $_c['registration_username'] == 'email'}{Lang::T('Email')}{else}{Lang::T('Usernames')}{/if}">

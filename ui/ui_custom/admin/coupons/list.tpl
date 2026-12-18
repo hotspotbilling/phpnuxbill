@@ -12,17 +12,17 @@
                         <div class="nux-field" style="flex: 1 1 220px; min-width: 170px;">
                             <label for="search">{Lang::T('Search')}</label>
                             <div class="nux-search">
-                                <i class="fa fa-search search-icon"></i>
+                                <i class="ph-bold ph-magnifying-glass search-icon"></i>
                                 <input type="text" id="search" name="search" class="form-control"
                                     value="{$search}" placeholder="{Lang::T('Search')}...">
                             </div>
                         </div>
                         <div class="nux-toolbar-actions">
                             <button class="btn btn-default" type="submit">
-                                <i class="fa fa-search"></i> {Lang::T('Search Coupons')}
+                                <i class="ph-bold ph-magnifying-glass"></i> {Lang::T('Search Coupons')}
                             </button>
                             <a href="{Text::url('coupons/add')}" class="btn btn-primary">
-                                <i class="fa fa-plus"></i> {Lang::T('Add Coupon')}
+                                <i class="ph-bold ph-plus"></i> {Lang::T('Add Coupon')}
                             </a>
                         </div>
                     </div>
@@ -112,7 +112,7 @@
             {if in_array($_admin['user_type'],['SuperAdmin','Admin'])}
                 <div class="panel-footer nux-bulkbar">
                     <button id="deleteSelectedCoupons" class="btn btn-danger">
-                        <i class="fa fa-trash"></i> {Lang::T('Delete Selected')}
+                        <i class="ph-bold ph-trash"></i> {Lang::T('Delete Selected')}
                     </button>
                 </div>
             {/if}

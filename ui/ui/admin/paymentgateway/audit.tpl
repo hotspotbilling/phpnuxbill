@@ -9,7 +9,7 @@
                 <input type="text" name="q" class="form-control" placeholder="{Lang::T('Search')}..." value="{$q}">
                 <div class="input-group-btn">
                     <button type="submit" class="btn btn-success"><span
-                            class="glyphicon glyphicon-search"></span></button>
+                            class="ph-bold ph-magnifying-glass"></span></button>
                 </div>
             </div>
         </form>

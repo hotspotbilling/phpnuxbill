@@ -34,7 +34,7 @@
                                         <div class="btn-group btn-group-justified" role="group">
                                             <a href="{Text::url('widgets/delete/', $w['id'], '&user=', $tipeUser)}"
                                                 onclick="return ask(this, '{Lang::T("Delete this widget?")}')" class="btn btn-sm btn-danger">
-                                                <i class="glyphicon glyphicon-trash"></i>
+                                                <i class="ph-bold ph-trash"></i>
                                             </a>
                                             <a href="{Text::url('widgets/edit/', $w['id'], '&user=', $tipeUser)}"
                                                 class="btn btn-sm btn-success">{Lang::T("Edit")}</a>

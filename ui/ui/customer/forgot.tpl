@@ -11,9 +11,9 @@
                         <div class="form-group">
                             <div class="input-group">
                                 {if $_c['country_code_phone']!= ''}
-                                    <span class="input-group-addon"><i class="glyphicon glyphicon-phone-alt"></i></span>
+                                    <span class="input-group-addon"><i class="ph-bold ph-phone"></i></span>
                                 {else}
-                                    <span class="input-group-addon"><i class="glyphicon glyphicon-user"></i></span>
+                                    <span class="input-group-addon"><i class="ph-bold ph-user"></i></span>
                                 {/if}
                                 <input type="text" readonly class="form-control" name="username" value="{$username}"
                                     placeholder="{if $_c['country_code_phone']!= ''}{$_c['country_code_phone']} {Lang::T('Phone Number')}{else}{Lang::T('Usernames')}{/if}">
@@ -21,7 +21,7 @@
                         </div>
                         <div class="form-group">
                             <div class="input-group">
-                                <span class="input-group-addon"><i class="glyphicon glyphicon-asterisk"></i></span>
+                                <span class="input-group-addon"><i class="ph-bold ph-asterisk"></i></span>
                                 <input type="text" required class="form-control" id="otp_code"
                                     placeholder="{Lang::T('Verification Code')}" name="otp_code">
                             </div>
@@ -40,9 +40,9 @@
                             <label>{if $_c['country_code_phone']!= ''}{Lang::T('Phone Number')}{else}{Lang::T('Usernames')}{/if}</label>
                             <div class="input-group">
                                 {if $_c['country_code_phone']!= ''}
-                                    <span class="input-group-addon"><i class="glyphicon glyphicon-phone-alt"></i></span>
+                                    <span class="input-group-addon"><i class="ph-bold ph-phone"></i></span>
                                 {else}
-                                    <span class="input-group-addon"><i class="glyphicon glyphicon-user"></i></span>
+                                    <span class="input-group-addon"><i class="ph-bold ph-user"></i></span>
                                 {/if}
                                 <input type="text" readonly class="form-control" name="username" value="{$username}"
                                     placeholder="{if $_c['country_code_phone']!= ''}{$_c['country_code_phone']} {Lang::T('Phone Number')}{else}{Lang::T('Usernames')}{/if}">
@@ -77,9 +77,9 @@
                             <label>{if $_c['country_code_phone']!= ''}{Lang::T('Phone Number')}{else}{Lang::T('Usernames')}{/if}</label>
                             <div class="input-group">
                                 {if $_c['country_code_phone']!= ''}
-                                    <span class="input-group-addon"><i class="glyphicon glyphicon-phone-alt"></i></span>
+                                    <span class="input-group-addon"><i class="ph-bold ph-phone"></i></span>
                                 {else}
-                                    <span class="input-group-addon"><i class="glyphicon glyphicon-user"></i></span>
+                                    <span class="input-group-addon"><i class="ph-bold ph-user"></i></span>
                                 {/if}
                                 <input type="text" class="form-control" name="username" required
                                     placeholder="{if $_c['country_code_phone']!= ''}{$_c['country_code_phone']} {Lang::T('Phone Number')}{else}{Lang::T('Usernames')}{/if}">

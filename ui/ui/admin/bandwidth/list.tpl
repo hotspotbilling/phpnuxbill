@@ -10,7 +10,7 @@
 						<form id="site-search" method="post" action="{Text::url('bandwidth/list/')}">
 							<div class="input-group">
 								<div class="input-group-addon">
-									<span class="fa fa-search"></span>
+									<span class="ph-bold ph-magnifying-glass"></span>
 								</div>
 								<input type="text" name="name" class="form-control"
 									placeholder="{Lang::T('Search by Name')}...">
@@ -22,7 +22,7 @@
 					</div>
 					<div class="col-md-4">
 						<a href="{Text::url('bandwidth/add')}" class="btn btn-primary btn-block"><i
-								class="ion ion-android-add">
+								class="ph-bold ph-plus">
 							</i> {Lang::T('New Bandwidth')}</a>
 					</div>&nbsp;
 				</div>
@@ -49,7 +49,7 @@
 										<a href="{Text::url('bandwidth/delete/', $ds['id'])}" id="{$ds['id']}"
 											class="btn btn-danger btn-sm"
 											onclick="return ask(this, '{Lang::T('Delete')}?')"><i
-												class="glyphicon glyphicon-trash"></i></a>
+												class="ph-bold ph-trash"></i></a>
 									</td>
 								</tr>
 							{/foreach}

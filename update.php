@@ -456,13 +456,13 @@ $stepTitles = [
 <body class="hold-transition skin-blue">
     <div class="update-wrapper">
         <section class="content-header text-center">
-            <h1><i class="ion-ios-cloud-download-outline" style="vertical-align: middle; margin-right: 8px;"></i> Update PHPNuxBill</h1>
+            <h1><i class="ph-fill ph-cloud-arrow-down" style="vertical-align: middle; margin-right: 8px;"></i> Update PHPNuxBill</h1>
         </section>
 
         <section class="content" style="padding: 0;">
             <?php if (!empty($msgType) && !empty($msg)) { ?>
                 <div class="alert alert-<?= htmlspecialchars($msgType, ENT_QUOTES) ?>" role="alert">
-                    <i class="ion-alert-circled"></i> <?= $msg ?>
+                    <i class="ph-fill ph-warning-circle"></i> <?= $msg ?>
                 </div>
             <?php } ?>
 

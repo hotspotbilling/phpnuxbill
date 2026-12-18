@@ -121,7 +121,7 @@
 
         <div class="icon-container">
             <span class="icon-animate">
-                <i class="ion ion-wifi"></i>
+                <i class="ph-bold ph-wifi-high"></i>
             </span>
         </div>
 
@@ -133,7 +133,7 @@
         </p>
 
         <a href="{Text::url('dashboard')}" class="error-btn">
-            <i class="ion ion-ios-arrow-left"></i> {Lang::T("Back to Dashboard")}
+            <i class="ph-bold ph-arrow-left"></i> {Lang::T("Back to Dashboard")}
         </a>
     </div>
 </div>

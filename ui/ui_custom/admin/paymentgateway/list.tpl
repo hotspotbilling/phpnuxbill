@@ -29,7 +29,7 @@
                                                 <a href="{Text::url('paymentgateway/delete/')}{$pg}"
                                                     onclick="return ask(this, '{Lang::T('Delete')} {$pg}?')"
                                                     class="btn btn-danger btn-xs" title="{Lang::T('Delete')}"><i
-                                                        class="fa fa-trash"></i></a>
+                                                        class="ph-bold ph-trash"></i></a>
                                             </div>
                                         </td>
                                     </tr>
@@ -44,7 +44,7 @@
                 {else}
                     <div class="panel-body">
                         <div class="nux-empty">
-                            <i class="fa fa-credit-card"></i>
+                            <i class="ph-bold ph-credit-card"></i>
                             <span>No payment gateways installed</span>
                             <small>Place a gateway file in <code>system/paymentgateway/</code> to get started.</small>
                         </div>

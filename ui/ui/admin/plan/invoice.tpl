@@ -14,29 +14,29 @@
                     <textarea class="hidden" id="formcontent" name="content">{$invoice}</textarea>
                     <input type="hidden" name="id" value="{$in['id']}">
                     <a href="{Text::url('plan/list')}" class="btn btn-default btn-sm"><i
-                            class="ion-reply-all"></i>{Lang::T('Finish')}</a>
+                            class="ph-bold ph-arrow-bend-up-left"></i>{Lang::T('Finish')}</a>
                     <a href="javascript:download()" class="btn btn-success btn-sm text-black">
-                        <i class="glyphicon glyphicon-share"></i> Download</a>
+                        <i class="ph-bold ph-share-network"></i> Download</a>
                     <a href="https://api.whatsapp.com/send/?text={$whatsapp}" target="_blank"
                         class="btn btn-primary btn-sm">
-                        <i class="glyphicon glyphicon-share"></i> WhatsApp</a>
+                        <i class="ph-bold ph-share-network"></i> WhatsApp</a>
                     <a href="{Text::url('')}plan/view/{$in['id']}/send" class="btn btn-info text-black btn-sm"><i
-                            class="glyphicon glyphicon-envelope"></i> {Lang::T("Resend")}</a>
+                            class="ph-bold ph-envelope"></i> {Lang::T("Resend")}</a>
                     <hr>
                     <a href="{Text::url('')}plan/print/{$in['id']}" target="_print"
-                        class="btn btn-info text-black btn-sm"><i class="glyphicon glyphicon-print"></i>
+                        class="btn btn-info text-black btn-sm"><i class="ph-bold ph-printer"></i>
                         {Lang::T('Print')} HTML</a>
                     <button type="submit" class="btn btn-info text-black btn-sm"><i
-                            class="glyphicon glyphicon-print"></i>
+                            class="ph-bold ph-printer"></i>
                         {Lang::T('Print')} Text</button>
                     <a href="nux://print?text={urlencode($invoice)}"
                         class="btn btn-success text-black btn-sm hidden-md hidden-lg">
-                        <i class="glyphicon glyphicon-phone"></i>
+                        <i class="ph-bold ph-device-mobile"></i>
                         NuxPrint
                     </a>
                     <a href="https://github.com/hotspotbilling/android-printer"
                         class="btn btn-success text-black btn-sm hidden-xs hidden-sm" target="_blank">
-                        <i class="glyphicon glyphicon-phone"></i>
+                        <i class="ph-bold ph-device-mobile"></i>
                         NuxPrint
                     </a><br><br>
                     <input type="text" class="form-control form-sm" style="border: 0px; padding: 1px; background-color: white;" readonly onclick="this.select()" value="{$public_url}">

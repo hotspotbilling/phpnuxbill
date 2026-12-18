@@ -76,7 +76,7 @@ switch ($action) {
                 if(!empty($file)){
                     echo '<li><a href="' . getUrl('accounts/language-update-post&lang=' . $file) . '">';
                     if($select == $file){
-                        echo '<span class="glyphicon glyphicon-ok"></span> ';
+                        echo '<span class="ph-bold ph-check"></span> ';
                     }
                     echo ucwords($file) . '</a></li>';
                 }

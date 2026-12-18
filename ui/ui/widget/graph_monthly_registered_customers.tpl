@@ -3,9 +3,9 @@
         <h3 class="box-title">{Lang::T('Monthly Registered Customers')}</h3>
 
         <div class="box-tools pull-right">
-            <button type="button" class="btn btn-default btn-xs" data-widget="collapse"><i class="fa fa-minus"></i>
+            <button type="button" class="btn btn-default btn-xs" data-widget="collapse"><i class="ph-bold ph-minus"></i>
             </button>
-            <a href="{Text::url('dashboard&refresh')}" class="btn btn-default btn-xs"><i class="fa fa-refresh"></i>
+            <a href="{Text::url('dashboard&refresh')}" class="btn btn-default btn-xs"><i class="ph-bold ph-arrows-clockwise"></i>
             </a>
         </div>
     </div>
