@@ -274,6 +274,45 @@ function register_hook($action, $function){
 }
 
 /**
+ * Passes $value through every function registered for $action, in the order they were registered: each is called with what
+ * the one before returned and $args, and returns the value to keep. Returns $value itself when none is registered. For a
+ * plugin that adjusts something core works out.
+ */
+function filter_hook($action, $value, $args = []){
+    global $hook_registered;
+    foreach((array) $hook_registered as $hook){
+        if($hook['action'] == $action && function_exists($hook['function'])){
+            $value = call_user_func($hook['function'], $value, $args);
+        }
+    }
+    return $value;
+}
+
+/**
+ * The data limit, in bytes, that a device writes for a customer on a plan: the plan's own, or what a plugin makes of it through
+ * the customer_data_limit hook (a plugin that sells extra data, say, raises it by what the customer bought). Each
+ * plugin is given the last valid limit; an answer that is not a whole number of bytes above zero is ignored, and the limit
+ * before it is kept. A plugin that throws stops the write (the caller reports it), so nothing is written with a limit missing.
+ */
+function customer_data_limit($bytes, $customer, $plan, $device){
+    global $hook_registered;
+    if ($bytes === null || empty($customer)) {
+        return $bytes;
+    }
+    $limit = (string) $bytes;
+    $args = ['customer' => $customer, 'plan' => $plan, 'device' => $device];
+    foreach ((array) $hook_registered as $hook) {
+        if ($hook['action'] == 'customer_data_limit' && function_exists($hook['function'])) {
+            $out = call_user_func($hook['function'], $limit, $args);
+            if ((is_string($out) || is_int($out)) && ctype_digit((string) $out) && ltrim((string) $out, '0') !== '') {
+                $limit = (string) $out;
+            }
+        }
+    }
+    return $limit;
+}
+
+/**
  * Calls every function registered for $action, in the order they were registered. It used to stop at the first, so a second
  * plugin on the same hook (several hook cronjob_end) never ran. Returns what the first one returned, false when none ran.
  */

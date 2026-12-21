@@ -677,6 +677,7 @@ open-source or low-value extensions and use section 1 for anything you sell.
   `$color` and passing the `$auth` array as the sixth or seventh argument puts it in the wrong slot (it used to show as a badge
   reading "Array"), and the menu then has no role restriction. Pass `''` and `'success'` to skip them, or use `plugin.json`.
 * **Hooks**: `register_hook('cronjob_end', 'myplugin_cron');` Find names with `grep -rn "run_hook(" system/`.
+* **Filters**: a hook registered the same way can change a value core works out: `filter_hook()` calls each function with the value and an array of details, and keeps what it returns. `customer_data_limit` is one: the data limit in bytes (a string of digits) that the MikroTik hotspot and RADIUS devices write for a customer, with `customer`, `plan` and `device`; an answer that is not a whole number above zero is ignored, and the limit before it is kept. Find others with `grep -rn "filter_hook(" system/`.
 * **Settings**: rows in `tbl_appconfig` (`myplugin_*`), available in `$config` and in templates as `$_c`.
 * **Database**: create tables in `install.php`; there are no migrations. Use Idiorm (`ORM::for_table(...)`).
 * **Security checklist**: sign-in check (or an `access` level), CSRF on every form that changes data

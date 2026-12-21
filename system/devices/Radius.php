@@ -13,6 +13,16 @@ class Radius
     // set by customerUpsert() when it wrote the configured credential back over a deactivation placeholder (see undoReactivation)
     private $reactivated = false;
 
+    // set while sync_customer() re-sends the active recharge: the same period, so its usage records (radacct) are kept and the
+    // counters go on from what was used, instead of starting the allowance again
+    private $keepUsage = false;
+
+    // with $keepUsage: when the recharge's period started, in the RADIUS database's own time (read once, so the usage counted and the
+    // records kept are the same ones). Only the usage records from then on are the period's: older ones (a renewal whose write
+    // failed did not clear them) are left out of the counters and removed. Measured back from the database's own clock, so a time
+    // zone of PHP's that differs from the database's does not move the boundary
+    private $periodStart = null;
+
     // show Description
     function description()
     {
@@ -158,7 +168,21 @@ class Radius
         }
         $date_exp = $t['expiration'];
         $time = $t['time'];
-        if (!$this->customerAddPlan($customer, $plan, $date_exp . ' ' . $time)) {
+        $this->keepUsage = true;
+        $start = strtotime($t['recharged_on'] . ' ' . $t['recharged_time']);
+        $this->periodStart = null;
+        if ($start !== false && $start <= time()) {
+            $st = ORM::get_db('radius')->prepare('SELECT DATE_SUB(NOW(), INTERVAL ? SECOND)');
+            $st->execute([time() - $start]);
+            $this->periodStart = (string) $st->fetchColumn();
+        }
+        try {
+            $ok = $this->customerAddPlan($customer, $plan, $date_exp . ' ' . $time);
+        } finally {
+            $this->keepUsage = false;
+            $this->periodStart = null;
+        }
+        if (!$ok) {
             throw new Exception(Lang::T('The RADIUS account was not fully provisioned: some of its attributes may have been written, others not') . ': ' . $customer['username']);
         }
     }
@@ -484,6 +508,28 @@ class Radius
         if ($rate === false) {
             return false;
         }
+        // the data limit too (a plugin may add to it, customer_data_limit): a lookup that fails throws here, before anything is written
+        $datalimit = null;
+        if ($plan['type'] == 'Hotspot' && $plan['typebp'] == "Limited" && in_array($plan['limit_type'], ['Data_Limit', 'Both_Limit'], true)) {
+            $datalimit = ($plan['data_unit'] == 'GB') ? $plan['data_limit'] . "000000000" : $plan['data_limit'] . "000000";
+            $datalimit = customer_data_limit($datalimit, $customer, $plan, 'Radius');
+        }
+        // a sync keeps the usage records: Max-All-Session is counted against all of the session time in them, so the time already
+        // spent online is added to the time left, or the account would be cut off before it expires (read before anything is written)
+        $usedTime = 0;
+        if ($this->keepUsage && $expired != '') {
+            // an open session counts up to now, not to its last update: the disconnect below ends it, and its Stop record then
+            // writes the whole time, which the counter reads at the next sign-in
+            $q = $this->getTableAcct()->where_equal('username', $customer['username'])->select_expr(
+                'COALESCE(SUM(CASE WHEN acctstoptime IS NULL THEN GREATEST(COALESCE(acctsessiontime, 0), TIMESTAMPDIFF(SECOND, acctstarttime, NOW())) ELSE acctsessiontime END), 0)',
+                'used'
+            );
+            if ($this->periodStart !== null) {
+                $q->where_raw('acctstarttime >= ?', [$this->periodStart]); // this period's only
+            }
+            $row = $q->find_one();
+            $usedTime = $row ? (int) $row['used'] : 0;
+        }
         if ($this->customerUpsert($customer, $plan)) {
             // the plan's group and the expiry are what the account is provisioned by: a refused write of either is reported (false)
             $saved = true;
@@ -519,10 +565,6 @@ class Radius
                     //$this->upsertCustomer($customer['username'], 'Session-Timeout', 3600); // 3600 = 1 hour
                     $saved = $this->upsertCustomer($customer['username'], 'Max-All-Session', $timelimit) && $saved;
                 } else if ($plan['limit_type'] == "Data_Limit") {
-                    if ($plan['data_unit'] == 'GB')
-                        $datalimit = $plan['data_limit'] . "000000000";
-                    else
-                        $datalimit = $plan['data_limit'] . "000000";
                     $saved = $this->upsertCustomer($customer['username'], 'Max-Data', $datalimit) && $saved;
                 } else if ($plan['limit_type'] == "Both_Limit") {
                     if ($plan['time_unit'] == 'Hrs')
@@ -532,10 +574,6 @@ class Radius
                     // session timeout [it reset everyday, am still making my research] we can use it for something like 1H/Day - since it reset daily, and Max-All-Session clear everything
                     //$this->upsertCustomer($customer['username'], 'Session-Timeout', 3600); // 3600 = 1 hour
                     $saved = $this->upsertCustomer($customer['username'], 'Max-All-Session', $timelimit) && $saved;
-                    if ($plan['data_unit'] == 'GB')
-                        $datalimit = $plan['data_limit'] . "000000000";
-                    else
-                        $datalimit = $plan['data_limit'] . "000000";
                     // Mikrotik Spesific
                     $saved = $this->upsertCustomer($customer['username'], 'Max-Data', $datalimit) && $saved;
                 }
@@ -553,7 +591,7 @@ class Radius
                 //extend session time only if the plan are the same
                 // session timeout [it reset everyday, am still making my research] we can use it for something like 1H/Day - since it reset daily, and Max-All-Session clear everything
                 //$this->upsertCustomer($customer['username'], 'Session-Timeout', 3600); // 3600 = 1 hour
-                $saved = $this->upsertCustomer($customer['username'], 'Max-All-Session', strtotime($expired) - time()) && $saved;
+                $saved = $this->upsertCustomer($customer['username'], 'Max-All-Session', strtotime($expired) - time() + $usedTime) && $saved;
                 $saved = $this->upsertCustomer($customer['username'], 'Expiration', date('d M Y H:i:s', strtotime($expired))) && $saved;
 
                 // Mikrotik Spesific
@@ -581,10 +619,18 @@ class Radius
             if ($saved) {
                 $this->reactivated = false; // fully provisioned: a later throw (the disconnect) is no reason to deactivate it
                 // only once every write is in: the session is ended so the customer signs in again under the new plan, and the
-                // accounting (what time and data limits are counted against) starts afresh. A failed write keeps both: the
-                // operation is retried (Sync), and the usage recorded so far is not lost to it
+                // accounting (what time and data limits are counted against) starts afresh for a new period. A sync of the same
+                // period keeps it, so what was used still counts. A failed write keeps both: the operation is retried (Sync), and
+                // the usage recorded so far is not lost to it
                 $this->disconnectCustomer($customer['username']);
-                $this->getTableAcct()->where_equal('username', $customer['username'])->delete_many();
+                if (!$this->keepUsage) {
+                    $this->getTableAcct()->where_equal('username', $customer['username'])->delete_many();
+                } elseif ($this->periodStart !== null) {
+                    // a sync: what came before this period goes (a renewal whose write failed left it), so the renewed allowance
+                    // is not counted against the last period's usage. The same boundary as the time counted above
+                    $this->getTableAcct()->where_equal('username', $customer['username'])
+                        ->where_raw('acctstarttime < ?', [$this->periodStart])->delete_many();
+                }
             } else {
                 $this->undoReactivation($customer['username']);
             }

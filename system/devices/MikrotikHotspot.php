@@ -57,12 +57,14 @@ class MikrotikHotspot
         $mikrotik = $this->info($plan['routers']);
         $client = $this->getClient($mikrotik['ip_address'], $mikrotik['username'], $mikrotik['password']);
 		$isExp = ORM::for_table('tbl_plans')->select("id")->where('plan_expired', $plan['id'])->find_one();
+        // the data limit (a plugin may add to it) is worked out before the old user is removed: a lookup that fails leaves it in place
+        $dataLimit = $this->bytesLimit($plan, $customer);
         $this->removeHotspotUser($client, $customer['username']);
         $this->resetMarkClear($plan, $customer); // a new account: an expiry clean-up pending for the old one is not this one's
 		if ($isExp){
         $this->removeHotspotActiveUser($client, $customer['username']);
 		}
-        $this->addHotspotUser($client, $plan, $customer);
+        $this->addHotspotUser($client, $plan, $customer, $dataLimit);
     }
 	
 	function sync_customer($customer, $plan)
@@ -96,19 +98,21 @@ class MikrotikHotspot
 		return ($plan['time_unit'] == 'Hrs') ? $plan['time_limit'] . ":00:00" : "00:" . $plan['time_limit'] . ":00";
 	}
 
-	/** The plan's limit-bytes-total in bytes, or null when the plan has no data limit */
-	private function bytesLimit($plan)
+	/** The plan's limit-bytes-total in bytes, or null when the plan has no data limit; for a customer, what the
+	 *  customer_data_limit hook makes of it (data a plugin has added) */
+	private function bytesLimit($plan, $customer = null)
 	{
 		if ($plan['typebp'] != "Limited" || !in_array($plan['limit_type'], ['Data_Limit', 'Both_Limit'], true)) {
 			return null;
 		}
-		return ($plan['data_unit'] == 'GB') ? $plan['data_limit'] . "000000000" : $plan['data_limit'] . "000000";
+		$bytes = ($plan['data_unit'] == 'GB') ? $plan['data_limit'] . "000000000" : $plan['data_limit'] . "000000";
+		return $customer ? customer_data_limit($bytes, $customer, $plan, 'MikrotikHotspot') : $bytes;
 	}
 
 	/** What a sync writes: both limits, "0" (no limit) for one the plan has not, so an obsolete limit is cleared */
-	private function planLimits($plan)
+	private function planLimits($plan, $customer = null)
 	{
-		return ['limit-uptime' => $this->uptimeLimit($plan) ?? '0', 'limit-bytes-total' => $this->bytesLimit($plan) ?? '0'];
+		return ['limit-uptime' => $this->uptimeLimit($plan) ?? '0', 'limit-bytes-total' => $this->bytesLimit($plan, $customer) ?? '0'];
 	}
 
 	private function syncCustomer($customer, $plan)
@@ -138,7 +142,7 @@ class MikrotikHotspot
 				$setRequest->setArgument('numbers', $id);
 				$setRequest->setArgument('profile', $plan['name_plan']);
 				$setRequest->setArgument('password', $customer['password']);
-				foreach ($this->planLimits($plan) as $k => $v) {
+				foreach ($this->planLimits($plan, $customer) as $k => $v) {
 					$setRequest->setArgument($k, $v);
 				}
 				$this->checked($client->sendSync($setRequest));
@@ -146,10 +150,12 @@ class MikrotikHotspot
 			} else {
 				// a missing user only is made, and nothing is removed (the add is refused if one appeared meanwhile)
 				$isExp = ORM::for_table('tbl_plans')->select("id")->where('plan_expired', $plan['id'])->find_one();
+				// the data limit is worked out before any session is ended: a lookup that fails leaves them as they are
+				$dataLimit = $this->bytesLimit($plan, $customer);
 				if ($isExp) {
 					$this->removeHotspotActiveUser($client, $customer['username']);
 				}
-				$this->addHotspotUserChecked($client, $plan, $customer);
+				$this->addHotspotUserChecked($client, $plan, $customer, $dataLimit);
 			}
 		}
 	}
@@ -225,7 +231,7 @@ class MikrotikHotspot
         $set->setArgument('numbers', $id);
         $set->setArgument('profile', $p['name_plan']);
         $set->setArgument('password', $customer['password']); // the saved password, as a user added in the branch above gets
-        foreach ($this->planLimits($p) as $k => $v) {
+        foreach ($this->planLimits($p, $customer) as $k => $v) {
             $set->setArgument($k, $v);
         }
         if (($err = RouterApi::error($client->sendSync($set))) !== null) {
@@ -646,7 +652,8 @@ class MikrotikHotspot
         );
     }
 
-    function addHotspotUser($client, $plan, $customer)
+    /** $dataLimit: the limit-bytes-total already worked out (add_customer(), before it removed the old user); false works it out here */
+    function addHotspotUser($client, $plan, $customer, $dataLimit = false)
     {
         global $_app_stage;
         if ($_app_stage == 'Demo') {
@@ -664,7 +671,7 @@ class MikrotikHotspot
         if (($timelimit = $this->uptimeLimit($plan)) !== null) {
             $addRequest->setArgument('limit-uptime', $timelimit);
         }
-        if (($datalimit = $this->bytesLimit($plan)) !== null) {
+        if (($datalimit = $dataLimit !== false ? $dataLimit : $this->bytesLimit($plan, $customer)) !== null) {
             $addRequest->setArgument('limit-bytes-total', $datalimit);
         }
         // a refused add is thrown in every mode: add_customer() removes the old user first, so a rejected add must not read as done
@@ -681,13 +688,13 @@ class MikrotikHotspot
      * addHotspotUser() with the router's refusal thrown (a user of that name already there, say), whether or not a sync runs.
      * Nothing is removed first, unlike add_customer().
      */
-    function addHotspotUserChecked($client, $plan, $customer)
+    function addHotspotUserChecked($client, $plan, $customer, $dataLimit = false)
     {
         $this->assertLimitType($plan); // a Limited plan with no valid limit type would be made as unlimited: refused before the router is touched
         $was = $this->strict;
         $this->strict = true;
         try {
-            $this->addHotspotUser($client, $plan, $customer);
+            $this->addHotspotUser($client, $plan, $customer, $dataLimit);
         } finally {
             $this->strict = $was;
         }
