@@ -293,11 +293,16 @@ function filter_hook($action, $value, $args = []){
  * the customer_data_limit hook (a plugin that sells extra data, say, raises it by what the customer bought). Each
  * plugin is given the last valid limit; an answer that is not a whole number of bytes above zero is ignored, and the limit
  * before it is kept. A plugin that throws stops the write (the caller reports it), so nothing is written with a limit missing.
+ * @return string|null the limit in bytes as a string of digits; null when $bytes is null (the plan has no data limit). With no
+ *                     customer the plan's own limit is returned (as a string) and no plugin is asked
  */
 function customer_data_limit($bytes, $customer, $plan, $device){
     global $hook_registered;
-    if ($bytes === null || empty($customer)) {
-        return $bytes;
+    if ($bytes === null) {
+        return null;
+    }
+    if (empty($customer)) {
+        return (string) $bytes;
     }
     $limit = (string) $bytes;
     $args = ['customer' => $customer, 'plan' => $plan, 'device' => $device];
