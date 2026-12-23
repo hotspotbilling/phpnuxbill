@@ -185,7 +185,7 @@
     </div>
 </div>
 <script src="{$app_url}/ui/ui/scripts/jquery.min.js"></script>
-{if $online_check}<script src="{$app_url}/ui/ui/scripts/customer-online.js?2026.12.10d" defer></script>{/if}
+{if $online_check}<script src="{$app_url}/ui/ui/scripts/customer-online.js?2026.12.22" defer></script>{/if}
 
 <script>
     document.addEventListener('DOMContentLoaded', function () {

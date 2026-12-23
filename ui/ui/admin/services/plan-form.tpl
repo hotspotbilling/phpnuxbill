@@ -180,6 +180,140 @@
                 </div>
             </section>
 
+            {* fair usage policy (Fup): Hotspot and PPPoE; the cron enforces it every run *}
+            {if $nf_kind != 'vpn'}
+            {if isset($fup) && $fup}{$fm = $fup['tiers'][0]}{$fn = $fup['night']}{else}{$fm = []}{$fn = []}{/if}
+            <section class="ls-card nf-fup">
+                <header class="st-card-head">
+                    <div>
+                        <h3><i class="fa fa-sliders" aria-hidden="true"></i> {Lang::T('Fair Usage Policy')}</h3>
+                        <small>{Lang::T('Lower the speed once a customer has used a set amount of data in the package period.')}</small>
+                    </div>
+                </header>
+                <div class="st-card-body">
+                    <label class="nf-check">
+                        <input type="checkbox" name="fup_enabled" value="1" {if $fm}checked{/if} data-fup-toggle="#nfFup">
+                        <span>{Lang::T('Enable Fair Usage Policy (FUP)')}</span>
+                    </label>
+                    <div id="nfFup" class="nf-fup__body" {if !$fm}hidden{/if}>
+                        <div class="nf__row nf__row--3">
+                            <div class="nf__field">
+                                <label class="nf__label" for="fup_threshold">{Lang::T('FUP Threshold')}</label>
+                                <div class="nf-pair nf-pair--sm">
+                                    <input type="number" class="form-control" id="fup_threshold" name="fup_threshold" min="0" step="any" placeholder="50"
+                                        value="{$fm['t']|default:''|escape}" data-fup-req>
+                                    <select class="form-control" name="fup_threshold_unit">
+                                        <option value="GB" {if ($fm['tu']|default:'GB') == 'GB'}selected{/if}>GB</option>
+                                        <option value="MB" {if ($fm['tu']|default:'') == 'MB'}selected{/if}>MB</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="nf__field">
+                                <label class="nf__label" for="fup_down">{Lang::T('FUP Download Speed')}</label>
+                                <div class="nf-pair nf-pair--sm">
+                                    <input type="number" class="form-control" id="fup_down" name="fup_down" min="0" step="any" placeholder="2"
+                                        value="{$fm['d']|default:''|escape}" data-fup-req>
+                                    <select class="form-control" name="fup_down_unit">
+                                        <option value="Mbps" {if ($fm['du']|default:'Mbps') == 'Mbps'}selected{/if}>Mbps</option>
+                                        <option value="Kbps" {if ($fm['du']|default:'') == 'Kbps'}selected{/if}>Kbps</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="nf__field">
+                                <label class="nf__label" for="fup_up">{Lang::T('FUP Upload Speed')}</label>
+                                <div class="nf-pair nf-pair--sm">
+                                    <input type="number" class="form-control" id="fup_up" name="fup_up" min="0" step="any" placeholder="1"
+                                        value="{$fm['u']|default:''|escape}" data-fup-req>
+                                    <select class="form-control" name="fup_up_unit">
+                                        <option value="Mbps" {if ($fm['uu']|default:'Mbps') == 'Mbps'}selected{/if}>Mbps</option>
+                                        <option value="Kbps" {if ($fm['uu']|default:'') == 'Kbps'}selected{/if}>Kbps</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                        <p class="nf__hint nf__hint--tight">{Lang::T('Usage is counted every 5 minutes (each cron run). The speed goes back to the package speed when the package is renewed.')}</p>
+
+                        {* further steps *}
+                        <div class="nf-fup__box">
+                            <div class="nf-fup__head">
+                                <div>
+                                    <b><i class="fa fa-signal" aria-hidden="true"></i> {Lang::T('More FUP tiers')}</b> <small>{Lang::T('Optional')}</small>
+                                    <p class="nf__hint">{Lang::T('Lower the speed again as more data is used. Each tier needs a higher threshold than the one before.')}</p>
+                                </div>
+                                <button type="button" class="ls-btn ls-btn--sm" data-fup-add><i class="fa fa-plus" aria-hidden="true"></i> {Lang::T('Add Tier')}</button>
+                            </div>
+                            <div class="nf-fup__labels" data-fup-labels aria-hidden="true"><span>{Lang::T('Tier name')}</span><span>{Lang::T('Threshold')}</span><span>{Lang::T('Download Speed')}</span><span>{Lang::T('Upload Speed')}</span><span></span></div>
+                            <div class="nf-fup__tiers" data-fup-tiers>
+                                {if isset($fup) && $fup}
+                                {foreach $fup['tiers'] as $i => $t}{if $i > 0}
+                                <div class="nf-fup__tier" data-fup-tier>
+                                    <input type="text" class="form-control" name="fup_tier_name[]" maxlength="40" placeholder="{Lang::T('Tier name')}" aria-label="{Lang::T('Tier name')}" value="{$t['name']|escape}">
+                                    <div class="nf-fup__unit"><input type="number" class="form-control" name="fup_tier_threshold[]" min="0" step="any" placeholder="100" aria-label="{Lang::T('Threshold')} (GB)" value="{$t['t']|escape}" required><span>GB</span></div>
+                                    <div class="nf-pair nf-pair--sm"><input type="number" class="form-control" name="fup_tier_down[]" min="0" step="any" placeholder="1" aria-label="{Lang::T('Download Speed')}" value="{$t['d']|escape}" required>
+                                        <select class="form-control" name="fup_tier_down_unit[]" aria-label="{Lang::T('Unit')}"><option value="Mbps" {if $t['du'] == 'Mbps'}selected{/if}>Mbps</option><option value="Kbps" {if $t['du'] == 'Kbps'}selected{/if}>Kbps</option></select></div>
+                                    <div class="nf-pair nf-pair--sm"><input type="number" class="form-control" name="fup_tier_up[]" min="0" step="any" placeholder="512" aria-label="{Lang::T('Upload Speed')}" value="{$t['u']|escape}" required>
+                                        <select class="form-control" name="fup_tier_up_unit[]" aria-label="{Lang::T('Unit')}"><option value="Mbps" {if $t['uu'] == 'Mbps'}selected{/if}>Mbps</option><option value="Kbps" {if $t['uu'] == 'Kbps'}selected{/if}>Kbps</option></select></div>
+                                    <button type="button" class="ls-btn ls-btn--sm ls-btn--icon ls-btn--danger" data-fup-remove title="{Lang::T('Remove')}" aria-label="{Lang::T('Remove')}"><i class="fa fa-trash" aria-hidden="true"></i></button>
+                                </div>
+                                {/if}{/foreach}
+                                {/if}
+                            </div>
+                        </div>
+
+                        {* off-peak window *}
+                        <div class="nf-fup__box">
+                            <label class="nf-check nf-check--plain">
+                                <input type="checkbox" name="fup_night" value="1" {if $fn['on']|default:0}checked{/if} data-fup-toggle="#nfFupNight">
+                                <span><i class="fa fa-moon-o" aria-hidden="true"></i> {Lang::T('Off-peak window')} <small>{Lang::T('A daily time window with a different speed, and traffic that can be left uncounted')}</small></span>
+                            </label>
+                            <div id="nfFupNight" {if !($fn['on']|default:0)}hidden{/if}>
+                                <div class="nf__row nf__row--3">
+                                    <div class="nf__field">
+                                        <label class="nf__label" for="fup_night_start">{Lang::T('Start Time')}</label>
+                                        <input type="time" class="form-control" id="fup_night_start" name="fup_night_start" value="{$fn['start']|default:'23:00'|escape}">
+                                    </div>
+                                    <div class="nf__field">
+                                        <label class="nf__label" for="fup_night_end">{Lang::T('End Time')}</label>
+                                        <input type="time" class="form-control" id="fup_night_end" name="fup_night_end" value="{$fn['end']|default:'06:00'|escape}">
+                                    </div>
+                                    <div class="nf__field">
+                                        <label class="nf__label" for="fup_night_multiplier">{Lang::T('Speed Multiplier')}</label>
+                                        <input type="number" class="form-control" id="fup_night_multiplier" name="fup_night_multiplier" min="0.1" max="10" step="0.1"
+                                            value="{$fn['mult']|default:1|escape}">
+                                    </div>
+                                </div>
+                                <p class="nf__hint nf__hint--tight">{Lang::T('1 keeps the speed; 2 doubles it in the window. It applies to the speed the customer is on (package or FUP).')}</p>
+                                <label class="nf-check nf-check--plain">
+                                    <input type="checkbox" name="fup_night_free" value="1" {if $fn['free']|default:0}checked{/if} data-fup-toggle="#nfFupScope">
+                                    <span>{Lang::T('100% unmetered: traffic in the window is not counted')}</span>
+                                </label>
+                                <div id="nfFupScope" class="nf__field" {if !($fn['free']|default:0)}hidden{/if}>
+                                    <span class="nf__label">{Lang::T('Not counted towards')}</span>
+                                    <div class="nf-seg" role="radiogroup" aria-label="{Lang::T('Not counted towards')}">
+                                        <label><input type="radio" name="fup_night_scope" value="fup" {if ($fn['scope']|default:'fup') != 'all'}checked{/if}> <span>{Lang::T('FUP thresholds only')}</span></label>
+                                        <label><input type="radio" name="fup_night_scope" value="all" {if ($fn['scope']|default:'') == 'all'}checked{/if}> <span>{Lang::T('FUP and the data limit')}</span></label>
+                                    </div>
+                                    <p class="nf__hint">{Lang::T('FUP thresholds only: night use never slows the customer down, but still uses up a limited package. FUP and the data limit: night use is free entirely; the data limit is raised by it, and an open session gets the new limit at its next login.')}</p>
+                                </div>
+                            </div>
+                        </div>
+                        <p class="nf__hint">{Lang::T('RADIUS packages: the open session gets the new speed at once (the router must accept RADIUS incoming requests). MikroTik API packages: the session is restarted to apply it (PPPoE dials again at once; a hotspot user signs in again).')}</p>
+                    </div>
+                </div>
+            </section>
+            <template id="nfFupTier">
+                <div class="nf-fup__tier" data-fup-tier>
+                    <input type="text" class="form-control" name="fup_tier_name[]" maxlength="40" placeholder="{Lang::T('Tier name')}" aria-label="{Lang::T('Tier name')}">
+                    <div class="nf-fup__unit"><input type="number" class="form-control" name="fup_tier_threshold[]" min="0" step="any" placeholder="100" aria-label="{Lang::T('Threshold')} (GB)" required><span>GB</span></div>
+                    <div class="nf-pair nf-pair--sm"><input type="number" class="form-control" name="fup_tier_down[]" min="0" step="any" placeholder="1" aria-label="{Lang::T('Download Speed')}" required>
+                        <select class="form-control" name="fup_tier_down_unit[]" aria-label="{Lang::T('Unit')}"><option value="Mbps">Mbps</option><option value="Kbps">Kbps</option></select></div>
+                    <div class="nf-pair nf-pair--sm"><input type="number" class="form-control" name="fup_tier_up[]" min="0" step="any" placeholder="512" aria-label="{Lang::T('Upload Speed')}" required>
+                        <select class="form-control" name="fup_tier_up_unit[]" aria-label="{Lang::T('Unit')}"><option value="Mbps">Mbps</option><option value="Kbps" selected>Kbps</option></select></div>
+                    <button type="button" class="ls-btn ls-btn--sm ls-btn--icon ls-btn--danger" data-fup-remove title="{Lang::T('Remove')}" aria-label="{Lang::T('Remove')}"><i class="fa fa-trash" aria-hidden="true"></i></button>
+                </div>
+            </template>
+            {/if}
+
             {* price and validity *}
             <section class="ls-card">
                 <header class="st-card-head">
@@ -456,6 +590,68 @@
     if (window.jQuery) jQuery('#id_bw').on('change', sum); // select2 fires jQuery's change
     limits();
     sum();
+})();
+</script>
+{/literal}
+
+<style>
+    .nf-fup__body > * + * { margin-top: 14px; }
+    .nf-fup__box { border: 1px solid var(--ls-line); border-radius: 10px; padding: 14px; }
+    .nf-fup__box > * + * { margin-top: 12px; }
+    .nf-fup__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .nf-fup__head b { font-size: 13px; color: var(--ls-ink); }
+    .nf-fup__head small { color: var(--ls-muted); }
+    .nf-fup__head .nf__hint { margin-top: 2px; }
+    .nf-fup__tiers > * + * { margin-top: 8px; }
+    #nfFupNight > * + * { margin-top: 12px; }
+    #nfFupNight > .nf__hint--tight { margin-top: 6px; }
+    .nf-fup__tier, .nf-fup__labels { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .8fr) minmax(0, 1.2fr) minmax(0, 1.2fr) 34px; gap: 8px; align-items: center; }
+    .nf-fup__labels { font-size: 11px; font-weight: 600; color: var(--ls-muted); }
+    .nf-fup__unit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; font-size: 12px; color: var(--ls-muted); }
+    .nf-pair--sm { grid-template-columns: minmax(0, 1fr) minmax(0, 92px); }
+    .nf-check.nf-check--plain { height: auto; padding: 0; border: 0; align-items: flex-start; }
+    .nf-check.nf-check--plain small { display: block; font-weight: 400; color: var(--ls-muted); }
+    @media (max-width: 760px) {
+        .nf-fup__labels { display: none; }
+        .nf-fup__tier { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 8px; border-bottom: 1px dashed var(--ls-line); }
+        .nf-fup__tier > button { justify-self: end; }
+    }
+</style>
+{literal}
+<script>
+// Fair Usage Policy section: a part switched off has its fields disabled (not sent, not checked), tiers added and removed here
+(function () {
+    var form = document.querySelector('form.nf-plan');
+    var tiers = form && form.querySelector('[data-fup-tiers]');
+    if (!tiers) return;
+    var sync = function () {
+        form.querySelectorAll('[data-fup-toggle]').forEach(function (box) {
+            var part = form.querySelector(box.getAttribute('data-fup-toggle'));
+            var on = box.checked && !box.disabled;
+            part.hidden = !on;
+            part.querySelectorAll('input, select').forEach(function (f) {
+                if (f.hasAttribute('data-fup-toggle')) { f.disabled = !on; return; }
+                // a field inside a part that is off, or inside one whose parent part is off
+                f.disabled = !on || !!f.closest('[hidden]');
+            });
+        });
+        form.querySelectorAll('[data-fup-req]').forEach(function (f) { f.required = !f.disabled; });
+        form.querySelector('[data-fup-labels]').hidden = !tiers.querySelector('[data-fup-tier]');
+    };
+    form.querySelectorAll('[data-fup-toggle]').forEach(function (box) { box.addEventListener('change', sync); });
+    form.querySelector('[data-fup-add]').addEventListener('click', function () {
+        tiers.appendChild(document.getElementById('nfFupTier').content.cloneNode(true));
+        var rows = tiers.querySelectorAll('[data-fup-tier]');
+        var name = rows[rows.length - 1].querySelector('input[name="fup_tier_name[]"]');
+        name.value = 'Tier ' + rows.length;
+        name.focus();
+        sync();
+    });
+    tiers.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-fup-remove]');
+        if (b) { b.closest('[data-fup-tier]').remove(); sync(); }
+    });
+    sync();
 })();
 </script>
 {/literal}

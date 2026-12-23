@@ -90,7 +90,11 @@ $planSave = function ($d) {
 // The note also says which name it was made for (__target) and the router's .id of the profile that save renamed or made (__pid,
 // from the device's planWrite) and the router it is on (__router): Package::renameAuthorized() lets a retry update a profile already
 // under the new name only when it is that very profile. $save false (Sync): the plan is not saved, only the device and the note are brought up to date.
-$planUpdateDevice = function ($d, $old, $save = true) use ($planSave) {
+// $planCommitted: set once the plan row is saved and committed (also when the device call then fails), so what is saved with the
+// plan (its Fair Usage Policy) follows it only then
+$planCommitted = false;
+$planUpdateDevice = function ($d, $old, $save = true) use ($planSave, &$planCommitted) {
+    $planCommitted = false;
     $key = 'plan_rename_pending_' . (int) $d['id'];
     $note = ORM::for_table('tbl_appconfig')->where('setting', $key)->find_one();
     $from = $old;
@@ -207,6 +211,7 @@ $planUpdateDevice = function ($d, $old, $save = true) use ($planSave) {
             if ($own) {
                 $db->commit();
             }
+            $planCommitted = $save && $own; // (in a caller's transaction it is the caller's commit that decides)
         } catch (Throwable $w) {
             if ($own && $db->inTransaction()) {
                 $db->rollBack();
@@ -231,6 +236,7 @@ $planUpdateDevice = function ($d, $old, $save = true) use ($planSave) {
             $note->save();
         }
         $planSave($d);
+        $planCommitted = true;
     }
     if ($note) {
         $note->delete();
@@ -470,6 +476,7 @@ switch ($action) {
                 $exps = ORM::for_table('tbl_plans')->selects('id', 'name_plan')->where('type', 'Hotspot')->where("routers", $d['routers'])->findArray();
             }
             $ui->assign('exps', $exps);
+            $ui->assign('fup', Fup::forPlan($d['id']));
             run_hook('view_edit_plan'); #HOOK
             $ui->display('admin/hotspot/edit.tpl');
         } else {
@@ -564,6 +571,11 @@ switch ($action) {
         }
 
         run_hook('add_plan'); #HOOK
+        // Fair Usage Policy (Fup): checked with the rest of the form, saved once the plan is
+        [$fupCfg, $fupErr] = Fup::fromPost();
+        if ($fupErr !== '') {
+            $msg .= $fupErr . '<br>';
+        }
 
         if ($msg == '') {
             // Create new plan
@@ -608,6 +620,7 @@ switch ($action) {
             // the router chosen is checked by its id too (router_id), under the lock: a name reused by another router meanwhile is refused
             $planRouterLock($d, getUrl('services/add'), _post('router_id'));
             $d->save();
+            Fup::save($d->id(), $fupCfg);
 
             $dvc = Package::getDevice($d);
             if ($_app_stage != 'demo') {
@@ -692,6 +705,11 @@ switch ($action) {
         }
 
         run_hook('edit_plan'); #HOOK
+        // Fair Usage Policy (Fup): checked with the rest of the form, saved once the plan is
+        [$fupCfg, $fupErr] = Fup::fromPost();
+        if ($fupErr !== '') {
+            $msg .= $fupErr . '<br>';
+        }
         if ($msg == '') {
             $b = ORM::for_table('tbl_bandwidth')->where('id', $id_bw)->find_one();
             if ($b['rate_down_unit'] == 'Kbps') {
@@ -758,8 +776,16 @@ switch ($action) {
                 } else {
                     $planSave($d);
                 }
+                // with the plan's other fields, under the same lock (not reached when the router refused the change)
+                $fupSaved = true;
+                Fup::save($d['id'], $fupCfg);
             } catch (Throwable $e) {
                 if ((int) $e->getCode() !== 409) {
+                    // the device call failed otherwise: the plan was saved all the same ($planUpdateDevice), and its policy is saved
+                    // with it, but only when the plan's save was committed
+                    if (empty($fupSaved) && $planCommitted) {
+                        Fup::save($d['id'], $fupCfg);
+                    }
                     throw $e;
                 }
                 $planRename409 = $e->getMessage(); // the router refused the new name: the whole edit was rejected
@@ -910,6 +936,7 @@ switch ($action) {
                 $exps = ORM::for_table('tbl_plans')->selects('id', 'name_plan')->where('type', 'PPPOE')->where("routers", $d['routers'])->findArray();
             }
             $ui->assign('exps', $exps);
+            $ui->assign('fup', Fup::forPlan($d['id']));
             run_hook('view_edit_ppoe'); #HOOK
             $ui->display('admin/pppoe/edit.tpl');
         } else {
@@ -999,6 +1026,11 @@ switch ($action) {
             $msg .= Lang::T('Name Plan Already Exist') . '<br>';
         }
         run_hook('add_ppoe'); #HOOK
+        // Fair Usage Policy (Fup): checked with the rest of the form, saved once the plan is
+        [$fupCfg, $fupErr] = Fup::fromPost();
+        if ($fupErr !== '') {
+            $msg .= $fupErr . '<br>';
+        }
         if ($msg == '') {
             $b = ORM::for_table('tbl_bandwidth')->where('id', $id_bw)->find_one();
             if ($b['rate_down_unit'] == 'Kbps') {
@@ -1053,6 +1085,7 @@ switch ($action) {
             // the router chosen is checked by its id too (router_id), under the lock: a name reused by another router meanwhile is refused
             $planRouterLock($d, getUrl('services/pppoe-add'), _post('router_id'));
             $d->save();
+            Fup::save($d->id(), $fupCfg);
 
             $dvc = Package::getDevice($d);
             if ($_app_stage != 'demo') {
@@ -1136,6 +1169,11 @@ switch ($action) {
             $msg .= Lang::T('Data Not Found') . '<br>';
         }
         run_hook('edit_ppoe'); #HOOK
+        // Fair Usage Policy (Fup): checked with the rest of the form, saved once the plan is
+        [$fupCfg, $fupErr] = Fup::fromPost();
+        if ($fupErr !== '') {
+            $msg .= $fupErr . '<br>';
+        }
         if ($msg == '') {
             $b = ORM::for_table('tbl_bandwidth')->where('id', $id_bw)->find_one();
             if ($b['rate_down_unit'] == 'Kbps') {
@@ -1195,8 +1233,16 @@ switch ($action) {
                 } else {
                     $planSave($d);
                 }
+                // with the plan's other fields, under the same lock (not reached when the router refused the change)
+                $fupSaved = true;
+                Fup::save($d['id'], $fupCfg);
             } catch (Throwable $e) {
                 if ((int) $e->getCode() !== 409) {
+                    // the device call failed otherwise: the plan was saved all the same ($planUpdateDevice), and its policy is saved
+                    // with it, but only when the plan's save was committed
+                    if (empty($fupSaved) && $planCommitted) {
+                        Fup::save($d['id'], $fupCfg);
+                    }
                     throw $e;
                 }
                 $planRename409 = $e->getMessage(); // the router refused the new name: the whole edit was rejected

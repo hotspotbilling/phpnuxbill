@@ -28,6 +28,12 @@
     function show(states) {
         Object.keys(states).forEach(function (id) {
             var s = states[id];
+            // the active customers list: a plan's Disconnect button is shown only while it is online
+            if (mode === 'recharges') {
+                Array.prototype.forEach.call(document.querySelectorAll('[data-disconnect="' + id + '"]'), function (btn) {
+                    btn.style.display = s && s.state === 'online' ? '' : 'none';
+                });
+            }
             (byId[id] || []).forEach(function (el) {
                 if (s && s.html) {
                     el.innerHTML = s.html; // made and escaped by the server (autoload_online_badge)

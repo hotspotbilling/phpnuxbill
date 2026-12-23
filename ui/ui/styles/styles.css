@@ -15376,6 +15376,27 @@ body .nf .nf__money .form-control:not(#filterNavigateMenu) {
 .nf select.form-control {
   width: 100%;
 }
+/* the drop-downs of these forms (and of the customer forms and the list filter bars) draw their own arrow, with room kept for
+   it: the browser's sits on the edge of a narrow one (a unit list) and looks different in each browser and theme. A list box
+   (multiple, size) keeps the browser's look */
+body .nf select.form-control:not([multiple]):not([size]):not(#filterNavigateMenu),
+body .edit-form-card select.form-control:not([multiple]):not([size]):not(#filterNavigateMenu),
+body .ls-field select:not([multiple]):not([size]):not(#filterNavigateMenu) {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  padding-right: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  background-size: 12px 12px;
+  text-overflow: ellipsis;
+}
+body.dark-mode .nf select.form-control:not([multiple]):not([size]):not(#filterNavigateMenu),
+body.dark-mode .edit-form-card select.form-control:not([multiple]):not([size]):not(#filterNavigateMenu),
+body.dark-mode .ls-field select:not([multiple]):not([size]):not(#filterNavigateMenu) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
 .nf__secret {
   position: relative;
 }
@@ -15498,6 +15519,40 @@ body .nf .nf__money .form-control:not(#filterNavigateMenu) {
 }
 .nf .select2-container {
   width: 100% !important;
+}
+/* a searchable list (select2) gets the same arrow as the other drop-downs instead of select2's filled triangle */
+body .nf .select2-selection__arrow b {
+  display: none;
+}
+body .nf .select2-selection__arrow {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat center / 12px 12px;
+}
+body.dark-mode .nf .select2-selection__arrow {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+/* high contrast (forced colours): the drawn arrows are grey pictures the system colours do not reach, so the browser's own arrow
+   and select2's triangle come back */
+@media (forced-colors: active) {
+  /* (with the dark-mode selectors too: those rules are more specific, and would bring the drawn arrow back) */
+  body .nf select.form-control:not([multiple]):not([size]):not(#filterNavigateMenu),
+  body .edit-form-card select.form-control:not([multiple]):not([size]):not(#filterNavigateMenu),
+  body .ls-field select:not([multiple]):not([size]):not(#filterNavigateMenu),
+  body.dark-mode .nf select.form-control:not([multiple]):not([size]):not(#filterNavigateMenu),
+  body.dark-mode .edit-form-card select.form-control:not([multiple]):not([size]):not(#filterNavigateMenu),
+  body.dark-mode .ls-field select:not([multiple]):not([size]):not(#filterNavigateMenu) {
+    -webkit-appearance: auto;
+    -moz-appearance: auto;
+    appearance: auto;
+    background-image: none;
+    padding-right: 12px;
+  }
+  body .nf .select2-selection__arrow,
+  body.dark-mode .nf .select2-selection__arrow {
+    background: none;
+  }
+  body .nf .select2-selection__arrow b {
+    display: block;
+  }
 }
 /* IP pool and port pool forms (admin/pool/form.tpl, admin/port/form.tpl): what the range gives, worked out as it is typed */
 .nf__calc {

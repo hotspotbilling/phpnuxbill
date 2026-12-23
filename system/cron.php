@@ -562,6 +562,15 @@ try {
     echo "RADIUS REST sessions: " . ($isCli ? $e->getMessage() : htmlspecialchars($e->getMessage(), ENT_QUOTES)) . "\n";
 }
 
+// Fair Usage Policy (Fup): each active plan that has one is counted and given the speed of the step it has reached
+try {
+    Fup::run(function ($line) use ($isCli) {
+        echo "FUP: " . ($isCli ? $line : htmlspecialchars($line, ENT_QUOTES)) . "\n";
+    });
+} catch (Throwable $e) {
+    echo "FUP: " . ($isCli ? $e->getMessage() : htmlspecialchars($e->getMessage(), ENT_QUOTES)) . "\n";
+}
+
 if ($config['router_check']) {
     // the alert emails are sent when the run ends: SMTP has no overall time limit (minutes for each step), so a stalled mail
     // server must not hold up the router history and the nightly backups that run after this. Never throws.

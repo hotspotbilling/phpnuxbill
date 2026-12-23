@@ -495,5 +495,8 @@
     "PREPARE stmt FROM @s;",
     "EXECUTE stmt;",
     "DEALLOCATE PREPARE stmt;"
+  ],
+  "2026.12.22": [
+    "CREATE TABLE IF NOT EXISTS `tbl_fup` (`recharge_id` int NOT NULL, `plan_id` int NOT NULL DEFAULT 0, `username` varchar(191) NOT NULL DEFAULT '', `period` varchar(32) NOT NULL DEFAULT '', `used` bigint unsigned NOT NULL DEFAULT 0, `offpeak` bigint unsigned NOT NULL DEFAULT 0, `last_raw` bigint unsigned NOT NULL DEFAULT 0, `session` varchar(64) NOT NULL DEFAULT '', `step` tinyint unsigned NOT NULL DEFAULT 0, `applied` varchar(64) NOT NULL DEFAULT '', `updated_at` datetime DEFAULT NULL, PRIMARY KEY (`recharge_id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;"
   ]
 }

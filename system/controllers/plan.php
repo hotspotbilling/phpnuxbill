@@ -465,7 +465,9 @@ switch ($action) {
                 r2(getUrl('plan/list'), 'e', Lang::T('This plan was changed meanwhile. Open the list again.'));
             }
             $p = ORM::for_table('tbl_plans')->find_one($d['plan_id']);
-            $c = User::_info($d['customer_id']);
+            // a voucher-only recharge (customer ID 0) has no customer row: its account is the voucher code, as Sync sends it.
+            // Read straight from the table, not through User::_info(), which takes ID 0 as "the customer signed in to this browser"
+            $c = (int) $d['customer_id'] === 0 ? Package::voucherCustomer($d) : ORM::for_table('tbl_customers')->find_one($d['customer_id']);
             $dvc = Package::getDevice($p);
             // (a recharge whose plan no longer exists has no device to take it off, as the customer delete does: only the row goes)
             if ($_app_stage != 'Demo' && $p) {
@@ -532,6 +534,74 @@ switch ($action) {
             _log('[' . $admin['username'] . ']: ' . 'Delete Plan for Customer ' . $c['username'] . '  [' . $in['plan_name'] . '][' . Lang::moneyFormat($in['price']) . ']', $admin['user_type'], $admin['id']);
             r2(getUrl('plan/list'), 's', Lang::T('Data Deleted Successfully'));
         }
+        break;
+
+    case 'disconnect':
+        // ends an active plan's session on its router now (answered in JSON for the list's button); the plan stays as it is, so
+        // the customer or voucher can sign in again at once
+        $say = function ($ok, $msg) {
+            header('Content-Type: application/json');
+            die(json_encode(['ok' => $ok, 'message' => $msg]));
+        };
+        if (!in_array($admin['user_type'], ['SuperAdmin', 'Admin'])) {
+            $say(false, Lang::T('You do not have permission to access this page'));
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !Csrf::check(_post('csrf_token'))) {
+            $say(false, Lang::T('Invalid or Expired CSRF Token') . '. ' . Lang::T('Refresh the page and try again.'));
+        }
+        $d = ORM::for_table('tbl_user_recharges')->find_one((int) _post('id'));
+        if (!$d || $d['status'] !== 'on') {
+            $say(false, Lang::T('This plan is not active.'));
+        }
+        $p = ORM::for_table('tbl_plans')->find_one($d['plan_id']);
+        $c = (int) $d['customer_id'] === 0 ? Package::voucherCustomer($d) : ORM::for_table('tbl_customers')->find_one($d['customer_id']);
+        if (!$p || !$c) {
+            $say(false, Lang::T('Data Not Found'));
+        }
+        if ($_app_stage == 'Demo') {
+            $say(false, Lang::T('Disabled in demo mode'));
+        }
+        $dvc = Package::getDevice($p);
+        if (!file_exists($dvc)) {
+            $say(false, Lang::T('Devices Not Found') . ': ' . (string) $p['device']);
+        }
+        require_once $dvc;
+        $device = new $p['device'];
+        $who = (string) $c['username'];
+        try {
+            if (method_exists($device, 'disconnectCustomer')) {
+                // RADIUS: a Disconnect-Request to the router the open session is on; its reply says whether the router ended it
+                $replies = (array) $device->disconnectCustomer($who);
+                if (!$replies) {
+                    $say(false, $who . ': ' . Lang::T('no open RADIUS session was found, so there is nothing to disconnect.'));
+                }
+                // one reply per open session: each must be ended (radclient prints "Expected Disconnect-ACK got Disconnect-NAK" for a
+                // refusal: only a received ACK counts)
+                $failed = array_values(array_filter($replies, function ($one) {
+                    return strpos((string) $one, 'Received Disconnect-ACK') === false;
+                }));
+                if ($failed) {
+                    $all = implode("\n", $failed);
+                    $why = preg_match('/Error-Cause = (\S+)/', $all, $m) ? $m[1] : (stripos($all, 'No reply') !== false ? Lang::T('no reply from the router') : Lang::T('no answer'));
+                    $partly = count($failed) < count($replies);
+                    _log('[' . $admin['username'] . ']: Disconnect of ' . $who . ' was refused for ' . count($failed) . ' of ' . count($replies) . ' sessions: ' . $why, $admin['user_type'], $admin['id']);
+                    $say(false, $who . ': ' . ($partly
+                        ? sprintf(Lang::T('%d of its %d sessions were not disconnected'), count($failed), count($replies))
+                        : Lang::T('the router did not disconnect it')) . ' (' . $why . '). '
+                        . Lang::T('Check that the router accepts RADIUS disconnects (/radius incoming set accept=yes) from this server.'));
+                }
+            } elseif (in_array((string) $p['device'], ['Voucher', 'RadiusRest', 'Dummy'], true) || !method_exists($device, 'disconnect_customer')) {
+                // (these have no session of their own to end: their disconnect_customer() does nothing)
+                $say(false, Lang::T('This plan\'s device cannot disconnect a session.'));
+            } else {
+                // a router device (Mikrotik API): the session is removed on the router this recharge is on
+                $device->disconnect_customer($c, $d['routers']);
+            }
+        } catch (Throwable $e) {
+            $say(false, $who . ': ' . $e->getMessage());
+        }
+        _log('[' . $admin['username'] . ']: Disconnected ' . $who . ' [' . $d['namebp'] . ']', $admin['user_type'], $admin['id']);
+        $say(true, $who . ': ' . Lang::T('disconnected. They can sign in again at once.'));
         break;
 
     case 'edit-post':
@@ -2315,6 +2385,10 @@ switch ($action) {
         $d = Paginator::findMany($query, ['search' => $search], 25, $append_url);
         run_hook('view_list_billing'); #HOOK
         $ui->assign('d', $d);
+        // the Fair Usage Policy step each plan on the page is on (Fup), shown beside its name
+        $ui->assign('fup_states', Fup::states(array_map(function ($x) {
+            return $x['id'];
+        }, is_array($d) ? $d : iterator_to_array($d))));
         $ui->assign('online_check', $onlineCheck);
         $ui->assign('status', $status);
         $ui->display('admin/plan/active.tpl');

@@ -533,6 +533,9 @@ class Radius
         if ($this->customerUpsert($customer, $plan)) {
             // the plan's group and the expiry are what the account is provisioned by: a refused write of either is reported (false)
             $saved = true;
+            // a Fair Usage Policy group (fup_*, Fup) is not the plan's: the plan starts at its own speed, and the cron gives the step
+            // back if this period has reached one
+            $this->getTableUserPackage()->where_equal('username', $customer['username'])->where_like('groupname', 'fup\\_%')->delete_many();
             $p = $this->getTableUserPackage()->where_equal('username', $customer['username'])->findOne();
             if ($p) {
                 // if exists
@@ -884,31 +887,77 @@ class Radius
 
     public function disconnectCustomer($username)
     {
+        return $this->toSession($username, 'disconnect');
+    }
+
+    /**
+     * Change the speed of the account's open sessions (a CoA-Request with Mikrotik-Rate-Limit to each), without ending them: the
+     * Fair Usage Policy (Fup) uses it. true: every session's router took it; false: one refused or did not answer; null: no open
+     * session.
+     */
+    public function coaRate($username, $rate)
+    {
+        $res = $this->toSession($username, 'coa', ', Mikrotik-Rate-Limit = "' . addcslashes((string) $rate, "\"\\") . '"');
+        if (!$res) {
+            return null;
+        }
+        foreach ($res as $one) {
+            if (strpos($one, 'Received CoA-ACK') === false) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Send radclient $command (disconnect or coa), with $extra pairs, to the NAS of each of the account's open sessions (a hotspot
+     * account may have several, on more than one router): one entry per session, with what each of its NAS answered
+     */
+    private function toSession($username, $command, $extra = '')
+    {
         global $_app_stage, $config;
         if ($_app_stage == 'demo') {
             return null;
         }
-        /**
-         * Fix loop to all Nas but still detecting Hotspot Multylogin from other Nas
-         */
-        $act = ORM::for_table('radacct')->where_raw("acctstoptime IS NULL")->where('username', $username)->find_one();
-        $nas = $this->getTableNas()->where('nasname', $act['nasipaddress'])->find_many();
-        $count = count($nas) * 15;
-        set_time_limit($count);
         $result = [];
-        foreach ($nas as $n) {
-            $port = 3799;
-            if (!empty($n['ports'])) {
-                $port = $n['ports'];
+        foreach ($this->getTableAcct()->where_raw("acctstoptime IS NULL")->where('username', $username)->find_many() as $act) {
+            /**
+             * Fix loop to all Nas but still detecting Hotspot Multylogin from other Nas
+             */
+            $nas = $this->getTableNas()->where('nasname', $act['nasipaddress'])->find_many();
+            if (!$nas) {
+                // a session on a router missing from the NAS list: reported as not reached (never as done)
+                $result[] = $act['nasipaddress'] . ': not in the NAS list (No reply)';
+                continue;
             }
-            // a NAS with no public IP is reached for CoA at another address (host:port);
-            // its IP address stays what RADIUS requests come from
-            $target = trim($n['nasname']) . ":$port";
-            $coa = trim((string) ($config['radius_coa_' . $n['id']] ?? ''));
-            if ($coa !== '' && preg_match('/^[A-Za-z0-9.-]{1,253}:(\d{1,5})$/', $coa, $m) && (int) $m[1] >= 1 && (int) $m[1] <= 65535) {
-                $target = $coa;
+            // every value goes to the shell quoted: a username or secret with a quote in it cannot run a command. The username is
+            // also quoted for radclient (a comma or space in it would split the attribute list), and the address is sent only when
+            // it is one: a hotspot refuses a disconnect without it ("no ip provided"), so the reply says why
+            $pairs = 'User-Name = "' . addcslashes((string) $username, "\"\\") . '"';
+            if (filter_var((string) $act['framedipaddress'], FILTER_VALIDATE_IP)) {
+                $pairs .= ', Framed-IP-Address = ' . $act['framedipaddress'];
             }
-            $result[] = $n['nasname'] . ': ' . @shell_exec("echo 'User-Name = $username,Framed-IP-Address = " . $act['framedipaddress'] . "' | radclient -x " . escapeshellarg($target) . " disconnect '" . $n['secret'] . "'");
+            $pairs .= $extra;
+            $out = [];
+            foreach ($nas as $n) {
+                set_time_limit(30); // radclient waits for each router in turn
+                $port = 3799;
+                if (!empty($n['ports'])) {
+                    $port = $n['ports'];
+                }
+                // a NAS with no public IP is reached for CoA at another address (host:port);
+                // its IP address stays what RADIUS requests come from
+                $target = trim($n['nasname']) . ":$port";
+                $coa = trim((string) ($config['radius_coa_' . $n['id']] ?? ''));
+                if ($coa !== '' && preg_match('/^[A-Za-z0-9.-]{1,253}:(\d{1,5})$/', $coa, $m) && (int) $m[1] >= 1 && (int) $m[1] <= 65535) {
+                    $target = $coa;
+                }
+                // a speed change (the cron sends them, many in a run) waits 2 seconds, twice, for a router that does not answer,
+                // instead of radclient's 3 seconds, 5 times
+                $wait = $command === 'coa' ? '-t 2 -r 2 ' : '';
+                $out[] = $n['nasname'] . ': ' . @shell_exec('echo ' . escapeshellarg($pairs) . ' | radclient -x ' . $wait . escapeshellarg($target) . ' ' . ($command === 'coa' ? 'coa' : 'disconnect') . ' ' . escapeshellarg((string) $n['secret']) . ' 2>&1');
+            }
+            $result[] = implode("\n", $out);
         }
         return $result;
     }

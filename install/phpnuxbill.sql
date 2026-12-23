@@ -283,6 +283,21 @@ CREATE TABLE IF NOT EXISTS `tbl_meta` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='This Table to add additional data for any table';
 
+CREATE TABLE IF NOT EXISTS `tbl_fup` (
+  `recharge_id` int NOT NULL COMMENT 'tbl_user_recharges.id',
+  `plan_id` int NOT NULL DEFAULT 0,
+  `username` varchar(191) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '',
+  `period` varchar(32) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT 'recharged_on and recharged_time: a new one resets the count',
+  `used` bigint unsigned NOT NULL DEFAULT 0 COMMENT 'bytes used this period',
+  `offpeak` bigint unsigned NOT NULL DEFAULT 0 COMMENT 'of which in an uncounted off-peak window',
+  `last_raw` bigint unsigned NOT NULL DEFAULT 0 COMMENT 'the device counter at the last count',
+  `session` varchar(64) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '',
+  `step` tinyint unsigned NOT NULL DEFAULT 0 COMMENT '0: the plan speed, 1: the first threshold, 2 and up: the tiers',
+  `applied` varchar(64) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT 'the speed given now, empty for the plan speed',
+  `updated_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`recharge_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Fair Usage Policy: usage counted per active plan';
+
 CREATE TABLE IF NOT EXISTS  `tbl_coupons` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
     `code` VARCHAR(50) NOT NULL UNIQUE,

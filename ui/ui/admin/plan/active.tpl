@@ -88,6 +88,11 @@
                             <a href="{Text::url('')}services/vpn-edit/{$ds['plan_id']}">{$ds['namebp']|escape}</a>
                             {else}{$ds['namebp']|escape}{/if}
                             </span>
+                            {* Fair Usage Policy: the reduced (or off-peak) speed the plan is on now *}
+                            {if isset($fup_states[$ds['id']]) && $fup_states[$ds['id']]['applied'] neq '' && $ds['status'] == 'on'}
+                            {$fs = $fup_states[$ds['id']]}
+                            <span class="ls-pill ls-pill--fup" title="{Lang::T('Speed now')}: {$fs['applied']|escape} &middot; {Lang::T('Used this period')}: {number_format($fs['used'] / 1000000000, 2)} GB{if $fs['offpeak'] > 0} ({number_format($fs['offpeak'] / 1000000000, 2)} GB {Lang::T('off-peak')}){/if}">{if $fs['step'] > 0}FUP {$fs['step']}{else}{Lang::T('Off-peak')}{/if} &middot; {$fs['applied']|escape}</span>
+                            {/if}
                         </td>
                         <td data-label="{Lang::T('Type')}">{$ds['type']|escape}</td>
                         <td data-label="{Lang::T('Created On')}" class="ls-dim ls-when">{Lang::dateAndTimeFormat($ds['recharged_on'],$ds['recharged_time'])}</td>
@@ -106,6 +111,12 @@
                                 <a href="javascript:extend('{$ds['id']}')" class="ls-btn ls-btn--sm ls-btn--primary">{Lang::T('Extend')}</a>
                                 {/if}
                                 {if in_array($_admin['user_type'],['SuperAdmin','Admin'])}
+                                {if $ds['status'] == 'on'}
+                                {* with Check if Customer Online on, shown only once the Connection column says Online (customer-online.js) *}
+                                <button type="button" class="ls-btn ls-btn--sm" data-disconnect="{$ds['id']}"{if $online_check} style="display:none"{/if} title="{Lang::T('Disconnect')|escape}"
+                                    data-ask="{Lang::T('Disconnect')|escape} {$ds['username']|escape}? {Lang::T('The plan stays active and they can sign in again.')|escape}"
+                                    onclick="return ask(this, this.dataset.ask, () => planDisconnect(this))"><i class="fa fa-plug" aria-hidden="true"></i> {Lang::T('Disconnect')}</button>
+                                {/if}
                                 <a href="{Text::url('')}plan/delete/{$ds['id']}" id="{$ds['id']}" title="{Lang::T('Delete')}" aria-label="{Lang::T('Delete')}"
                                     onclick="return ask(this, '{Lang::T('Delete')}?')" class="ls-btn ls-btn--sm ls-btn--icon ls-btn--danger"><i class="fa fa-trash" aria-hidden="true"></i></a>
                                 {/if}
@@ -126,8 +137,34 @@
     </div>
 </div>
 
-{if $online_check}<script src="{$app_url}/ui/ui/scripts/customer-online.js?2026.12.10d" defer></script>{/if}
+{if $online_check}<script src="{$app_url}/ui/ui/scripts/customer-online.js?2026.12.22" defer></script>{/if}
+<style>
+    .ls-pill--fup { margin-left: 6px; font-size: 11px; background: #fff7ed; color: #9a3412; }
+    body.dark-mode .ls-pill--fup { background: rgba(251, 146, 60, .15); color: #fdba74; }
+</style>
 <script>
+    // Disconnect: ends the plan's session on its router now (plan/disconnect answers in JSON); the plan itself is not changed
+    function planDisconnect(btn) {
+        var body = new URLSearchParams();
+        body.set('id', btn.getAttribute('data-disconnect'));
+        body.set('csrf_token', '{$csrf_token}');
+        var html = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="loading"></span>';
+        fetch('{Text::url('plan/disconnect')}', { method: 'POST', credentials: 'same-origin', body: body, headers: { Accept: 'application/json' } })
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+                Swal.fire({ icon: res.ok ? 'success' : 'error', text: res.message || '' });
+            })
+            .catch(function () {
+                Swal.fire({ icon: 'error', text: '{Lang::T('The request failed. Try again.')|escape:'javascript'}' });
+            })
+            .finally(function () {
+                btn.disabled = false;
+                btn.innerHTML = html;
+            });
+    }
+
     function extend(idP) {
         var res = prompt("Extend for many days?", "3");
         if (res) {
