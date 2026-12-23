@@ -335,7 +335,7 @@ class Fup
         foreach ($recharges as $id => $r) {
             $byDevice[(string) $plans[(int) $r['plan_id']]['device']][$id] = $r;
         }
-        $ctx = ['cfgs' => $cfgs, 'plans' => $plans, 'states' => $states, 'now' => $now, 'say' => $say, 'counted' => []];
+        $ctx = ['cfgs' => $cfgs, 'plans' => $plans, 'states' => $states, 'now' => $now, 'say' => $say, 'counted' => [], 'noReply' => []];
         foreach ($recharges as $r) {
             $ctx['counted'][(string) $r['username']] = true;
         }
@@ -375,16 +375,20 @@ class Fup
 
     /**
      * Count one recharge's new traffic. $raw: the device's counter now (bytes); $session: what tells one counter from the next
-     * (a PPPoE session's interface; '' when the counter runs on across sessions). Returns the state row, saved by the caller.
+     * (a PPPoE session's interface; '' when the counter runs on across sessions). $carried: the device's counter when it was not
+     * started again with the recharge's new period or plan (a PPPoE session that stays open, a RADIUS plan change in the same period;
+     * null when it was, or is unknown). Returns the state row, saved by the caller.
      */
-    private static function count($r, $raw, $session, array &$ctx)
+    private static function count($r, $raw, $session, array &$ctx, $carried = null)
     {
         $id = (int) $r['id'];
         $period = $r['recharged_on'] . ' ' . $r['recharged_time'];
         $s = $ctx['states'][$id] ?? null;
-        $fresh = !$s || (string) $s['period'] !== $period;
+        $fresh = !$s || (string) $s['period'] !== $period || (int) $s['plan_id'] !== (int) $r['plan_id'];
         if ($fresh) {
-            // a new recharge, or the same one renewed: counted from nothing (what the device has now is all this period's)
+            // a new recharge, or the same one renewed or moved to another plan: counted from nothing. What the device has now is all
+            // this period's, unless its counter went on from before (then that is where the count starts, from now)
+            $carry = $s && $carried !== null;
             if (!$s) {
                 $s = self::table()->create();
                 $s->recharge_id = $id;
@@ -392,10 +396,13 @@ class Fup
             $s->period = $period;
             $s->used = 0;
             $s->offpeak = 0;
-            $s->last_raw = 0;
+            $s->last_raw = $carry ? (int) $carried : 0;
             $s->session = $session;
             $s->step = 0;
             $s->applied = $s['applied'] ?? '';
+            if ($carry) {
+                $s->updated_at = date('Y-m-d H:i:s', $ctx['now']);
+            }
             $ctx['states'][$id] = $s;
         }
         $s->plan_id = (int) $r['plan_id'];
@@ -515,31 +522,63 @@ class Fup
             $groups[(string) $g['username']][] = (string) $g['groupname'];
         }
         // the open sessions' new speed (CoA) is sent for at most this long in a run: a router that does not answer holds each request
-        // for seconds, and the rest are sent at the next run (new logins already get the speed from the group)
+        // for seconds, and the rest are sent at the next run (new logins already get the speed from the group). A router that gave
+        // no reply is not sent to again in this run
         $coaUntil = time() + 120;
         $coaLate = false;
+        $noReply = &$ctx['noReply'];
+        // an account's recharges are handled together (one username can have more than one plan with a policy): it has one FUP group
+        // and one speed, the slowest of theirs
+        $byUser = [];
         foreach ($list as $r) {
+            $byUser[(string) $r['username']][] = $r;
+        }
+        foreach ($byUser as $user => $rs) {
+            $user = (string) $user;
             // a plan change of the customer (a recharge) holds this lock: this account waits for the next run instead of being given
             // the old plan's group or speed after it (a voucher's recharge is never changed)
-            $cid = (int) $r['customer_id'];
-            if ($cid > 0 && !Package::passwordLock($cid, true, 0)) {
-                continue;
+            $cids = array_values(array_unique(array_filter(array_map(function ($r) {
+                return (int) $r['customer_id'];
+            }, $rs))));
+            sort($cids);
+            $locked = [];
+            foreach ($cids as $cid) {
+                if (!Package::passwordLock($cid, true, 0)) {
+                    break;
+                }
+                $locked[] = $cid;
             }
             try {
-                // read again under the lock: turned off, moved to another plan or renewed since the run began, it is left alone
-                $now = ORM::for_table('tbl_user_recharges')->find_one($r['id']);
-                if (!$now || $now['status'] !== 'on' || (int) $now['plan_id'] !== (int) $r['plan_id']
-                    || $now['recharged_on'] . ' ' . $now['recharged_time'] !== $r['recharged_on'] . ' ' . $r['recharged_time']) {
+                if (count($locked) !== count($cids)) {
                     continue;
                 }
-                $plan = $ctx['plans'][(int) $r['plan_id']];
-                $cfg = $ctx['cfgs'][(int) $r['plan_id']];
-                $user = (string) $r['username'];
-                $s = self::count($r, $raw[$user] ?? 0, '', $ctx);
-                $night = self::inWindow($cfg['night'], $ctx['now']);
-                $target = self::target($cfg, $plan, self::counted($s, $cfg), $night);
-                [$step, $rate, $key] = $target;
-                $want = $rate === '' ? null : 'fup_' . (int) $plan['id'] . '_' . $key;
+                $items = [];
+                foreach ($rs as $r) {
+                    // read again under the lock: turned off, moved to another plan or renewed since the run began, it is left alone
+                    if (!self::sameRecharge($r)) {
+                        continue;
+                    }
+                    $plan = $ctx['plans'][(int) $r['plan_id']];
+                    $cfg = $ctx['cfgs'][(int) $r['plan_id']];
+                    // the sessions' bytes are cleared when a plan starts (a new period), not when the plan of the period is changed
+                    $prev = $ctx['states'][(int) $r['id']] ?? null;
+                    $samePeriod = $prev && (string) $prev['period'] === $r['recharged_on'] . ' ' . $r['recharged_time'];
+                    $s = self::count($r, $raw[$user] ?? 0, '', $ctx, $samePeriod ? ($raw[$user] ?? 0) : null);
+                    $target = self::target($cfg, $plan, self::counted($s, $cfg), self::inWindow($cfg['night'], $ctx['now']));
+                    $items[] = [$r, $plan, $cfg, $s, $target];
+                }
+                if (!$items) {
+                    continue;
+                }
+                $pick = null;
+                foreach ($items as $it) {
+                    if ($it[4][1] !== '' && ($pick === null || self::downKbps($dev, $it[4][1]) < self::downKbps($dev, $pick[4][1]))) {
+                        $pick = $it;
+                    }
+                }
+                [$r, $plan, $cfg, $s, $target] = $pick ?: $items[0];
+                $rate = $pick ? $target[1] : '';
+                $want = $pick ? 'fup_' . (int) $plan['id'] . '_' . $target[2] : null;
                 $have = $groups[$user] ?? [];
                 if ($want !== null) {
                     self::radiusGroup($dev, $want, $rate);
@@ -556,38 +595,50 @@ class Fup
                         $g->save();
                     }
                 }
-                if ((string) $s['applied'] !== $rate || ($regroup && $want !== null)) {
+                $send = $regroup && $want !== null;
+                foreach ($items as $it) {
+                    $send = $send || (string) $it[3]['applied'] !== $rate;
+                }
+                $res = true;
+                if ($send) {
                     // the open session's speed changes now; new logins already get it from the group
                     $plain = $rate === '' ? $dev->bandwidthRate(self::customerOf($r), $plan) : $rate;
                     $late = time() >= $coaUntil;
-                    $res = $plain && !$late ? $dev->coaRate($user, $plain) : null;
-                    self::stepLog($r, $s, $target, $cfg, $ctx);
+                    $res = $plain && !$late ? $dev->coaRate($user, $plain, $noReply) : null;
+                    self::stepLog($r, $s, [$target[0], $rate], $cfg, $ctx);
                     if ($late) {
                         if (!$coaLate) {
                             ($ctx['say'])('RADIUS: the time for changing open sessions in this run is used up; the rest are changed at the next run.');
                             $coaLate = true;
                         }
-                        $s->applied = (string) $s['applied'] === $rate ? '' : $s['applied']; // not applied yet: sent at the next run
+                        $res = false; // not applied yet: sent at the next run
                     } elseif ($res === false) {
                         // not recorded as applied, so the next run sends it again (the group is already right: it is not written again)
                         ($ctx['say'])($user . ': the router did not take the new speed for an open session (CoA); it is sent again at the next run, and applies at the next login.');
-                        $s->applied = (string) $s['applied'] === $rate ? '' : $s['applied'];
-                    } else {
-                        $s->applied = $rate;
                     }
                 }
-                $s->step = $step;
-                $s->save();
-                // off-peak traffic left out of the data limit too: the limit is raised by it (and put back once it is not)
-                self::radiusLimit($dev, $r, $plan, $s, $cfg);
+                foreach ($items as [$r1, $plan1, $cfg1, $s1, $target1]) {
+                    $s1->applied = $res === false ? ((string) $s1['applied'] === $rate ? '' : $s1['applied']) : $rate;
+                    $s1->step = $target1[0];
+                    $s1->save();
+                    // off-peak traffic left out of the data limit too: the limit is raised by it (and put back once it is not)
+                    self::radiusLimit($dev, $r1, $plan1, $s1, $cfg1);
+                }
             } catch (Throwable $e) {
-                ($ctx['say'])($r['username'] . ': ' . $e->getMessage());
+                ($ctx['say'])($user . ': ' . $e->getMessage());
             } finally {
-                if ($cid > 0) {
+                foreach ($locked as $cid) {
                     Package::passwordLock($cid, false);
                 }
             }
         }
+    }
+
+    /** A speed's download part in kbit/s (to compare two speeds) */
+    private static function downKbps($dev, $rate)
+    {
+        $parts = explode('/', explode(' ', trim((string) $rate))[0]);
+        return (int) $dev->stringToInteger(strtoupper($parts[1] ?? $parts[0])) / 1000;
     }
 
     /** The account's Max-Data, as limitWanted() says */
@@ -709,7 +760,15 @@ class Fup
             }
         }
         foreach ($list as $r) {
+            // as for RADIUS: a recharge of the customer under way holds the lock, and this one waits for the next run
+            $cid = (int) $r['customer_id'];
+            if ($cid > 0 && !Package::passwordLock($cid, true, 0)) {
+                continue;
+            }
             try {
+                if (!self::sameRecharge($r, true)) {
+                    continue;
+                }
                 $plan = $ctx['plans'][(int) $r['plan_id']];
                 $cfg = $ctx['cfgs'][(int) $r['plan_id']];
                 $customer = self::customerOf($r);
@@ -721,7 +780,9 @@ class Fup
                 if (!$u) {
                     continue; // not on the router (yet): nothing to count or change
                 }
-                $s = self::count($r, $hs ? ($u['unsure'] ? null : $u['raw']) : ($u['session'] !== '' ? $u['raw'] : null), $hs ? '' : $u['session'], $ctx);
+                // a counter that goes on from before a renewal or plan change: the hotspot user's sessions, a PPPoE session left open
+                $open = $hs || $u['session'] !== '';
+                $s = self::count($r, $hs ? ($u['unsure'] ? null : $u['raw']) : ($open ? $u['raw'] : null), $hs ? '' : $u['session'], $ctx, $open ? $u['raw'] : null);
                 if (!$hs && $u['session'] === '') {
                     $s->session = ''; // offline: the next session's counter starts from nothing
                     $s->last_raw = 0;
@@ -732,22 +793,39 @@ class Fup
                 $base = (string) $plan['name_plan'];
                 $want = $rate === '' ? $base : self::profileName($plan, $key);
                 $now = (string) $u['profile'];
-                // only a user on this plan's profile (or one of this plan's FUP copies) is moved: one an admin put elsewhere is left alone
+                // only a user on this plan's profile (or one of this plan's FUP copies) is moved: one an admin put elsewhere is left alone,
+                // and has no FUP speed (moved back to the plan's profile, it is counted and moved from there)
                 $ours = $now === $base || self::isFupProfile($plan, $now);
+                if (!$ours) {
+                    $s->applied = '';
+                    $s->step = 0;
+                    $s->save();
+                    continue;
+                }
                 // applied: the speed the open sessions have. It differs from the one wanted after a move whose sessions could not be
                 // ended: those are ended at the next run
                 $restart = false;
-                if ($ours && $now !== $want) {
+                $move = $now !== $want;
+                if (!$move && $want !== $base) {
+                    $restart = self::mikrotikProfile($c, $hs, $profiles, $base, $want, $rate, $until); // the copy's speed was changed (the plan's settings were edited)
+                }
+                $restart = $restart || $move || (!self::isFresh($s) && (string) $s['applied'] !== $rate); // (or a restart that did not go through before)
+                $limitTo = null;
+                if ($hs && self::hasDataLimit($plan)) {
+                    $limitTo = self::limitWanted(self::dataLimit($plan, $customer, 'MikrotikHotspot'), $u['limit-bytes-total'], $s, $cfg);
+                    $limitTo = $limitTo !== null && (string) $u['limit-bytes-total'] !== (string) $limitTo ? $limitTo : null;
+                }
+                // before the user is changed: read again, it is left for the next run if it was changed since the lists were read
+                // (removed and made again by a recharge, moved to another profile)
+                if (($restart || $limitTo !== null) && !self::sameUser($c, $hs, $name, $u, $until)) {
+                    continue;
+                }
+                if ($move) {
                     if ($want !== $base) {
                         self::mikrotikProfile($c, $hs, $profiles, $base, $want, $rate, $until);
                     }
                     RouterApi::run($c, $hs ? '/ip/hotspot/user/set' : '/ppp/secret/set', ['numbers' => $u['.id'], 'profile' => $want], $until);
                     self::stepLog($r, $s, $target, $cfg, $ctx);
-                    $restart = true;
-                } elseif ($ours && $want !== $base && self::mikrotikProfile($c, $hs, $profiles, $base, $want, $rate, $until)) {
-                    $restart = true; // the copy's speed was changed (the plan's settings were edited): its users take it at their next login
-                } elseif ($ours && !self::isFresh($s) && (string) $s['applied'] !== $rate) {
-                    $restart = true; // a restart that did not go through before
                 }
                 if ($restart && !self::endSessions($c, $hs, $u, $s, $until)) {
                     ($ctx['say'])($router . ' ' . $r['username'] . ': an open session could not be ended; it keeps the old speed until it is ended at the next run.');
@@ -756,17 +834,36 @@ class Fup
                 }
                 $s->step = $step;
                 $s->save();
-                if ($hs && self::hasDataLimit($plan)) {
-                    $limit = self::dataLimit($plan, $customer, 'MikrotikHotspot');
-                    $w = self::limitWanted($limit, $u['limit-bytes-total'], $s, $cfg);
-                    if ($w !== null && (string) $u['limit-bytes-total'] !== (string) $w) {
-                        RouterApi::run($c, '/ip/hotspot/user/set', ['numbers' => $u['.id'], 'limit-bytes-total' => (string) $w], $until);
-                    }
+                if ($limitTo !== null) {
+                    RouterApi::run($c, '/ip/hotspot/user/set', ['numbers' => $u['.id'], 'limit-bytes-total' => (string) $limitTo], $until);
                 }
             } catch (Throwable $e) {
                 ($ctx['say'])($router . ' ' . $r['username'] . ': ' . $e->getMessage());
+            } finally {
+                if ($cid > 0) {
+                    Package::passwordLock($cid, false);
+                }
             }
         }
+    }
+
+    /**
+     * Whether a recharge read at the start of the run is still the same now (under the customer's lock): on, on the same plan, in the
+     * same period and ($router) on the same router
+     */
+    private static function sameRecharge($r, $router = false)
+    {
+        $now = ORM::for_table('tbl_user_recharges')->find_one($r['id']);
+        return $now && $now['status'] === 'on' && (int) $now['plan_id'] === (int) $r['plan_id']
+            && $now['recharged_on'] . ' ' . $now['recharged_time'] === $r['recharged_on'] . ' ' . $r['recharged_time']
+            && (!$router || (string) $now['routers'] === (string) $r['routers']);
+    }
+
+    /** Whether the router's user of this name is still the one read at the start of the run (the same item, on the same profile) */
+    private static function sameUser($c, $hs, $name, array $u, $until)
+    {
+        $rows = RouterApi::rows($c, $hs ? '/ip/hotspot/user/print' : '/ppp/secret/print', ['.id', 'profile'], $until, [], ['name' => $name]);
+        return count($rows) === 1 && (string) $rows[0]['.id'] === (string) $u['.id'] && (string) $rows[0]['profile'] === (string) $u['profile'];
     }
 
     /** The name of an FUP copy of a plan's profile ($key: the step, "n" added off-peak): the plan's id makes it this plan's own */
@@ -900,14 +997,25 @@ class Fup
                 $dev = (string) $plan['device'];
             }
             $cfg = self::forPlan($plan['id']);
+            $cid = (int) $r['customer_id'];
+            $locked = false;
             try {
                 if ($dev === 'Radius') {
+                    // under the customer's lock, as in runRadius(): a recharge under way is left to it, and this is tried at the next run
+                    if ($cid > 0 && !($locked = Package::passwordLock($cid, true, 0))) {
+                        $kept[] = (int) $r['id'];
+                        continue;
+                    }
+                    $now = ORM::for_table('tbl_user_recharges')->find_one($r['id']);
+                    if (!$now || $now['status'] !== 'on' || (int) $now['plan_id'] !== (int) $s['plan_id']) {
+                        continue;
+                    }
                     $rad = self::radiusDevice();
                     self::radiusLimit($rad, $r, $plan, $s, $cfg);
                     // (not while another counted recharge of the username keeps it in an FUP group). Its FUP group is removed by
                     // radiusCleanup(), so new logins get the plan's speed; a session the router did not change is tried again
                     if ((string) $s['applied'] !== '' && !isset($ctx['counted'][(string) $r['username']]) && ($customer = self::customerOf($r)) && ($plain = $rad->bandwidthRate($customer, $plan))
-                        && $rad->coaRate((string) $r['username'], $plain) === false) {
+                        && $rad->coaRate((string) $r['username'], $plain, $ctx['noReply']) === false) {
                         ($ctx['say'])($r['username'] . ': the router did not take the plan\'s speed for an open session (CoA); it is sent again at the next run.');
                         $kept[] = (int) $r['id'];
                     }
@@ -917,6 +1025,10 @@ class Fup
             } catch (Throwable $e) {
                 ($ctx['say'])($r['username'] . ': ' . $e->getMessage());
                 $kept[] = (int) $r['id'];
+            } finally {
+                if ($locked) {
+                    Package::passwordLock($cid, false);
+                }
             }
         }
         foreach ($byRouter as $key => $list) {
@@ -957,11 +1069,25 @@ class Fup
                 continue;
             }
             foreach ($list as [$r, $plan, $s, $cfg]) {
+                $cid = (int) $r['customer_id'];
+                if ($cid > 0 && !Package::passwordLock($cid, true, 0)) {
+                    $kept[] = (int) $r['id'];
+                    continue;
+                }
                 try {
+                    // read again under the lock: ended or moved to another plan or router since, the device has set it up for that
+                    $now = ORM::for_table('tbl_user_recharges')->find_one($r['id']);
+                    if (!$now || $now['status'] !== 'on' || (int) $now['plan_id'] !== (int) $s['plan_id'] || (string) $now['routers'] !== (string) $r['routers']) {
+                        continue;
+                    }
                     $customer = self::customerOf($r);
                     $name = !$hs && $customer && !empty($customer['pppoe_username']) ? (string) $customer['pppoe_username'] : (string) $r['username'];
                     $u = $users[$name] ?? null;
                     if (!$u) {
+                        continue;
+                    }
+                    if (!self::sameUser($c, $hs, $name, $u, $until)) {
+                        $kept[] = (int) $r['id']; // changed since it was read: tried again at the next run
                         continue;
                     }
                     $back = self::isFupProfile($plan, $u['profile']);
@@ -984,6 +1110,10 @@ class Fup
                 } catch (Throwable $e) {
                     ($ctx['say'])($router . ' ' . $r['username'] . ': ' . $e->getMessage());
                     $kept[] = (int) $r['id'];
+                } finally {
+                    if ($cid > 0) {
+                        Package::passwordLock($cid, false);
+                    }
                 }
             }
         }

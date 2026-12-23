@@ -893,11 +893,12 @@ class Radius
     /**
      * Change the speed of the account's open sessions (a CoA-Request with Mikrotik-Rate-Limit to each), without ending them: the
      * Fair Usage Policy (Fup) uses it. true: every session's router took it; false: one refused or did not answer; null: no open
-     * session.
+     * session. $noReply, when given, holds the routers that gave no reply (by address): one in it is not sent to again (it counts as
+     * not answering), so a router that is down holds a run of many changes only once.
      */
-    public function coaRate($username, $rate)
+    public function coaRate($username, $rate, ?array &$noReply = null)
     {
-        $res = $this->toSession($username, 'coa', ', Mikrotik-Rate-Limit = "' . addcslashes((string) $rate, "\"\\") . '"');
+        $res = $this->toSession($username, 'coa', ', Mikrotik-Rate-Limit = "' . addcslashes((string) $rate, "\"\\") . '"', $noReply);
         if (!$res) {
             return null;
         }
@@ -911,9 +912,10 @@ class Radius
 
     /**
      * Send radclient $command (disconnect or coa), with $extra pairs, to the NAS of each of the account's open sessions (a hotspot
-     * account may have several, on more than one router): one entry per session, with what each of its NAS answered
+     * account may have several, on more than one router): one entry per session, with what each of its NAS answered. $noReply: see
+     * coaRate()
      */
-    private function toSession($username, $command, $extra = '')
+    private function toSession($username, $command, $extra = '', ?array &$noReply = null)
     {
         global $_app_stage, $config;
         if ($_app_stage == 'demo') {
@@ -955,7 +957,15 @@ class Radius
                 // a speed change (the cron sends them, many in a run) waits 2 seconds, twice, for a router that does not answer,
                 // instead of radclient's 3 seconds, 5 times
                 $wait = $command === 'coa' ? '-t 2 -r 2 ' : '';
-                $out[] = $n['nasname'] . ': ' . @shell_exec('echo ' . escapeshellarg($pairs) . ' | radclient -x ' . $wait . escapeshellarg($target) . ' ' . ($command === 'coa' ? 'coa' : 'disconnect') . ' ' . escapeshellarg((string) $n['secret']) . ' 2>&1');
+                if ($noReply !== null && isset($noReply[$target])) {
+                    $out[] = $n['nasname'] . ': not sent, it gave no reply earlier in this run (No reply)';
+                    continue;
+                }
+                $said = (string) @shell_exec('echo ' . escapeshellarg($pairs) . ' | radclient -x ' . $wait . escapeshellarg($target) . ' ' . ($command === 'coa' ? 'coa' : 'disconnect') . ' ' . escapeshellarg((string) $n['secret']) . ' 2>&1');
+                if ($noReply !== null && strpos($said, 'Received') === false && stripos($said, 'No reply') !== false) {
+                    $noReply[$target] = true;
+                }
+                $out[] = $n['nasname'] . ': ' . $said;
             }
             $result[] = implode("\n", $out);
         }
