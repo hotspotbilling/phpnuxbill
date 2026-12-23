@@ -1,0 +1,2 @@
+# The data limit PHPNuxBill writes into radcheck, in bytes
+ATTRIBUTE	Max-Data			3101	integer64

@@ -279,17 +279,10 @@ function _log($description, $type = '', $userid = '0')
     $d->type = ($type === '' || $type === null) ? 'System' : $type;
     $d->description = $description;
     $d->userid = $userid;
-    if (!empty($_SERVER['HTTP_CF_CONNECTING_IP']))   //to check ip is pass from cloudflare tunnel
-    {
-        $d->ip = $_SERVER['HTTP_CF_CONNECTING_IP'];
-    } elseif (!empty($_SERVER['HTTP_X_FORWARDED_FOR']))   //to check ip is pass from proxy
-    {
-        $d->ip = $_SERVER['HTTP_X_FORWARDED_FOR'];
-    } elseif (!empty($_SERVER['HTTP_CLIENT_IP']))   //to check ip from share internet
-    {
-        $d->ip = $_SERVER['HTTP_CLIENT_IP'];
-    } else if (isset($_SERVER["REMOTE_ADDR"])) {
-        $d->ip = $_SERVER["REMOTE_ADDR"];
+    // the visitor's address as the sign-in limits take it: a proxy's headers (X-Forwarded-For, CF-Connecting-IP) are believed
+    // only from a proxy listed in the setting trusted_proxies, as anyone can send them
+    if (isset($_SERVER["REMOTE_ADDR"])) {
+        $d->ip = AuthThrottle::clientIp();
     } else if (php_sapi_name() == 'cli') {
         $d->ip = 'CLI';
     } else {

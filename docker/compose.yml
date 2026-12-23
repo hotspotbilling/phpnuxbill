@@ -1,0 +1,101 @@
+# PHPNuxBill with MariaDB, the scheduled jobs and (optional) FreeRADIUS. Settings and passwords are in .env (see .env.example).
+#   docker compose up -d --build
+# FreeRADIUS starts too when .env has COMPOSE_PROFILES=radius.
+name: phpnuxbill
+
+x-app: &app
+  build: .
+  image: phpnuxbill-app
+  restart: unless-stopped
+  volumes:
+    - ${APP_DIR:-./app}:/var/www/html
+  environment:
+    TZ: ${TZ:-UTC}
+    DOCKER_SUBNET: ${DOCKER_SUBNET:-172.29.0.0/24}
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  db:
+    image: mariadb:11.4
+    restart: unless-stopped
+    # the collation PHPNuxBill's tables are made with: a table created without one (radius.sql's nasreload) gets this, and
+    # FreeRADIUS joins it with radacct to count a customer's open sessions (Simultaneous-Use)
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_general_ci"]
+    environment:
+      TZ: ${TZ:-UTC}
+      MARIADB_DATABASE: ${DB_NAME:?set DB_NAME in .env}
+      MARIADB_USER: ${DB_USER:?set DB_USER in .env}
+      MARIADB_PASSWORD: ${DB_PASS:?set DB_PASS in .env}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASS:?set DB_ROOT_PASS in .env}
+    volumes:
+      - db:/var/lib/mysql
+    # on this server only (FreeRADIUS runs on the host's network and reads it here); never on the internet
+    ports:
+      - "127.0.0.1:${DB_LOCAL_PORT:-3307}:3306"
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    <<: *app
+    # on this server only: the site is published by the reverse proxy (nginx) in front of it
+    ports:
+      - "127.0.0.1:${APP_PORT:-8081}:80"
+
+  cron:
+    <<: *app
+    # the same Dockerfile as app (built from its cache); a name of its own, because two services building one image name
+    # at the same time fail with "already exists"
+    image: phpnuxbill-cron
+    entrypoint: ["cron.sh"]
+    command: []
+    # the image's own stop signal is Apache's (SIGWINCH), which the loop does not hear: it stops on TERM. A job that is running
+    # then is let finish (the database backup is the longest)
+    stop_signal: SIGTERM
+    stop_grace_period: 5m
+    environment:
+      TZ: ${TZ:-UTC}
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASS: ${DB_PASS}
+      REMINDER_TIME: ${REMINDER_TIME:-07:00}
+      BACKUP_TIME: ${BACKUP_TIME:-02:30}
+      BACKUP_DAYS: ${BACKUP_DAYS:-14}
+    volumes:
+      - ${APP_DIR:-./app}:/var/www/html
+      - ${BACKUP_DIR:-./backups}:/backups
+
+  freeradius:
+    build: ./freeradius
+    image: phpnuxbill-freeradius
+    profiles: ["radius"]
+    restart: unless-stopped
+    # the host's network: FreeRADIUS sees each router's own address (its VPN tunnel address), which is how PHPNuxBill finds
+    # the router to disconnect a customer, and the server's firewall decides who may reach ports 1812 and 1813
+    network_mode: host
+    environment:
+      TZ: ${TZ:-UTC}
+      DB_HOST: 127.0.0.1
+      DB_PORT: ${DB_LOCAL_PORT:-3307}
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASS: ${DB_PASS}
+      REST_URL: http://127.0.0.1:${APP_PORT:-8081}/radius.php
+      RADIUS_REST_SECRET: ${RADIUS_REST_SECRET:-}
+      RADIUS_LISTEN: ${RADIUS_LISTEN:-*}
+    depends_on:
+      db:
+        condition: service_healthy
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${DOCKER_SUBNET:-172.29.0.0/24}
+
+volumes:
+  db:

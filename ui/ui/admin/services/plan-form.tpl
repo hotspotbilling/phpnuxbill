@@ -248,7 +248,8 @@
                                 {foreach $fup['tiers'] as $i => $t}{if $i > 0}
                                 <div class="nf-fup__tier" data-fup-tier>
                                     <input type="text" class="form-control" name="fup_tier_name[]" maxlength="40" placeholder="{Lang::T('Tier name')}" aria-label="{Lang::T('Tier name')}" value="{$t['name']|escape}">
-                                    <div class="nf-fup__unit"><input type="number" class="form-control" name="fup_tier_threshold[]" min="0" step="any" placeholder="100" aria-label="{Lang::T('Threshold')} (GB)" value="{$t['t']|escape}" required><span>GB</span></div>
+                                    <div class="nf-pair nf-pair--sm"><input type="number" class="form-control" name="fup_tier_threshold[]" min="0" step="any" placeholder="100" aria-label="{Lang::T('Threshold')}" value="{$t['t']|escape}" required>
+                                        <select class="form-control" name="fup_tier_threshold_unit[]" aria-label="{Lang::T('Unit')}"><option value="GB" {if ($t['tu']|default:'GB') == 'GB'}selected{/if}>GB</option><option value="MB" {if ($t['tu']|default:'') == 'MB'}selected{/if}>MB</option></select></div>
                                     <div class="nf-pair nf-pair--sm"><input type="number" class="form-control" name="fup_tier_down[]" min="0" step="any" placeholder="1" aria-label="{Lang::T('Download Speed')}" value="{$t['d']|escape}" required>
                                         <select class="form-control" name="fup_tier_down_unit[]" aria-label="{Lang::T('Unit')}"><option value="Mbps" {if $t['du'] == 'Mbps'}selected{/if}>Mbps</option><option value="Kbps" {if $t['du'] == 'Kbps'}selected{/if}>Kbps</option></select></div>
                                     <div class="nf-pair nf-pair--sm"><input type="number" class="form-control" name="fup_tier_up[]" min="0" step="any" placeholder="512" aria-label="{Lang::T('Upload Speed')}" value="{$t['u']|escape}" required>
@@ -293,7 +294,7 @@
                                         <label><input type="radio" name="fup_night_scope" value="fup" {if ($fn['scope']|default:'fup') != 'all'}checked{/if}> <span>{Lang::T('FUP thresholds only')}</span></label>
                                         <label><input type="radio" name="fup_night_scope" value="all" {if ($fn['scope']|default:'') == 'all'}checked{/if}> <span>{Lang::T('FUP and the data limit')}</span></label>
                                     </div>
-                                    <p class="nf__hint">{Lang::T('FUP thresholds only: night use never slows the customer down, but still uses up a limited package. FUP and the data limit: night use is free entirely; the data limit is raised by it, and an open session gets the new limit at its next login.')}</p>
+                                    <p class="nf__hint">{Lang::T('FUP thresholds only: night use never slows the customer down, but still uses up a limited package. FUP and the data limit: night use counts towards neither, and the data limit is raised by it at each usage count (every 5 minutes). An open session keeps the limit it signed in with: one that reaches it is cut off, and a sign-in after the next count gets the raised limit.')}</p>
                                 </div>
                             </div>
                         </div>
@@ -304,7 +305,8 @@
             <template id="nfFupTier">
                 <div class="nf-fup__tier" data-fup-tier>
                     <input type="text" class="form-control" name="fup_tier_name[]" maxlength="40" placeholder="{Lang::T('Tier name')}" aria-label="{Lang::T('Tier name')}">
-                    <div class="nf-fup__unit"><input type="number" class="form-control" name="fup_tier_threshold[]" min="0" step="any" placeholder="100" aria-label="{Lang::T('Threshold')} (GB)" required><span>GB</span></div>
+                    <div class="nf-pair nf-pair--sm"><input type="number" class="form-control" name="fup_tier_threshold[]" min="0" step="any" placeholder="100" aria-label="{Lang::T('Threshold')}" required>
+                        <select class="form-control" name="fup_tier_threshold_unit[]" aria-label="{Lang::T('Unit')}"><option value="GB">GB</option><option value="MB">MB</option></select></div>
                     <div class="nf-pair nf-pair--sm"><input type="number" class="form-control" name="fup_tier_down[]" min="0" step="any" placeholder="1" aria-label="{Lang::T('Download Speed')}" required>
                         <select class="form-control" name="fup_tier_down_unit[]" aria-label="{Lang::T('Unit')}"><option value="Mbps">Mbps</option><option value="Kbps">Kbps</option></select></div>
                     <div class="nf-pair nf-pair--sm"><input type="number" class="form-control" name="fup_tier_up[]" min="0" step="any" placeholder="512" aria-label="{Lang::T('Upload Speed')}" required>
@@ -605,9 +607,8 @@
     .nf-fup__tiers > * + * { margin-top: 8px; }
     #nfFupNight > * + * { margin-top: 12px; }
     #nfFupNight > .nf__hint--tight { margin-top: 6px; }
-    .nf-fup__tier, .nf-fup__labels { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .8fr) minmax(0, 1.2fr) minmax(0, 1.2fr) 34px; gap: 8px; align-items: center; }
+    .nf-fup__tier, .nf-fup__labels { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 1.2fr) 34px; gap: 8px; align-items: center; }
     .nf-fup__labels { font-size: 11px; font-weight: 600; color: var(--ls-muted); }
-    .nf-fup__unit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; font-size: 12px; color: var(--ls-muted); }
     .nf-pair--sm { grid-template-columns: minmax(0, 1fr) minmax(0, 92px); }
     .nf-check.nf-check--plain { height: auto; padding: 0; border: 0; align-items: flex-start; }
     .nf-check.nf-check--plain small { display: block; font-weight: 400; color: var(--ls-muted); }

@@ -69,10 +69,11 @@ class Fup
             $tiers[] = $main;
         }
         $names = (array) ($_POST['fup_tier_name'] ?? []);
+        $tierUnits = (array) _post('fup_tier_threshold_unit', []);
         foreach ((array) ($_POST['fup_tier_threshold'] ?? []) as $i => $t) {
             $row = [
                 'name' => mb_substr(trim((string) ($names[$i] ?? '')), 0, 40),
-                't' => $num($t), 'tu' => 'GB',
+                't' => $num($t), 'tu' => $unit($tierUnits[$i] ?? '', ['MB', 'GB'], 'GB'),
                 'd' => $num($_POST['fup_tier_down'][$i] ?? ''), 'du' => $unit($_POST['fup_tier_down_unit'][$i] ?? '', ['Kbps', 'Mbps'], 'Mbps'),
                 'u' => $num($_POST['fup_tier_up'][$i] ?? ''), 'uu' => $unit($_POST['fup_tier_up_unit'][$i] ?? '', ['Kbps', 'Mbps'], 'Mbps'),
             ];

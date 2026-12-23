@@ -1,0 +1,13 @@
+# The time limit PHPNuxBill writes into radcheck (Max-All-Session, in seconds), counted against all of the customer's
+# session time in radacct: PHPNuxBill empties a customer's radacct when a new plan starts, so this is the plan's usage.
+# The time left goes to the router as Session-Timeout. (The data limit, Max-Data, is worked out in the default site.)
+sqlcounter timecounter {
+	sql_module_instance = sql
+	dialect = mysql
+	counter_name = Max-All-Session-Time
+	check_name = Max-All-Session
+	reply_name = Session-Timeout
+	key = User-Name
+	reset = never
+	query = "SELECT IFNULL(SUM(acctsessiontime), 0) FROM radacct WHERE username = '%{${key}}'"
+}

@@ -1,0 +1,156 @@
+# PHPNuxBill: logins and accounting from the RADIUS tables (MySQL mode). A name they do not know is passed to radius.php
+# once, which activates it when it is an unused voucher; it is then read from the tables like any other account.
+server default {
+	# the listen sections are written when the container starts (run.sh), from RADIUS_LISTEN
+
+	authorize {
+		filter_username
+		preprocess
+
+		sql
+		if (notfound) {
+			rest
+			if (ok || updated) {
+				# The voucher was activated. Its account is read from the tables, as on every later login, so the
+				# password, limits and expiry come from one place. What radius.php answered is dropped, including
+				# its Auth-Type := Accept: the password is still checked below.
+				update {
+					&reply: !* ANY
+				}
+				update control {
+					&Auth-Type !* ANY
+				}
+				sql
+				if (notfound) {
+					# radius.php accepted it, but nothing is in the tables: an account that is not active, or a voucher
+					# whose plan does not use the Radius device
+					reject
+				}
+			}
+		}
+
+		# a voucher may sign in with its code alone (radius.php allows that, and its password is the code): a request with no
+		# password (FreeRADIUS drops an empty one) is given the code as its password, for an active voucher (a recharge with no
+		# customer) only, so no customer's account opens without one
+		if (!&User-Password && !&CHAP-Password && !&MS-CHAP-Challenge && "%{control:Cleartext-Password}" == "%{User-Name}" \
+			&& "%{sql:SELECT COUNT(*) FROM tbl_user_recharges WHERE username = '%{User-Name}' AND customer_id = 0 AND status = 'on'}" > 0) {
+			update request {
+				&User-Password := "%{User-Name}"
+			}
+		}
+
+		# time limit: rejects when used up, otherwise sends the time left as Session-Timeout
+		timecounter
+
+		# data limit: rejects when used up, otherwise sends what is left as Mikrotik-Total-Limit (the attribute is 32 bit: the
+		# part above 4 GiB goes in Mikrotik-Total-Limit-Gigawords), counted as the time limit is. (In these lookups the name is
+		# %{User-Name}, which the sql lookup escapes the way MySQL does: SQL-User-Name is set only while an sql module call runs,
+		# so here it can be empty)
+		if (&control:Max-Data) {
+			update control {
+				&Tmp-Integer64-0 := "%{sql:SELECT IFNULL(SUM(acctinputoctets), 0) + IFNULL(SUM(acctoutputoctets), 0) FROM radacct WHERE username = '%{User-Name}'}"
+			}
+			if (&control:Tmp-Integer64-0 >= &control:Max-Data) {
+				update reply {
+					&Reply-Message := "You have exhausted your data limit."
+				}
+				reject
+			}
+			update control {
+				&Tmp-Integer64-1 := "%{expr:%{control:Max-Data} - %{control:Tmp-Integer64-0}}"
+			}
+			update reply {
+				&Mikrotik-Total-Limit := "%{expr:%{control:Tmp-Integer64-1} %% 4294967296}"
+				&Mikrotik-Total-Limit-Gigawords := "%{expr:%{control:Tmp-Integer64-1} / 4294967296}"
+			}
+		}
+
+		expiration
+		logintime
+
+		chap
+		mschap
+		pap
+	}
+
+	authenticate {
+		Auth-Type PAP {
+			pap
+		}
+		Auth-Type CHAP {
+			# a voucher that signs in with its code alone sends a CHAP response made with no password (radius.php allows it): when
+			# the code does not match, an active voucher (a recharge with no customer) is checked again with an empty password.
+			# A customer's account never is. (Every way out that is not the check passing rejects: the section's result after a
+			# rejection let go on would otherwise be taken for an accept)
+			chap {
+				reject = 1
+			}
+			if (reject) {
+				if ("%{control:Cleartext-Password}" == "%{User-Name}" \
+					&& "%{sql:SELECT COUNT(*) FROM tbl_user_recharges WHERE username = '%{User-Name}' AND customer_id = 0 AND status = 'on'}" > 0) {
+					update control {
+						&Cleartext-Password := ""
+					}
+					chap
+					if (!ok) {
+						reject
+					}
+				}
+				else {
+					reject
+				}
+			}
+		}
+		Auth-Type MS-CHAP {
+			mschap
+		}
+		mschap
+	}
+
+	preacct {
+		preprocess
+		acct_unique
+		# a session's key also holds the address its packets come from: acct_unique uses the NAS-IP-Address the router writes in
+		# them, which can be a LAN address many routers share, so two of them could otherwise give one session's key to two
+		# sessions (each router is told apart by its tunnel address, as radacct.nasipaddress is)
+		update request {
+			&Acct-Unique-Session-Id := "%{md5:%{Acct-Unique-Session-Id},%{Packet-Src-IP-Address}}"
+		}
+	}
+
+	accounting {
+		# PHPNuxBill clears an account's records when a plan starts (or is renewed), just after disconnecting it. An Interim-Update
+		# or Stop of a session that began before the plan (one whose disconnect did not get through, or a late packet) would write
+		# the last plan's time and data back against the new one: it is left out. (It began before the plan started: its session
+		# time and the time the packet waited at the router, Acct-Delay-Time, add up to more than the time since then, measured on
+		# this server's clock in PHPNuxBill's time zone. The renewal saves the plan's start only after clearing the records: a
+		# Stop arriving in between is held off by the Stop never inserting a record, see the Dockerfile.) A record that is still
+		# there and open is closed by its Stop, so it does not count as an open session. A session whose Start was lost is
+		# recorded by its first Interim-Update
+		if ((&Acct-Status-Type == Interim-Update || &Acct-Status-Type == Stop) \
+			&& "%{sql:SELECT COUNT(*) FROM tbl_user_recharges WHERE username = '%{User-Name}' AND status = 'on' AND %{%{Acct-Session-Time}:-0} + %{%{Acct-Delay-Time}:-0} > TIMESTAMPDIFF(SECOND, TIMESTAMP(recharged_on, recharged_time), '%S')}" > 0) {
+			if (&Acct-Status-Type == Stop) {
+				update control {
+					&Tmp-String-1 := "%{sql:UPDATE radacct SET acctstoptime = FROM_UNIXTIME(%l) WHERE acctuniqueid = '%{Acct-Unique-Session-Id}' AND acctstoptime IS NULL}"
+				}
+			}
+			ok
+		}
+		else {
+			sql
+		}
+		attr_filter.accounting_response
+	}
+
+	session {
+		sql
+	}
+
+	post-auth {
+		sql
+		Post-Auth-Type REJECT {
+			sql
+			attr_filter.access_reject
+		}
+	}
+}
