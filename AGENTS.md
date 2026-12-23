@@ -69,6 +69,8 @@ HTTP Request → index.php → system/boot.php → Router (?_route=controller/ac
   /**
    *  PHP Mikrotik Billing (https://github.com/hotspotbilling/phpnuxbill/)
    *  by https://t.me/ibnux
+   *
+   *  Maintained by https://t.me/focuslinkstech
    **/
   ```
 
@@ -204,5 +206,5 @@ ORM using Idiorm : `system/orm.php`
 - **`.htaccess` blocks direct PHP access** except `index.php`, `update.php`, `radius.php`. Never create publicly accessible PHP files without `.htaccess` whitelisting.
 - **Payment gateways NOT auto-loaded** — they must be `include`d explicitly. Plugins ARE auto-loaded.
 - **Template changes need BOTH** controller modification AND corresponding `.tpl` file updates.
-- **Docker image uses PHP 7.4** but project requires 8.2+. Update `docker/Dockerfile` if using Docker.
+- **Docker** lives in `docker/` (PHP 8.3 + MariaDB + cron + optional FreeRADIUS, code mounted, not baked in); see `docker/README.md`.
 - **No Composer autoload for app classes** — custom autoloader only; `composer.json` is metadata-only.

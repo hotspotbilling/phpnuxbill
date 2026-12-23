@@ -55,11 +55,16 @@ system/devices/**
 !system/devices/Voucher.php
 /.vs
 docker-compose.yml
+# Docker set-up: the settings, the backups and a local copy of the code stay out of git
+docker/.env
+docker/backups/
+docker/app/
 docs/**
 !docs/*.html
 !docs/*.md
 .htaccess
 !system/cache/.htaccess
+!docker/.htaccess
 .idea
 !docs/insomnia.rest.json
 !system/uploads/paid.png
