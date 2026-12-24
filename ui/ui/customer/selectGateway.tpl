@@ -22,10 +22,10 @@
                             <span class="pull-right">{$plan['name_plan']}</span>
                         </li>
 
-                        {if $plan['is_radius'] or $plan['routers']}
+                        {if !$plan['is_radius'] && $plan['routers'] && $plan['routers'] != 'radius'}
                             <li class="list-group-item">
                                 <b>{Lang::T('Location')}</b>
-                                <span class="pull-right">{if $plan['is_radius']}Radius{else}{$plan['routers']}{/if}</span>
+                                <span class="pull-right">{$plan['routers']}</span>
                             </li>
                         {/if}
 

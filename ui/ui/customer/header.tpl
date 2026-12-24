@@ -23,7 +23,7 @@
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/sweetalert2.min.css" />
     <script src="{$app_url}/ui/ui/scripts/sweetalert2.all.min.js"></script>
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/styles.customer.css?2026.11.11.1" />
-    <link rel="stylesheet" href="{$app_url}/ui/ui/styles/customer-modern.css?2026.12.05.1" />
+    <link rel="stylesheet" href="{$app_url}/ui/ui/styles/customer-modern.css?2026.12.24.1" />
     {if !empty($_theme_customer_css)}
     {foreach $_theme_customer_css as $themeCss}
     <link rel="stylesheet" href="{$themeCss}" />
@@ -88,62 +88,63 @@
             </div>
         </div>
     </div>
-    <div class="bottom-nav">
-        <a href="{$_url}home" class="nav-item {if $_system_menu eq 'home' }active {/if}">
-            <span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
-                    stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                    class="icon icon-tabler icons-tabler-outline icon-tabler-home">
-                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
-                    <path d="M5 12l-2 0l9 -9l9 9l-2 0" />
-                    <path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7" />
-                    <path d="M9 21v-6a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v6" />
+    {* phones: the bar is drawn by .nav-shape (two sides and a middle piece with the notch the Buy button sits in), see customer-modern.css *}
+    <nav class="bottom-nav cm-notch" aria-label="{Lang::T('Menu')}">
+        <div class="nav-shape" aria-hidden="true">
+            <i class="nav-side nav-side-start"></i>
+            <svg class="nav-notch" width="140">
+                <path class="nav-notch-fill" d="M0 0H5.5A22 22 0 0 1 27 17.33A44 44 0 0 0 113 17.33A22 22 0 0 1 134.5 0H140V240H0Z" />
+                <path class="nav-notch-line" d="M0 .5H5.5A22 22 0 0 1 27 17.83A44 44 0 0 0 113 17.83A22 22 0 0 1 134.5 .5H140" />
+            </svg>
+            <i class="nav-side nav-side-end"></i>
+            <i class="nav-glow"></i>
+        </div>
+        <a href="{$_url}home" class="nav-item {if $_system_menu eq 'home' }active {/if}"{if $_system_menu eq 'home' } aria-current="page"{/if}>
+            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M10.2 1.9a2.8 2.8 0 0 1 3.6 0l7.2 6.2a2.8 2.8 0 0 1 1 2.1V19a3 3 0 0 1 -3 3h-2a1.5 1.5 0 0 1 -1.5 -1.500V17a1.5 1.5 0 0 0 -1.5 -1.500h-4A1.5 1.5 0 0 0 8.5 17v3.500A1.5 1.5 0 0 1 7 22H5a3 3 0 0 1 -3 -3v-8.800a2.8 2.8 0 0 1 1 -2.100z" />
                 </svg></span>
             <span class="nav-label">{Lang::T('Home')}</span>
         </a>
-        <a href="{$_url}order/history" class="nav-item {if $_system_menu eq 'history' }active {/if}">
-            <span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
-                    stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                    class="icon icon-tabler icons-tabler-outline icon-tabler-history">
-                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
-                    <path d="M12 8l0 4l2 2" />
-                    <path d="M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5" />
+        <a href="{$_url}order/history" class="nav-item {if $_system_menu eq 'history' }active {/if}"{if $_system_menu eq 'history' } aria-current="page"{/if}>
+            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <circle cx="12" cy="12" r="10" />
+                    <path class="nav-cut" d="M12 7v5.200l3.2 2" />
                 </svg></span>
             <span class="nav-label">{Lang::T('History')}</span>
         </a>
         <div class="nav-item nav-item-fab{if $_system_menu eq 'package' } active {/if}">
             <a href="{$_url}order/package" class="floating-button" title="{Lang::T('Buy Package')}"
-                aria-label="{Lang::T('Buy Package')}"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"
-                    viewBox="0 0 24 24" fill="currentColor"
-                    class="icon icon-tabler icons-tabler-filled icon-tabler-shopping-cart">
-                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                aria-label="{Lang::T('Buy Package')}"{if $_system_menu eq 'package' } aria-current="page"{/if}><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                     <path
                         d="M6 2a1 1 0 0 1 .993 .883l.007 .117v1.068l13.071 .935a1 1 0 0 1 .929 1.024l-.01 .114l-1 7a1 1 0 0 1 -.877 .853l-.113 .006h-12v2h10a3 3 0 1 1 -2.995 3.176l-.005 -.176l.005 -.176c.017 -.288 .074 -.564 .166 -.824h-5.342a3 3 0 1 1 -5.824 1.176l-.005 -.176l.005 -.176a3.002 3.002 0 0 1 1.995 -2.654v-12.17h-1a1 1 0 0 1 -.993 -.883l-.007 -.117a1 1 0 0 1 .883 -.993l.117 -.007h2zm0 16a1 1 0 1 0 0 2a1 1 0 0 0 0 -2zm11 0a1 1 0 1 0 0 2a1 1 0 0 0 0 -2z" />
-                </svg><span class="nav-label">{Lang::T('Buy')}</span></a>
+                </svg></a>
         </div>
-        <a href="{$_url}mail" class="nav-item {if $_system_menu eq 'inbox' }active {/if}">
-            <span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
-                    stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                    class="icon icon-tabler icons-tabler-outline icon-tabler-headset">
-                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
-                    <path d="M4 14v-3a8 8 0 1 1 16 0v3" />
-                    <path d="M18 19c0 1.657 -2.686 3 -6 3" />
-                    <path d="M4 14a2 2 0 0 1 2 -2h1a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2h-1a2 2 0 0 1 -2 -2v-3z" />
-                    <path d="M15 14a2 2 0 0 1 2 -2h1a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2h-1a2 2 0 0 1 -2 -2v-3z" />
+        {if DataUsage::enabled()}
+        <a href="{$_url}usage" class="nav-item {if $_system_menu eq 'usage' }active {/if}"{if $_system_menu eq 'usage' } aria-current="page"{/if}>
+            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <rect x="2" y="2" width="20" height="20" rx="5" />
+                    <path class="nav-cut" d="M7.5 16.500v-3M12 16.500v-9M16.5 16.500v-5.5" />
+                </svg></span>
+            <span class="nav-label">{Lang::T('Usage')}</span>
+        </a>
+        {else}
+        <a href="{$_url}mail" class="nav-item {if $_system_menu eq 'inbox' }active {/if}"{if $_system_menu eq 'inbox' } aria-current="page"{/if}>
+            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <circle cx="12" cy="12" r="10" />
+                    <path class="nav-cut" d="M9.3 9.300a2.7 2.7 0 1 1 4 2.400c-.9 .5 -1.3 1 -1.3 1.900M12 17v.01" />
                 </svg></span>
             <span class="nav-label">{Lang::T('Support')}</span>
         </a>
-        <a href="#" class="nav-item" data-toggle="push-menu" role="button" aria-label="{Lang::T('Menu')}">
-            <span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
-                    stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                    class="icon icon-1">
-                    <path d="M4 4m0 2a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v1a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2z"></path>
-                    <path d="M4 13m0 2a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2z"></path>
-                    <path d="M14 4m0 2a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2z"></path>
-                    <path d="M14 15m0 2a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v1a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2z"></path>
+        {/if}
+        <a href="#" class="nav-item" data-toggle="push-menu" role="button">
+            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <circle cx="4" cy="12" r="2.9" />
+                    <circle cx="12" cy="12" r="2.9" />
+                    <circle cx="20" cy="12" r="2.9" />
                 </svg></span>
-            <span class="nav-label">{Lang::T('Menu')}</span>
+            <span class="nav-label">{Lang::T('More')}</span>
         </a>
-    </div>
+    </nav>
 
     <div class="wrapper">
         <header class="main-header" style="position:fixed; width: 100%">
@@ -395,6 +396,23 @@
                             <span>{Lang::T('Activation History')}</span>
                         </a>
                     </li>
+                    {if DataUsage::enabled()}
+                    <li {if $_system_menu eq 'usage' }class="active" {/if}>
+                        <a href="{Text::url('usage')}">
+                            <svg class="icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24"
+                                viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                stroke-linecap="round" stroke-linejoin="round"
+                                class="icon icon-tabler icons-tabler-outline icon-tabler-chart-bar">
+                                <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                                <path d="M3 13a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" />
+                                <path d="M15 9a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" />
+                                <path d="M9 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" />
+                                <path d="M4 20h14" />
+                            </svg>
+                            <span>{Lang::T('Data Usage')}</span>
+                        </a>
+                    </li>
+                    {/if}
                     {$_MENU_AFTER_HISTORY}
                 </ul>
             </section>

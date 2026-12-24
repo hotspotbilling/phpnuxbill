@@ -254,6 +254,20 @@ switch ($action) {
                 r2(getUrl('settings/app'), 'e', Lang::T('Keep Finished Sessions must be a whole number of days, 0 to 3650'));
             }
         }
+        // data usage (DataUsage): days kept and seconds per router, whole numbers in range, checked as the one above
+        foreach (['data_usage_keep_days' => [0, 3650, 'Keep Data Usage must be a whole number of days, 0 to 3650'],
+            'data_usage_timeout' => [5, 60, 'Time Limit per Router must be a whole number of seconds, 5 to 60']] as $key => [$min, $max, $msg]) {
+            if (isset($_POST[$key])) {
+                $n = $_POST[$key];
+                if (!is_string($n) || !preg_match('/^\s*\d{1,6}\s*$/', $n) || (int) $n < $min || (int) $n > $max) {
+                    r2(getUrl('settings/app'), 'e', Lang::T($msg));
+                }
+                $_POST[$key] = (string) (int) $n;
+            }
+        }
+        if (isset($_POST['data_usage'])) {
+            $_POST['data_usage'] = $_POST['data_usage'] === 'no' ? 'no' : 'yes';
+        }
         // the app bar colours, light and dark (browser bar, installed app): #rrggbb, or empty for none. Checked here, before any
         // file is replaced
         foreach (['theme_color', 'theme_color_dark'] as $key) {

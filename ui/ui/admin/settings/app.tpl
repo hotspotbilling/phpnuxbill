@@ -28,6 +28,11 @@
                         <i class="glyphicon glyphicon-dashboard"></i> {Lang::T('Dashboard')}
                     </a>
                 </li>
+                <li role="presentation">
+                    <a href="#datausage" role="tab" data-toggle="tab">
+                        <i class="glyphicon glyphicon-stats"></i> {Lang::T('Data Usage')}
+                    </a>
+                </li>
 
                 <li role="presentation" class="nav-header">{Lang::T('Customer Settings')}</li>
                 <li role="presentation">
@@ -464,6 +469,36 @@
                             </select>
                         </div>
                         <span class="help-block col-md-4"><small>{Lang::T('Select your dashboard type')}</small></span>
+                    </div>
+                    <div class="st-savebar">
+                        <button class="btn btn-success" name="general" type="submit"><i class="fa fa-save" aria-hidden="true"></i> {Lang::T('Save Changes')}</button>
+                    </div>
+                </div>
+
+                <div role="tabpanel" class="tab-pane" id="datausage">
+                    <div class="form-group">
+                        <label class="col-md-3 control-label" for="data_usage">{Lang::T('Count Data Usage')}</label>
+                        <div class="col-md-5">
+                            <select name="data_usage" id="data_usage" class="form-control">
+                                <option value="yes">{Lang::T('Yes')}</option>
+                                <option value="no" {if $_c['data_usage'] == 'no'}selected="selected"{/if}>{Lang::T('No')}</option>
+                            </select>
+                        </div>
+                        <p class="help-block col-md-4">{Lang::T('The cron adds up what every active Hotspot and PPPoE customer uploads and downloads, and keeps the totals here, so a router reboot does not lower them. Customers see their own on the dashboard; Reports, Data Usage lists the heaviest users.')}</p>
+                    </div>
+                    <div class="form-group">
+                        <label class="col-md-3 control-label" for="data_usage_keep_days">{Lang::T('Keep Data Usage (days)')}</label>
+                        <div class="col-md-5">
+                            <input type="number" min="0" max="3650" class="form-control" id="data_usage_keep_days" name="data_usage_keep_days" value="{DataUsage::keepDays()}">
+                        </div>
+                        <p class="help-block col-md-4">{Lang::T('Daily totals older than this are removed. 0 keeps every day.')}</p>
+                    </div>
+                    <div class="form-group">
+                        <label class="col-md-3 control-label" for="data_usage_timeout">{Lang::T('Time Limit per Router (seconds)')}</label>
+                        <div class="col-md-5">
+                            <input type="number" min="5" max="60" class="form-control" id="data_usage_timeout" name="data_usage_timeout" value="{DataUsage::timeout()}">
+                        </div>
+                        <p class="help-block col-md-4">{Lang::T('The longest the cron waits for one router when it reads data usage. A router that does not answer in time is counted at the next run.')}</p>
                     </div>
                     <div class="st-savebar">
                         <button class="btn btn-success" name="general" type="submit"><i class="fa fa-save" aria-hidden="true"></i> {Lang::T('Save Changes')}</button>
@@ -1690,6 +1725,12 @@
         if (keepDays) keepDays.addEventListener('invalid', function () {
             var tabLink = document.querySelector('a[href="#radius"][data-toggle="tab"]');
             if (tabLink && window.jQuery) window.jQuery(tabLink).tab('show');
+        });
+        // the same for the numbers on the Data Usage tab
+        ['data_usage_keep_days', 'data_usage_timeout'].forEach(function (id) {
+            document.getElementById(id).addEventListener('invalid', function () {
+                window.jQuery('a[href="#datausage"][data-toggle="tab"]').tab('show');
+            });
         });
         if (radiusEnable) radiusEnable.addEventListener('change', toggleRadiusFields);
         if (clearSelect) clearSelect.addEventListener('change', toggleRadiusFields);

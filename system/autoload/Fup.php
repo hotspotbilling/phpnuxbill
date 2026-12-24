@@ -336,10 +336,7 @@ class Fup
         foreach ($recharges as $id => $r) {
             $byDevice[(string) $plans[(int) $r['plan_id']]['device']][$id] = $r;
         }
-        $ctx = ['cfgs' => $cfgs, 'plans' => $plans, 'states' => $states, 'now' => $now, 'say' => $say, 'counted' => [], 'noReply' => []];
-        foreach ($recharges as $r) {
-            $ctx['counted'][(string) $r['username']] = true;
-        }
+        $ctx = ['cfgs' => $cfgs, 'plans' => $plans, 'states' => $states, 'now' => $now, 'say' => $say, 'counted' => [], 'noReply' => [], 'own' => RadiusAccount::all()];
         if ($byDevice['Radius']) {
             try {
                 self::runRadius($byDevice['Radius'], $ctx);
@@ -359,6 +356,12 @@ class Fup
                     $say($router . ': ' . $e->getMessage());
                 }
             }
+        }
+
+        // (read again: a customer can have been moved to another account since the run began)
+        $ctx['own'] = RadiusAccount::all();
+        foreach ($recharges as $r) {
+            $ctx['counted'][self::account($r, $ctx)] = true;
         }
 
         // rows of recharges that are no longer counted (ended, renewed into another plan, policy turned off): a RADIUS account still
@@ -504,24 +507,21 @@ class Fup
         return $dev;
     }
 
+    /** The FreeRADIUS account a recharge is in, as read into $ctx: a PPPoE one may have its own (RadiusAccount) */
+    private static function account($r, array $ctx)
+    {
+        return (string) (RadiusAccount::isDial($r['type']) ? $ctx['own'][(int) $r['customer_id']] ?? $r['username'] : $r['username']);
+    }
+
+    /** account(), read now: under the customer's lock it stays so */
+    private static function accountNow($r)
+    {
+        return RadiusAccount::now(['id' => (int) $r['customer_id'], 'username' => $r['username']], $r['type']);
+    }
+
     private static function runRadius(array $list, array &$ctx)
     {
         $dev = self::radiusDevice();
-        // each account's bytes in its sessions: the Radius device clears them when a plan starts, and a sync keeps only this period's
-        $raw = [];
-        $names = array_values(array_unique(array_map(function ($r) {
-            return (string) $r['username'];
-        }, $list)));
-        foreach (array_chunk($names, 500) as $chunk) {
-            foreach ($dev->getTableAcct()->select('username')->select_expr('COALESCE(SUM(acctinputoctets + acctoutputoctets), 0)', 'b')
-                ->where_in('username', $chunk)->group_by('username')->find_array() as $row) {
-                $raw[(string) $row['username']] = (int) $row['b'];
-            }
-        }
-        $groups = [];
-        foreach ($dev->getTableUserPackage()->where_in('username', $names ?: [''])->where_like('groupname', 'fup\_%')->find_array() as $g) {
-            $groups[(string) $g['username']][] = (string) $g['groupname'];
-        }
         // the open sessions' new speed (CoA) is sent for at most this long in a run: a router that does not answer holds each request
         // for seconds, and the rest are sent at the next run (new logins already get the speed from the group). A router that gave
         // no reply is not sent to again in this run
@@ -532,7 +532,7 @@ class Fup
         // and one speed, the slowest of theirs
         $byUser = [];
         foreach ($list as $r) {
-            $byUser[(string) $r['username']][] = $r;
+            $byUser[self::account($r, $ctx)][] = $r;
         }
         foreach ($byUser as $user => $rs) {
             $user = (string) $user;
@@ -553,18 +553,33 @@ class Fup
                 if (count($locked) !== count($cids)) {
                     continue;
                 }
+                // read again under the lock: turned off, moved to another plan or renewed since the run began, it is left alone; in
+                // another account now, it is counted there at the next run (its usage went with it: Radius::recount())
+                $rs = array_filter($rs, function ($r) use ($user) {
+                    return self::sameRecharge($r) && self::accountNow($r) === $user;
+                });
+                if (!$rs) {
+                    continue;
+                }
+                // the account's bytes in its sessions (the Radius device clears them when a plan starts, and a sync keeps only this
+                // period's), its FUP groups and the saved counts, all of now: a move or a renewal has changed them together
+                $sum = $dev->getTableAcct()->select_expr('COALESCE(SUM(acctinputoctets + acctoutputoctets), 0)', 'b')->where('username', $user)->find_one();
+                $raw = $sum ? (int) $sum['b'] : 0;
+                $have = array_column($dev->getTableUserPackage()->where('username', $user)->where_like('groupname', 'fup\_%')->find_array(), 'groupname');
+                foreach ($rs as $r) {
+                    unset($ctx['states'][(int) $r['id']]);
+                }
+                foreach (self::table()->where_in('recharge_id', array_map('intval', array_column($rs, 'id')))->find_many() as $s) {
+                    $ctx['states'][(int) $s['recharge_id']] = $s;
+                }
                 $items = [];
                 foreach ($rs as $r) {
-                    // read again under the lock: turned off, moved to another plan or renewed since the run began, it is left alone
-                    if (!self::sameRecharge($r)) {
-                        continue;
-                    }
                     $plan = $ctx['plans'][(int) $r['plan_id']];
                     $cfg = $ctx['cfgs'][(int) $r['plan_id']];
                     // the sessions' bytes are cleared when a plan starts (a new period), not when the plan of the period is changed
                     $prev = $ctx['states'][(int) $r['id']] ?? null;
                     $samePeriod = $prev && (string) $prev['period'] === $r['recharged_on'] . ' ' . $r['recharged_time'];
-                    $s = self::count($r, $raw[$user] ?? 0, '', $ctx, $samePeriod ? ($raw[$user] ?? 0) : null);
+                    $s = self::count($r, $raw, '', $ctx, $samePeriod ? $raw : null);
                     $target = self::target($cfg, $plan, self::counted($s, $cfg), self::inWindow($cfg['night'], $ctx['now']));
                     $items[] = [$r, $plan, $cfg, $s, $target];
                 }
@@ -580,7 +595,6 @@ class Fup
                 [$r, $plan, $cfg, $s, $target] = $pick ?: $items[0];
                 $rate = $pick ? $target[1] : '';
                 $want = $pick ? 'fup_' . (int) $plan['id'] . '_' . $target[2] : null;
-                $have = $groups[$user] ?? [];
                 if ($want !== null) {
                     self::radiusGroup($dev, $want, $rate);
                 }
@@ -686,7 +700,7 @@ class Fup
         try {
             $keep = [];
             foreach ($counted as $r) {
-                $keep[(string) $r['username']] = true;
+                $keep[self::account($r, $ctx)] = true;
             }
             $dev = self::radiusDevice();
             foreach ($dev->getTableUserPackage()->where_like('groupname', 'fup\_%')->find_many() as $g) {
@@ -856,6 +870,7 @@ class Fup
     {
         $now = ORM::for_table('tbl_user_recharges')->find_one($r['id']);
         return $now && $now['status'] === 'on' && (int) $now['plan_id'] === (int) $r['plan_id']
+            && (string) $now['username'] === (string) $r['username']
             && $now['recharged_on'] . ' ' . $now['recharged_time'] === $r['recharged_on'] . ' ' . $r['recharged_time']
             && (!$router || (string) $now['routers'] === (string) $r['routers']);
     }
@@ -1015,8 +1030,9 @@ class Fup
                     self::radiusLimit($rad, $r, $plan, $s, $cfg);
                     // (not while another counted recharge of the username keeps it in an FUP group). Its FUP group is removed by
                     // radiusCleanup(), so new logins get the plan's speed; a session the router did not change is tried again
-                    if ((string) $s['applied'] !== '' && !isset($ctx['counted'][(string) $r['username']]) && ($customer = self::customerOf($r)) && ($plain = $rad->bandwidthRate($customer, $plan))
-                        && $rad->coaRate((string) $r['username'], $plain, $ctx['noReply']) === false) {
+                    $account = self::accountNow($r);
+                    if ((string) $s['applied'] !== '' && !isset($ctx['counted'][$account]) && ($customer = self::customerOf($r)) && ($plain = $rad->bandwidthRate($customer, $plan))
+                        && $rad->coaRate($account, $plain, $ctx['noReply']) === false) {
                         ($ctx['say'])($r['username'] . ': the router did not take the plan\'s speed for an open session (CoA); it is sent again at the next run.');
                         $kept[] = (int) $r['id'];
                     }

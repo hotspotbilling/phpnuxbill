@@ -91,6 +91,62 @@ switch ($action) {
         $ui->display('admin/reports/activation.tpl');
         break;
 
+    case 'data-usage':
+        // who used the most data in the dates chosen (counted by the cron: DataUsage)
+        if (!in_array($admin['user_type'], ['SuperAdmin', 'Admin', 'Report'])) {
+            _alert(Lang::T('You do not have permission to access this page'), 'danger', "dashboard");
+        }
+        $date = function ($v, $default) {
+            $v = is_string($v) ? trim($v) : '';
+            return preg_match('/^(\d{4})-(\d\d)-(\d\d)$/D', $v, $m) && checkdate((int) $m[2], (int) $m[3], (int) $m[1]) ? $v : $default;
+        };
+        $text = function ($k) {
+            return is_string($_GET[$k] ?? '') ? trim($_GET[$k] ?? '') : '';
+        };
+        $f = ['from' => $date($_GET['from'] ?? '', date('Y-m-01')), 'to' => $date($_GET['to'] ?? '', $mdate),
+            'type' => in_array($text('type'), ['Hotspot', 'PPPOE', 'VPN'], true) ? $text('type') : '', 'router' => $text('router'), 'q' => $text('q')];
+        if ($f['from'] > $f['to']) {
+            [$f['from'], $f['to']] = [$f['to'], $f['from']];
+        }
+        $f['from'] = max($f['from'], date('Y-m-d', strtotime($f['to'] . ' -3 years')));
+        $ranges = [
+            'today' => [Lang::T('Today'), $mdate, $mdate],
+            'yesterday' => [Lang::T('Yesterday'), date('Y-m-d', strtotime('yesterday')), date('Y-m-d', strtotime('yesterday'))],
+            'week' => [Lang::T('Last 7 days'), date('Y-m-d', strtotime('-6 days')), $mdate],
+            'month' => [Lang::T('This month'), date('Y-m-01'), $mdate],
+            'last' => [Lang::T('Last month'), date('Y-m-d', strtotime('first day of last month')), date('Y-m-d', strtotime('last day of last month'))],
+        ];
+        $range = '';
+        foreach ($ranges as $k => $rg) {
+            if ($range === '' && $rg[1] === $f['from'] && $rg[2] === $f['to']) {
+                $range = $k;
+            }
+        }
+        $keep = array_filter(['type' => $f['type'], 'router' => $f['router'], 'q' => $f['q']], 'strlen');
+        $offset = (max(1, (int) _get('p', 1)) - 1) * 25;
+        try {
+            [$rows, $total, $chart] = DataUsage::report($f, $offset, 25);
+            $routers = ORM::get_db()->query("SELECT DISTINCT routers FROM tbl_data_usage WHERE routers <> '' ORDER BY routers")->fetchAll(PDO::FETCH_COLUMN);
+        } catch (Throwable $e) {
+            _log('Data usage report: ' . $e->getMessage(), 'Error');
+            r2(getUrl('reports'), 'e', Lang::T('The data usage report could not be read. See the system log.'));
+        }
+        Paginator::findMany(ORM::for_table('tbl_users')->where('id', 0), ['from' => $f['from'], 'to' => $f['to']] + $keep, 25, '', true, $total);
+        $ui->assign('f', $f);
+        $ui->assign('ranges', $ranges);
+        $ui->assign('range', $range);
+        $ui->assign('title_range', $range !== '' ? $ranges[$range][0] : Lang::dateFormat($f['from']) . ' - ' . Lang::dateFormat($f['to']));
+        $ui->assign('keep', $keep ? '&' . http_build_query($keep) : '');
+        $ui->assign('rows', $rows);
+        $ui->assign('total', $total);
+        $ui->assign('chart', $chart);
+        $ui->assign('routers', $routers);
+        $ui->assign('offset', $offset);
+        $ui->assign('usage_on', DataUsage::enabled());
+        $ui->assign('_title', Lang::T('Data Usage'));
+        $ui->display('admin/reports/data-usage.tpl');
+        break;
+
     case 'by-period':
         $ui->assign('mdate', $mdate);
         $ui->assign('mtime', $mtime);

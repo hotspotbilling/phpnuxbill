@@ -158,9 +158,10 @@ $ui->assign('_system_menu', 'dashboard');
 $ui->assign('csrf_token', Csrf::generateAndStoreToken());
 
 // Core menu: Marketplace — direct single item navigation to Marketplace hub
+// Its badge is the number of extension updates waiting, from the saved result of the last check (no network)
 register_menu('Marketplace', true, 'marketplace', 'AFTER_LOGS',
     '<svg class="icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 21l18 0"/><path d="M3 7v1a3 3 0 0 0 6 0v-1m0 1a3 3 0 0 0 6 0v-1m0 1a3 3 0 0 0 6 0v-1h-18l2 -4h14l2 4"/><path d="M5 21l0 -10.15"/><path d="M19 21l0 -10.15"/><path d="M9 21v-4a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v4"/></svg>',
-    '', 'success', ['SuperAdmin', 'Admin']);
+    '', 'yellow', ['SuperAdmin', 'Admin'], static fn() => count(MarketplaceUpdates::cached()['updates']) ?: '');
 
 /**
  * The badge markup of a menu item: what its "badge" function gives now (a label, [label, color], or a list of those), else its
@@ -174,7 +175,9 @@ function _menu_badges($item)
     $fn = $item['badge'] ?? '';
     // as for plugin/<function> (controllers/plugin.php): only a function defined under system/plugin that needs no arguments
     $runnable = false;
-    if (is_string($fn) && $fn !== '' && function_exists($fn)) {
+    if ($fn instanceof Closure) {
+        $runnable = true; // the core Marketplace entry
+    } elseif (is_string($fn) && $fn !== '' && function_exists($fn)) {
         $ref = new ReflectionFunction($fn);
         $definedIn = $ref->getFileName(); // false for a built-in function
         $pluginRoot = realpath($PLUGIN_PATH);

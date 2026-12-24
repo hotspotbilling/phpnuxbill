@@ -21,10 +21,12 @@
                             <td>{Lang::T('Package Price')}</td>
                             <td>{Lang::moneyFormat($unpaid['price'])}</td>
                         </tr>
+                        {if $unpaid['routers'] != 'radius'}
                         <tr>
-                            <td>{Lang::T('Routers')}</td>
+                            <td>{Lang::T('Location')}</td>
                             <td>{$unpaid['routers']|escape:'html'}</td>
                         </tr>
+                        {/if}
                     </tbody>
                 </table>
                 <div class="btn-group btn-group-justified mb15">

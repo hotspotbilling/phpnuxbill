@@ -21,7 +21,8 @@ body.cm-chrome.modern-skin-dark {
   --cm-nav-radius: 22px;
   --cm-radius: 12px;
   --cm-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 30px rgba(15, 23, 42, 0.08);
-  --cm-nav-shadow: 0 10px 30px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08);
+  --cm-nav-bg: #ffffff;
+  --cm-nav-line: #d5dbe4;
   --cm-nav-text: #6b7280;
   --cm-nav-active: #111827;
 }
@@ -37,8 +38,9 @@ body.cm-chrome.modern-skin-dark.dark-mode {
   --cm-accent-soft: rgba(255, 204, 0, 0.13);
   --cm-accent-text: #ffcc00;
   --cm-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 30px rgba(0, 0, 0, 0.45);
-  --cm-nav-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.4);
-  --cm-nav-text: #8b93a7;
+  --cm-nav-bg: #1c1d24;
+  --cm-nav-line: rgba(255, 255, 255, 0.24);
+  --cm-nav-text: #a0a5b4;
   --cm-nav-active: #ffffff;
 }
 
@@ -450,23 +452,71 @@ body.cm-chrome.modern-skin-dark .cm-footer-links {
   gap: 8px;
 }
 
-/* ---------- phones: floating bottom bar, Buy button stays raised in the middle ---------- */
+/* ---------- phones: bottom bar with a notch in the middle that the Buy button sits in ---------- */
 @media (max-width: 768px) {
-  body.cm-chrome.modern-skin-dark .bottom-nav {
-    --nav-bg: var(--cm-solid);
+  body.cm-chrome.modern-skin-dark .cm-notch {
     --nav-text: var(--cm-nav-text);
     --nav-text-active: var(--cm-nav-active);
-    --nav-accent: var(--cm-accent);
-    --nav-ring: var(--cm-solid);
-    left: 12px;
-    right: 12px;
-    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-    min-height: 62px;
-    padding-bottom: 0;
-    background: var(--cm-solid);
-    border: 1px solid var(--cm-border);
-    border-radius: var(--cm-nav-radius);
-    box-shadow: var(--cm-nav-shadow);
+    min-height: calc(68px + env(safe-area-inset-bottom, 0px));
+    background: none;
+    box-shadow: none;
+  }
+
+  /* the bar itself: the sides stretch, the 140px middle piece does not, and they overlap by 1px so no seam shows */
+  body.cm-chrome.modern-skin-dark .cm-notch .nav-shape {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    filter: drop-shadow(0 -3px 10px rgba(15, 23, 42, 0.1));
+  }
+
+  body.cm-chrome.modern-skin-dark .cm-notch .nav-side {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: calc(50% - 69px);
+    background: var(--cm-nav-bg);
+    border-top: 1px solid var(--cm-nav-line);
+  }
+
+  body.cm-chrome.modern-skin-dark .cm-notch .nav-side-start {
+    left: 0;
+    border-top-left-radius: var(--cm-nav-radius);
+  }
+
+  body.cm-chrome.modern-skin-dark .cm-notch .nav-side-end {
+    right: 0;
+    border-top-right-radius: var(--cm-nav-radius);
+  }
+
+  body.cm-chrome.modern-skin-dark .cm-notch .nav-notch {
+    position: absolute;
+    top: 0;
+    left: calc(50% - 70px);
+    width: 140px;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  body.cm-chrome.modern-skin-dark .cm-notch .nav-notch-fill {
+    fill: var(--cm-nav-bg);
+  }
+
+  body.cm-chrome.modern-skin-dark .cm-notch .nav-notch-line {
+    fill: none;
+    stroke: var(--cm-nav-line);
+  }
+
+  /* the button's light on the bar below it */
+  body.cm-chrome.modern-skin-dark .cm-notch .nav-glow {
+    position: absolute;
+    top: -14px;
+    left: calc(50% - 50px);
+    width: 100px;
+    height: 88px;
+    background: radial-gradient(closest-side, var(--cm-accent), transparent);
+    opacity: 0.26;
   }
 
   /* tighter top-bar icons so the balance pill reads in full */
@@ -481,42 +531,64 @@ body.cm-chrome.modern-skin-dark .cm-footer-links {
     padding: 5px 9px;
   }
 
-  /* the active tab is a soft pill behind its icon and label, not a line on the edge */
-  body.cm-chrome.modern-skin-dark .bottom-nav .nav-item:not(.nav-item-fab).active::after {
-    top: 6px;
-    width: 58px;
-    height: calc(100% - 12px);
-    border-radius: 16px;
-    background: var(--cm-accent-soft);
-    z-index: -1;
+  body.cm-chrome.modern-skin-dark .cm-notch .nav-item {
+    gap: 5px;
+    padding: 12px 2px calc(8px + env(safe-area-inset-bottom, 0px));
   }
 
-  body.cm-chrome.modern-skin-dark .bottom-nav .nav-item-fab::after {
+  body.cm-chrome.modern-skin-dark .cm-notch .nav-item-fab {
+    flex: 0 0 104px;
+  }
+
+  body.cm-chrome.modern-skin-dark .cm-notch .nav-item::after {
     display: none;
   }
 
-  body.cm-chrome.modern-skin-dark .bottom-nav .nav-item.active .nav-icon {
+  body.cm-chrome.modern-skin-dark .cm-notch .nav-cut {
+    fill: none;
+    stroke: var(--cm-nav-bg);
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  body.cm-chrome.modern-skin-dark .cm-notch .nav-item.active,
+  body.cm-chrome.modern-skin-dark .cm-notch .nav-item.active .nav-icon {
     color: var(--cm-accent-text);
   }
 
-  body.cm-chrome.modern-skin-dark .bottom-nav .floating-button,
-  body.cm-chrome.modern-skin-dark .bottom-nav .floating-button:hover,
-  body.cm-chrome.modern-skin-dark .bottom-nav .floating-button:focus {
+  body.cm-chrome.modern-skin-dark .cm-notch .nav-item:focus-visible {
+    outline: 2px solid var(--cm-accent-text);
+    outline-offset: -4px;
+    border-radius: 14px;
+  }
+
+  /* its centre is 8px below the bar's edge, the centre of the notch */
+  body.cm-chrome.modern-skin-dark .cm-notch .floating-button,
+  body.cm-chrome.modern-skin-dark .cm-notch .floating-button:hover,
+  body.cm-chrome.modern-skin-dark .cm-notch .floating-button:focus {
+    top: -20px;
+    width: 56px;
+    height: 56px;
+    border: 0;
     color: var(--cm-fab-fg);
+    background-color: var(--cm-accent);
     box-shadow: var(--cm-fab-shadow);
   }
 
-  body.cm-chrome.modern-skin-dark .bottom-nav .nav-item-fab.active .floating-button {
-    box-shadow: 0 0 0 3px var(--cm-solid), 0 0 0 5px var(--cm-accent), var(--cm-fab-shadow);
+  body.cm-chrome.modern-skin-dark .cm-notch .floating-button:focus-visible,
+  body.cm-chrome.modern-skin-dark .cm-notch .nav-item-fab.active .floating-button {
+    box-shadow: 0 0 0 3px var(--cm-nav-bg), 0 0 0 5px var(--cm-accent), var(--cm-fab-shadow);
   }
 
-  /* the bar floats, so the page and the footer clear it: 62px + 10px gap + the raised button's overhang */
+  /* the page and the footer clear the bar: 68px + the raised button's overhang */
   body.cm-chrome.modern-skin-dark .content-wrapper {
     padding-bottom: 16px;
   }
 
   body.cm-chrome.modern-skin-dark .main-footer.cm-footer {
-    padding: 16px 16px calc(128px + env(safe-area-inset-bottom, 0px));
+    max-height: none;
+    padding: 16px 16px calc(108px + env(safe-area-inset-bottom, 0px));
   }
 }
 

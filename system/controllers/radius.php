@@ -82,7 +82,108 @@ $coaOk = function ($coa) {
     return $coa === '' || (preg_match('/^[A-Za-z0-9.-]{1,253}:(\d{1,5})$/', $coa, $m) && (int) $m[1] >= 1 && (int) $m[1] <= 65535);
 };
 
+// the token of the PPPoE accounts page: it posts several times without a reload, and the core's csrf_token is replaced on every request
+$accountsToken = function () {
+    if (empty($_SESSION['rad_acc_token'])) {
+        $_SESSION['rad_acc_token'] = bin2hex(random_bytes(16));
+    }
+    return $_SESSION['rad_acc_token'];
+};
+
 switch ($action) {
+
+    case 'pppoe-accounts': // a FreeRADIUS account of its own for customers with another PPPoE username (RadiusAccount)
+        $ui->assign('_system_menu', 'radius');
+        $ui->assign('_title', Lang::T('PPPoE accounts'));
+        $rows = [];
+        $total = 0;
+        if (RadiusAccount::ready()) {
+            $total = RadiusAccount::customers()->count();
+            $page = Paginator::findMany(RadiusAccount::customers()->order_by_asc('username'), [], 50);
+            // who is connected now with PPPoE, and under which name: a router that still dials the login has to be changed
+            $names = [];
+            foreach ($page as $c) {
+                array_push($names, (string) $c['username'], (string) $c['pppoe_username']);
+            }
+            $dialled = [];
+            foreach ($names ? ORM::for_table('radacct', 'radius')->distinct()->select('username')->where_in('username', $names)->where_null('acctstoptime')
+                ->where_raw("(framedprotocol = 'PPP' OR servicetype LIKE 'Framed%')")->find_array() : [] as $r) {
+                $dialled[mb_strtolower((string) $r['username'])] = true;
+            }
+            foreach ($page as $c) {
+                $hotspot = RadiusAccount::live($c, false);
+                $rows[] = ['id' => $c['id'], 'username' => $c['username'], 'fullname' => $c['fullname'], 'pppoe' => $c['pppoe_username'], 'state' => RadiusAccount::state($c),
+                    'both' => (bool) $hotspot, 'by_login' => isset($dialled[mb_strtolower((string) $c['username'])]), 'by_pppoe' => isset($dialled[mb_strtolower((string) $c['pppoe_username'])])];
+            }
+        }
+        $ui->assign('ready', RadiusAccount::ready());
+        $ui->assign('on', RadiusAccount::on());
+        $ui->assign('rows', $rows);
+        $ui->assign('total', $total);
+        $made = count(RadiusAccount::all());
+        $ui->assign('to_move', RadiusAccount::on() ? ($total > $made && $total > count($rows)) || in_array('wait', array_column($rows, 'state'), true) : $made > 0);
+        $ui->assign('token', $accountsToken());
+        $ui->display('admin/radius/pppoe-accounts.tpl');
+        break;
+    case 'pppoe-accounts-save':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !hash_equals($accountsToken(), (string) _post('token'))) {
+            r2(getUrl('radius/pppoe-accounts'), 'e', Lang::T('Invalid or Expired CSRF Token') . '.');
+        }
+        if (strtolower((string) $_app_stage) === 'demo') {
+            r2(getUrl('radius/pppoe-accounts'), 'e', Lang::T('Disabled in demo mode'));
+        }
+        $on = _post('on') === 'yes';
+        if ($on && !RadiusAccount::ready()) {
+            r2(getUrl('radius/pppoe-accounts'), 'e', Lang::T('Run the database update first.'));
+        }
+        if ($on && _post('sure') !== 'yes') {
+            r2(getUrl('radius/pppoe-accounts'), 'e', Lang::T('Confirm that you have checked the list.'));
+        }
+        $d = ORM::for_table('tbl_appconfig')->where('setting', RadiusAccount::SETTING)->find_one() ?: ORM::for_table('tbl_appconfig')->create();
+        $d->setting = RadiusAccount::SETTING;
+        $d->value = $on ? 'yes' : 'no';
+        $d->save();
+        _log('[' . $admin['username'] . ']: ' . ($on ? 'PPPoE usernames get their own FreeRADIUS account' : 'PPPoE plans share the FreeRADIUS account of the login'), $admin['user_type'], $admin['id']);
+        r2(getUrl(_post('from') === 'dashboard' ? 'dashboard' : 'radius/pppoe-accounts'), 's', Lang::T('Settings Saved Successfully'));
+        break;
+    case 'pppoe-accounts-move': // a few customers at a time, called again by the page until none are left
+        header('Content-Type: application/json');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !hash_equals($accountsToken(), (string) _post('token'))) {
+            die(json_encode(['ok' => false, 'message' => Lang::T('Invalid or Expired CSRF Token')]));
+        }
+        if (strtolower((string) $_app_stage) === 'demo') {
+            die(json_encode(['ok' => false, 'message' => Lang::T('Disabled in demo mode')]));
+        }
+        $after = (int) _post('after');
+        $one = (int) _post('id');
+        $until = time() + 10;
+        $moved = 0;
+        $errors = [];
+        $more = false;
+        if (RadiusAccount::ready()) {
+            $q = RadiusAccount::customers()->order_by_asc('id');
+            foreach (($one ? $q->where('id', $one) : $q->where_gt('id', $after)->limit(200))->find_many() as $c) {
+                if (time() >= $until) {
+                    $more = true;
+                    break;
+                }
+                $more = !$one;
+                $after = (int) $c['id'];
+                if (!RadiusAccount::pending($c) && !RadiusAccount::unfinished($c)) {
+                    continue;
+                }
+                $err = RadiusAccount::move($c['id']);
+                if ($err === '') {
+                    $moved++;
+                } else {
+                    $errors[] = $c['username'] . ': ' . $err;
+                }
+            }
+        }
+        if ($moved) {
+            _log('[' . $admin['username'] . ']: ' . $moved . ' customers\' PPPoE accounts moved in FreeRADIUS', $admin['user_type'], $admin['id']);
+        }
+        die(json_encode(['ok' => true, 'moved' => $moved, 'errors' => $errors, 'after' => $after, 'more' => $more]));
 
     case 'nas-add':
         $ui->assign('_system_menu', 'radius');

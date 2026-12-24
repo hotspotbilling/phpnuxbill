@@ -539,6 +539,7 @@ switch ($action) {
                     break;
             }
             $ui->assign('packages', User::_billing($customer['id']));
+            $ui->assign('data_usage', DataUsage::forCustomer($customer));
             $ui->assign('v', $v);
             $ui->assign('d', $customer);
             $ui->assign('customFields', $customFields);
@@ -747,6 +748,13 @@ switch ($action) {
         if ($d) {
             $msg .= Lang::T('Account already axist') . '<br>';
         }
+        if ($username !== '' && ORM::for_table('tbl_customers')->where('pppoe_username', $username)->find_one()) {
+            $msg .= Lang::T('Username already used by another pppoe username customer') . '<br>';
+        }
+        // two customers with one PPPoE name could not both sign in, and one's RADIUS account would be written over the other's
+        if ($pppoe_username !== '' && ORM::for_table('tbl_customers')->where_raw('(username = ? OR pppoe_username = ?)', [$pppoe_username, $pppoe_username])->find_one()) {
+            $msg .= Lang::T('PPPoE Username already used by another customer') . '<br>';
+        }
         if ($msg == '') {
             $d = ORM::for_table('tbl_customers')->create();
             $d->username = $username;
@@ -913,14 +921,10 @@ switch ($action) {
             $userDiff = true;
         }
         if ($oldPppoeUsername != $pppoe_username) {
-            // if(!empty($pppoe_username)){
-            //     if(ORM::for_table('tbl_customers')->where('pppoe_username', $pppoe_username)->find_one()){
-            //         $msg.= Lang::T('PPPoE Username already used by another customer') . '<br>';
-            //     }
-            //     if(ORM::for_table('tbl_customers')->where('username', $pppoe_username)->find_one()){
-            //         $msg.= Lang::T('PPPoE Username already used by another customer') . '<br>';
-            //     }
-            // }
+            if ($pppoe_username !== '' && ORM::for_table('tbl_customers')->where_not_equal('id', $c['id'])
+                ->where_raw('(username = ? OR pppoe_username = ?)', [$pppoe_username, $pppoe_username])->find_one()) {
+                $msg .= Lang::T('PPPoE Username already used by another customer') . '<br>';
+            }
             $pppoeDiff = true;
         }
 

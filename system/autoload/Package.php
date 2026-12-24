@@ -60,6 +60,24 @@ class Package
         }
     }
 
+    /** Whether the transaction the caller had open ($was) is gone: a deadlock rolls it back whole, what the caller saved included */
+    private static function txLost($was)
+    {
+        if (!$was) {
+            return false;
+        }
+        ORM::get_db()->query('SELECT 1')->fetchAll(); // (the connection learns it from an answer, not from the error)
+        return !ORM::get_db()->inTransaction();
+    }
+
+    /** Before a recharge is saved: with the caller's transaction gone, it is not saved apart from what the caller has to undo */
+    private static function txKept($was)
+    {
+        if (self::txLost($was)) {
+            throw new RuntimeException('The database transaction was ended while the device was set up: the recharge was not saved');
+        }
+    }
+
     /** True once the last recharge started to change things: a voucher it was for must then stay used, whatever happened after */
     public static function rechargeWrote()
     {
@@ -184,6 +202,7 @@ class Package
             return false;
         }
         $db = ORM::get_db();
+        $outerTx = $db->inTransaction();
         // One router for the whole redemption: the voucher's. The recharge looks up and saves the customer's plans on the router it is
         // given (the voucher's) while the device is sent to the router the plan is on: a plan moved to another router since the
         // voucher was made would split the two. Refused then, before the voucher is claimed, so it stays unused. (A RADIUS plan has
@@ -259,7 +278,7 @@ class Package
                 throw new RuntimeException(Lang::T('The voucher could not be restored after an error. Please contact support.'), 0, $e);
             }
             $finished = true; // once it began to write it is kept used (part of the recharge may have happened)
-            if (!$mark->wrote) {
+            if (!$mark->wrote || self::txLost($outerTx)) { // (the caller's transaction is gone, and the claim with it)
                 throw $e; // given back: nothing was written, the voucher can be used again
             }
             // the claim is spent and cannot be tried again: said as a partial activation (logged for an admin), not as a failure
@@ -605,6 +624,7 @@ class Package
             $time = $datetime[1];
         }
 
+        $outerTx = ORM::get_db()->inTransaction();
         if ($b) {
             $lastExpired = Lang::dateAndTimeFormat($b['expiration'], $b['time']);
             $isChangePlan = false;
@@ -685,6 +705,7 @@ class Package
 
             // the renewed recharge and the transaction that records it (the note a gateway payment is recognised by) are saved
             // together: a request that stops between them leaves neither, never a renewal with nothing to show it was paid
+            self::txKept($outerTx);
             $txOwn = self::txBegin();
             try {
             // if contains 'mikrotik', 'hotspot', 'pppoe', 'radius' then recharge it
@@ -829,6 +850,7 @@ class Package
             }
 
             // saved together with the transaction below, as for a renewal
+            self::txKept($outerTx);
             $txOwn = self::txBegin();
             try {
             // if contains 'mikrotik', 'hotspot', 'pppoe', 'radius' then recharge it
@@ -1662,7 +1684,9 @@ class Package
             if (in_array($device, ['Radius', 'RadiusALE', 'RadiusChillispot'], true) && strtotime($tur['expiration'] . ' ' . $tur['time']) <= time()) {
                 continue;
             }
-            if (($type === 'PPPOE' || $type === 'VPN') && in_array($device, ['Radius', 'RadiusALE', 'RadiusChillispot'], true)) {
+            if ($device === 'Radius' && RadiusAccount::isDial($type) && RadiusAccount::name($customer) !== '') {
+                $dialOther = true; // an account, and so a password, of its own (RadiusAccount)
+            } elseif (($type === 'PPPOE' || $type === 'VPN') && in_array($device, ['Radius', 'RadiusALE', 'RadiusChillispot'], true)) {
                 $radiusDial = true; // writes the PPPoE password (when there is one) as the account's Cleartext-Password
             } else {
                 if ($type !== 'PPPOE' && $type !== 'VPN' && in_array($device, ['Radius', 'RadiusALE'], true)) {
@@ -1752,6 +1776,9 @@ class Package
                     // only a recharge that is sent the password below counts: an expired one is skipped there, so it cannot conflict
                     if ($plans[$tur['id']][1] === null && $eligible[$tur['id']]) {
                         $kind = (string) self::radiusShare($plans[$tur['id']][0]);
+                        if ($kind === 'dial' && RadiusAccount::device($plans[$tur['id']][0]) === 'Radius' && RadiusAccount::name($customer) !== '') {
+                            continue; // it has its own account, and password (RadiusAccount)
+                        }
                         $share[$kind] = true;
                         if ($kind === 'dial') {
                             $dialTurs[] = $tur;
@@ -1858,7 +1885,7 @@ class Package
                             $dialLive = $dialLive || (strtotime($dt['expiration'] . ' ' . $dt['time']) > time() && !$rmPending($dt['id']));
                         }
                         $kind = self::radiusShare($p);
-                        if ($kind === 'dial' && $dialCustomer !== null) {
+                        if ($kind === 'dial' && $dialCustomer !== null && $p['device'] !== 'Radius') { // (Radius takes the dial password itself)
                             $send = $dialCustomer;
                         } elseif ($kind === 'other' && $hsCustomer !== null && $dialLive) {
                             $send = $hsCustomer; // the shared row keeps the dial password (written by the dial plan too)
@@ -1979,7 +2006,11 @@ class Package
         }
         // the built-in driver names a plan's group plan_<id>: that group must be the account's, not any other. A third-party driver
         // names its groups its own way, so for it any group counts
-        $groupQuery = $dev->getTableUserPackage()->where_equal('username', $customer['username']);
+        if (get_class($dev) === 'Radius' && RadiusAccount::unsettled($customer)) {
+            $set(); // sends the whole plan
+            return;
+        }
+        $groupQuery = $dev->getTableUserPackage()->where_equal('username', get_class($dev) === 'Radius' ? RadiusAccount::login($customer, $plan['type']) : $customer['username']);
         $hasGroup = (get_class($dev) === 'Radius' && !empty($plan['id']))
             ? $groupQuery->where_equal('groupname', 'plan_' . $plan['id'])->count() > 0
             : $groupQuery->where_not_equal('groupname', '')->count() > 0;
@@ -2179,6 +2210,17 @@ class Package
             return 'other';
         }
         return null;
+    }
+
+    /**
+     * What customers read above the plans that are not on one router: the name the owner gave them (Settings > Localisation), '' when
+     * it is the default one: customers are not told how they are connected
+     */
+    public static function plansLabel()
+    {
+        global $config;
+        $label = trim((string) ($config['radius_plan'] ?? ''));
+        return stripos($label, 'radius') === false ? $label : '';
     }
 
     /** $persist false: a plan saved without its driver name is resolved in memory only (a preflight must not save form changes) */

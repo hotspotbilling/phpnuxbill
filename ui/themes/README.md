@@ -16,5 +16,4 @@ body.cm-chrome.modern-skin-dark.dark-mode  { --cm-accent: #60a5fa; --cm-accent-s
 
 Tokens: `--cm-bar` (frosted bar), `--cm-solid` (menu / cards), `--cm-border`, `--cm-text`, `--cm-muted`, `--cm-hover`,
 `--cm-accent` (logo mark, Buy button), `--cm-accent-soft` / `--cm-accent-text` (active item, balance pill), `--cm-fab-fg` /
-`--cm-fab-shadow` (Buy button), `--cm-radius`, `--cm-nav-radius`, `--cm-nav-text`, `--cm-nav-active`, `--cm-shadow`,
-`--cm-nav-shadow`. See `ui/themes/shadcn/styles/customer.css` for a full example.
+`--cm-fab-shadow` (Buy button), `--cm-radius`, `--cm-nav-radius`, `--cm-nav-bg` / `--cm-nav-line` (phone bar and its edge), `--cm-nav-text`, `--cm-nav-active`, `--cm-shadow`. See `ui/themes/shadcn/styles/customer.css` for a full example.

@@ -408,6 +408,18 @@ class RadiusSessions
             }
         }
         $p['nasipaddress'] = mb_substr(self::normalizeNas($p['nasipaddress'] ?? ''), 0, 45); // also for packets queued before the spelling was unified
+        if (self::$hasSource) {
+            // the address the packet came from to FreeRADIUS (nasSource in the REST mapping), when the column is there: kept apart from
+            // the session key, which stays the NAS-IP-Address the router writes (the NAS list and disconnects go by that)
+            $cols[] = 'nassource';
+            $src = (string) ($p['nassource'] ?? '');
+            $p['nassource'] = filter_var($src, FILTER_VALIDATE_IP) ? mb_substr(self::normalizeNas($src), 0, 45) : '';
+        }
+        if (self::$hasService) {
+            // Hotspot or PPPOE, when the mapping sends framedProtocol (radius.php); '' when it does not tell
+            $cols[] = 'service';
+            $p['service'] = in_array($p['service'] ?? '', ['Hotspot', 'PPPOE'], true) ? $p['service'] : '';
+        }
         $db = ORM::get_db();
         // a long session id may move an old row to its new key (legacyLongSession()): the move and the write below are one
         // transaction, so a write that fails leaves the row where it was
@@ -449,6 +461,13 @@ class RadiusSessions
             'dateUpdated' => 'VALUES(dateUpdated)',
             'acctstatustype' => 'COALESCE(VALUES(acctstatustype), acctstatustype)',
         ];
+        if (self::$hasSource) {
+            // a packet without it (a mapping not sending it yet) keeps the one saved; before acctstatustype, which $apply reads
+            $set = array_slice($set, 0, -1, true) + ['nassource' => "COALESCE(NULLIF(VALUES(nassource), ''), nassource)"] + array_slice($set, -1, 1, true);
+        }
+        if (self::$hasService) {
+            $set = array_slice($set, 0, -1, true) + ['service' => "COALESCE(NULLIF(VALUES(service), ''), service)"] + array_slice($set, -1, 1, true);
+        }
         $parts = [];
         foreach ($set as $col => $expr) {
             $parts[] = "{$col} = IF({$apply}, {$expr}, {$col})";
@@ -569,6 +588,22 @@ class RadiusSessions
     private static $ready = null;
 
     /**
+     * Whether rad_acct has the nassource column (the 2026.12.23 update), as schemaReady() last found: the address each packet came
+     * from to FreeRADIUS, which the REST mapping sends as nasSource. Optional: a table without it is still ready, and packets are
+     * then written without it, so a site whose database update has not run yet goes on as before.
+     */
+    private static $hasSource = false;
+
+    /** Whether it has the service column (the 2026.12.25 update): Hotspot or PPPOE. Optional as nassource is */
+    private static $hasService = false;
+
+    /** Whether rad_acct tells the service of a session (RestUsage, DataUsage) */
+    public static function hasService(): bool
+    {
+        return self::schemaReady() && self::$hasService;
+    }
+
+    /**
      * rad_acct turned out not to fit the writer (a column or the table missing: a table restored on its own from an older backup):
      * the readiness remembered, in this request and in system/cache, is dropped, so the next packet checks the table again and is
      * queued until it fits.
@@ -597,6 +632,8 @@ class RadiusSessions
         if ($ready === $generation) {
             return true;
         }
+        self::$hasSource = false;
+        self::$hasService = false;
         $mark = rtrim((string) $CACHE_PATH, '/\\') . DIRECTORY_SEPARATOR . 'rad_acct_schema.ok';
         // the marker names the database it was checked on: a site pointed at another database (or another server) checks again
         $markValue = self::SCHEMA . '|' . substr(sha1((string) $db_host . '|' . (string) $db_name), 0, 16) . '|' . $generation;
@@ -606,7 +643,11 @@ class RadiusSessions
         // one per accounting packet. Until the check succeeds again, packets are queued.
         clearstatcache(true, $mark);
         $age = time() - (int) @filemtime($mark);
-        if ($age >= 0 && $age < 60 && @file_get_contents($mark) === $markValue) {
+        // the marker ends with whether the optional nassource (|s1 or |s0) and service (v1 or v0) columns are there
+        $seen = $age >= 0 && $age < 60 ? @file_get_contents($mark) : false;
+        if (is_string($seen) && strpos($seen, $markValue . '|s') === 0 && preg_match('/\|s([01])v([01])$/D', $seen, $opt)) {
+            self::$hasSource = $opt[1] === '1';
+            self::$hasService = $opt[2] === '1';
             $ready = $generation;
             return true;
         }
@@ -620,7 +661,9 @@ class RadiusSessions
                     AND NON_UNIQUE = 0 AND SUB_PART IS NULL AND ((SEQ_IN_INDEX = 1 AND COLUMN_NAME = 'username')
                     OR (SEQ_IN_INDEX = 2 AND COLUMN_NAME = 'acctsessionid') OR (SEQ_IN_INDEX = 3 AND COLUMN_NAME = 'nasipaddress'))),
                 (SELECT COUNT(*) FROM (SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'rad_acct'
-                    AND NON_UNIQUE = 0 GROUP BY INDEX_NAME HAVING COUNT(*) = 2 AND SUM(COLUMN_NAME IN ('username', 'acctsessionid')) = 2) u)")->fetch(PDO::FETCH_NUM);
+                    AND NON_UNIQUE = 0 GROUP BY INDEX_NAME HAVING COUNT(*) = 2 AND SUM(COLUMN_NAME IN ('username', 'acctsessionid')) = 2) u),
+                (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'rad_acct' AND COLUMN_NAME = 'nassource'),
+                (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'rad_acct' AND COLUMN_NAME = 'service')")->fetch(PDO::FETCH_NUM);
         } catch (Throwable $e) {
             return false;
         }
@@ -629,7 +672,9 @@ class RadiusSessions
         if (!$col || (int) $col[0] < 1 || (int) $col[1] < 1 || (int) $col[2] !== 3 || (int) $col[3] !== 3 || (int) $col[4] !== 0) {
             return false;
         }
-        @file_put_contents($mark, $markValue, LOCK_EX);
+        self::$hasSource = (int) $col[5] > 0;
+        self::$hasService = (int) $col[6] > 0;
+        @file_put_contents($mark, $markValue . (self::$hasSource ? '|s1' : '|s0') . (self::$hasService ? 'v1' : 'v0'), LOCK_EX);
         $ready = $generation;
         return true;
     }

@@ -126,9 +126,11 @@ server default {
 		# this server's clock in PHPNuxBill's time zone. The renewal saves the plan's start only after clearing the records: a
 		# Stop arriving in between is held off by the Stop never inserting a record, see the Dockerfile.) A record that is still
 		# there and open is closed by its Stop, so it does not count as an open session. A session whose Start was lost is
-		# recorded by its first Interim-Update
+		# recorded by its first Interim-Update.
+		# (Radius > PPPoE accounts: a customer's PPPoE and VPN plans can have an account of their own, tbl_radius_accounts. Its
+		# sessions are held against those plans, and the login's against the others)
 		if ((&Acct-Status-Type == Interim-Update || &Acct-Status-Type == Stop) \
-			&& "%{sql:SELECT COUNT(*) FROM tbl_user_recharges WHERE username = '%{User-Name}' AND status = 'on' AND %{%{Acct-Session-Time}:-0} + %{%{Acct-Delay-Time}:-0} > TIMESTAMPDIFF(SECOND, TIMESTAMP(recharged_on, recharged_time), '%S')}" > 0) {
+			&& "%{sql:SELECT COUNT(*) FROM tbl_user_recharges WHERE status = 'on' AND ((username = '%{User-Name}' AND NOT (type IN ('PPPOE', 'VPN') AND customer_id IN (SELECT customer_id FROM tbl_radius_accounts))) OR (type IN ('PPPOE', 'VPN') AND customer_id IN (SELECT customer_id FROM tbl_radius_accounts WHERE username = '%{User-Name}'))) AND %{%{Acct-Session-Time}:-0} + %{%{Acct-Delay-Time}:-0} > TIMESTAMPDIFF(SECOND, TIMESTAMP(recharged_on, recharged_time), '%S')}" > 0) {
 			if (&Acct-Status-Type == Stop) {
 				update control {
 					&Tmp-String-1 := "%{sql:UPDATE radacct SET acctstoptime = FROM_UNIXTIME(%l) WHERE acctuniqueid = '%{Acct-Unique-Session-Id}' AND acctstoptime IS NULL}"

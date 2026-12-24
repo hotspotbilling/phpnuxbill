@@ -571,7 +571,7 @@ switch ($action) {
         try {
             if (method_exists($device, 'disconnectCustomer')) {
                 // RADIUS: a Disconnect-Request to the router the open session is on; its reply says whether the router ended it
-                $replies = (array) $device->disconnectCustomer($who);
+                $replies = (array) $device->disconnectCustomer($p['device'] === 'Radius' ? RadiusAccount::now($c, $p['type']) : $who);
                 if (!$replies) {
                     $say(false, $who . ': ' . Lang::T('no open RADIUS session was found, so there is nothing to disconnect.'));
                 }
@@ -2382,13 +2382,15 @@ switch ($action) {
             $counts[$r['status']] = (int) $r['n'];
         }
         $ui->assign('counts', $counts);
-        $d = Paginator::findMany($query, ['search' => $search], 25, $append_url);
+        $d = Paginator::findMany($query, ['search' => $search], 25, $append_url) ?: []; // (null when nothing matches)
         run_hook('view_list_billing'); #HOOK
         $ui->assign('d', $d);
         // the Fair Usage Policy step each plan on the page is on (Fup), shown beside its name
         $ui->assign('fup_states', Fup::states(array_map(function ($x) {
             return $x['id'];
         }, is_array($d) ? $d : iterator_to_array($d))));
+        $ui->assign('usage_on', DataUsage::enabled());
+        $ui->assign('usage', DataUsage::periods($d));
         $ui->assign('online_check', $onlineCheck);
         $ui->assign('status', $status);
         $ui->display('admin/plan/active.tpl');

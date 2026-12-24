@@ -13,6 +13,16 @@ $ui->assign('_admin', $admin);
 $canViewSystem = in_array($admin['user_type'], ['SuperAdmin', 'Admin'], true);
 $ui->assign('can_view_system', $canViewSystem);
 
+// customers whose PPPoE username FreeRADIUS does not use (Radius > PPPoE accounts): said until the owner has decided
+$radiusNotice = 0;
+if ($canViewSystem && !empty($config['radius_enable']) && !isset($config[RadiusAccount::SETTING]) && RadiusAccount::ready()) {
+    try {
+        $radiusNotice = RadiusAccount::customers()->count();
+    } catch (Throwable $e) {
+    }
+}
+$ui->assign('radius_account_notice', $radiusNotice);
+
 if (isset($_GET['ajax_system_status'])) {
     header('Content-Type: application/json');
     if (!$canViewSystem) {

@@ -145,7 +145,7 @@ switch ($do) {
         }
 
         // Check if username already exists
-        $d = ORM::for_table('tbl_customers')->where('username', $username)->find_one();
+        $d = $username === '' ? false : ORM::for_table('tbl_customers')->where_raw('(username = ? OR pppoe_username = ?)', [$username, $username])->find_one();
         if ($d) {
             $msg .= Lang::T('Account already exists') . '<br>';
         }

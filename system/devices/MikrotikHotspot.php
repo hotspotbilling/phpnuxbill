@@ -59,12 +59,11 @@ class MikrotikHotspot
 		$isExp = ORM::for_table('tbl_plans')->select("id")->where('plan_expired', $plan['id'])->find_one();
         // the data limit (a plugin may add to it) is worked out before the old user is removed: a lookup that fails leaves it in place
         $dataLimit = $this->bytesLimit($plan, $customer);
+        DataUsage::beforeRemove($customer, $plan); // its counters go with the user
         $this->removeHotspotUser($client, $customer['username']);
         $this->resetMarkClear($plan, $customer); // a new account: an expiry clean-up pending for the old one is not this one's
-		if ($isExp){
-        $this->removeHotspotActiveUser($client, $customer['username']);
-		}
-        $this->addHotspotUser($client, $plan, $customer, $dataLimit);
+        $ended = $isExp && $this->removeHotspotActiveUser($client, $customer['username']);
+        $this->addHotspotUser($client, $plan, $customer, $dataLimit, $ended);
     }
 	
 	function sync_customer($customer, $plan)
@@ -152,10 +151,8 @@ class MikrotikHotspot
 				$isExp = ORM::for_table('tbl_plans')->select("id")->where('plan_expired', $plan['id'])->find_one();
 				// the data limit is worked out before any session is ended: a lookup that fails leaves them as they are
 				$dataLimit = $this->bytesLimit($plan, $customer);
-				if ($isExp) {
-					$this->removeHotspotActiveUser($client, $customer['username']);
-				}
-				$this->addHotspotUserChecked($client, $plan, $customer, $dataLimit);
+				$ended = $isExp && $this->removeHotspotActiveUser($client, $customer['username']);
+				$this->addHotspotUserChecked($client, $plan, $customer, $dataLimit, $ended);
 			}
 		}
 	}
@@ -165,6 +162,7 @@ class MikrotikHotspot
     {
         $mikrotik = $this->info($plan['routers']);
         $client = $this->getClient($mikrotik['ip_address'], $mikrotik['username'], $mikrotik['password']);
+        DataUsage::beforeRemove($customer, $plan); // its counters go with the user
         if (!empty($plan['plan_expired'])) {
             $p = ORM::for_table("tbl_plans")->find_one($plan['plan_expired']);
             if($p){
@@ -248,6 +246,7 @@ class MikrotikHotspot
         if (($err = RouterApi::error($client->sendSync($reset))) !== null) {
             throw new Exception(Lang::T('The router refused the command') . ': ' . $err);
         }
+        DataUsage::restarted($customer, $p['routers']);
         if ($mark !== null) {
             $this->resetMarkSave($mark);
         }
@@ -652,8 +651,9 @@ class MikrotikHotspot
         );
     }
 
-    /** $dataLimit: the limit-bytes-total already worked out (add_customer(), before it removed the old user); false works it out here */
-    function addHotspotUser($client, $plan, $customer, $dataLimit = false)
+    /** $dataLimit: the limit-bytes-total already worked out (add_customer(), before it removed the old user); false works it out here.
+     *  $ended: the customer's sessions were ended before this (DataUsage::restarted()) */
+    function addHotspotUser($client, $plan, $customer, $dataLimit = false, $ended = false)
     {
         global $_app_stage;
         if ($_app_stage == 'Demo') {
@@ -682,19 +682,20 @@ class MikrotikHotspot
         if ($res instanceof RouterOS\ResponseCollection) {
             $res->rewind();
         }
+        DataUsage::restarted($customer, $plan['routers'], $ended);
     }
 
     /**
      * addHotspotUser() with the router's refusal thrown (a user of that name already there, say), whether or not a sync runs.
      * Nothing is removed first, unlike add_customer().
      */
-    function addHotspotUserChecked($client, $plan, $customer, $dataLimit = false)
+    function addHotspotUserChecked($client, $plan, $customer, $dataLimit = false, $ended = false)
     {
         $this->assertLimitType($plan); // a Limited plan with no valid limit type would be made as unlimited: refused before the router is touched
         $was = $this->strict;
         $this->strict = true;
         try {
-            $this->addHotspotUser($client, $plan, $customer, $dataLimit);
+            $this->addHotspotUser($client, $plan, $customer, $dataLimit, $ended);
         } finally {
             $this->strict = $was;
         }
@@ -734,6 +735,7 @@ class MikrotikHotspot
         $client->sendSync($setRequest);
     }
 
+    /** Returns whether no session is left: the router refused nothing */
     function removeHotspotActiveUser($client, $username, $throw = false)
     {
         global $_app_stage;
@@ -746,9 +748,11 @@ class MikrotikHotspot
         // in a sync a refused lookup or removal is thrown (checked()), so a later success cannot mask it
         $res = $client->sendSync($onlineRequest);
         // $throw: the router's refusal of the lookup or the removal is thrown, whatever the mode (the caller logs it)
-        if ($throw && ($err = RouterApi::error($res)) !== null) {
+        $err = RouterApi::error($res);
+        if ($throw && $err !== null) {
             throw new Exception($err);
         }
+        $clean = $err === null;
         $this->checked($res);
         // every matching session (a customer can be connected on more than one device), not only the reply the collection points at
         $ids = [];
@@ -765,7 +769,9 @@ class MikrotikHotspot
             $removeRequest = new RouterOS\Request('/ip/hotspot/active/remove');
             $removeRequest->setArgument('numbers', $one);
             $res = $client->sendSync($removeRequest);
-            if ($throw && ($err = RouterApi::error($res)) !== null) {
+            $err = RouterApi::error($res);
+            $clean = $clean && $err === null;
+            if ($throw && $err !== null) {
                 $first = $first ?? $err; // the others are still tried
                 continue;
             }
@@ -774,6 +780,7 @@ class MikrotikHotspot
         if ($first !== null) {
             throw new Exception($first);
         }
+        return $clean;
     }
 
     function getIpHotspotUser($client, $username)

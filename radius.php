@@ -69,7 +69,7 @@ try {
         case 'authorize':
             $who = radius_identify(radius_credentials());
             $username = $who['username'];
-            $tur = radius_find_recharge($username);
+            $tur = RestUsage::recharge($username, $who['service']);
             if ($tur) {
                 process_radiust_rest($tur);
             } else if ($who['voucher']) {
@@ -84,7 +84,7 @@ try {
                 if (!Package::redeemVoucher($v, 0, null, $username)) {
                     show_radius_result(['Reply-Message' => 'Voucher activation failed.'], 401);
                 }
-                $tur = radius_find_recharge($username);
+                $tur = RestUsage::recharge($username);
                 if ($tur) {
                     process_radiust_rest($tur);
                 } else {
@@ -225,6 +225,12 @@ try {
                 'macaddr' => (string) $macAddr, 'dateAdded' => $now, 'dateUpdated' => $now,
                 // when it was received, to the microsecond: the order of packets that arrive within one second
                 'receivedAt' => $receivedAt,
+                // the address the packet came to FreeRADIUS from (%{Packet-Src-IP-Address}, when the REST mapping sends it): tells routers
+                // apart that write the same NAS-IP-Address (a LAN address many share). Stored when rad_acct has the column; the session
+                // key above stays the NAS-IP-Address
+                'nassource' => (string) _req('nasSource', _req('nassource')),
+                // Hotspot or PPPOE, when the mapping sends framedProtocol: which plan the session is counted for (RestUsage)
+                'service' => RestUsage::sentService(),
             ];
             if ($nasUnresolved) {
                 $packet['_nasid_unresolved'] = true;
@@ -502,21 +508,6 @@ function radius_reject($message = 'Username or Password is wrong')
     show_radius_result(['Reply-Message' => $message], 401);
 }
 
-/**
- * The recharge a RADIUS login is checked against. A username can have more than one row (an old expired plan next to the
- * new one, for example when two customer records share a phone number): the live one must win, otherwise a customer
- * with an active plan is told it has expired.
- */
-function radius_find_recharge($username)
-{
-    return ORM::for_table('tbl_user_recharges')
-        ->where_raw("username = ? AND BINARY username = ?", [$username, $username]) // the index, then the exact match
-        ->where('routers', 'radius')
-        ->order_by_expr("status = 'on' DESC")
-        ->order_by_desc('id')
-        ->find_one();
-}
-
 /** Does the PAP password or CHAP response in the request match this stored password? Never true for an empty one. */
 function radius_password_ok($real, $cred)
 {
@@ -546,7 +537,7 @@ function radius_find_customer($username)
     $useCache = class_exists('RedisCache') && RedisCache::isRadiusCacheEnabled();
     foreach (['username' => 'rad:cust_auth:', 'pppoe_username' => 'rad:cust_pppoe:'] as $column => $prefix) {
         $load = function () use ($column, $username) {
-            $row = ORM::for_table('tbl_customers')->where_raw("$column = ? AND BINARY $column = ?", [$username, $username])->where('status', 'Active')->find_one();
+            $row = ORM::for_table('tbl_customers')->where_raw("$column = ? AND BINARY $column = ?", [$username, $username])->where('status', 'Active')->order_by_asc('id')->find_one();
             return $row ? $row->as_array() : null;
         };
         $c = $useCache ? RedisCache::remember($prefix . md5($username), RedisCache::getRadiusTTL(), $load) : $load();
@@ -559,7 +550,7 @@ function radius_find_customer($username)
 
 /**
  * Decide who is logging in. Returns ['voucher'=>bool, 'username'=>string (the customer's main username or the
- * voucher code), 'voucher_row'=>ORM|null] or answers 401 and stops. A customer account is only ever accepted
+ * voucher code), 'voucher_row'=>ORM|null, 'service'=>'Hotspot', 'PPPOE' or '' (RestUsage::ofLogin())] or answers 401 and stops. A customer account is only ever accepted
  * with its own password, an inactive account never falls back to being treated as a voucher.
  */
 function radius_identify($cred)
@@ -570,8 +561,11 @@ function radius_identify($cred)
     }
     $c = radius_find_customer($username);
     if ($c) {
-        if (radius_password_ok($c['password'], $cred) || radius_password_ok($c['pppoe_password'] ?? '', $cred)) {
-            return ['voucher' => false, 'username' => $c['username'], 'voucher_row' => null];
+        $own = radius_password_ok($c['password'], $cred);
+        if ($own || radius_password_ok($c['pppoe_password'] ?? '', $cred)) {
+            // which of the two passwords it was tells the service, when they differ
+            $byPppoe = (string) ($c['pppoe_password'] ?? '') !== '' && (string) $c['pppoe_password'] !== (string) $c['password'] ? !$own : null;
+            return ['voucher' => false, 'username' => $c['username'], 'voucher_row' => null, 'service' => RestUsage::ofLogin($username, $c, $byPppoe)];
         }
         radius_reject();
     }
@@ -589,21 +583,7 @@ function radius_identify($cred)
     if (!$v) {
         radius_reject('Invalid Voucher..');
     }
-    return ['voucher' => true, 'username' => $code, 'voucher_row' => $v];
-}
-
-/** Bytes and seconds used by this username inside the current recharge window */
-function radius_usage($tur)
-{
-    $startAt = $tur['recharged_on'] . ' ' . $tur['recharged_time'];
-    $endAt = $tur['expiration'] . ' ' . $tur['time'];
-    $row = ORM::for_table('rad_acct')
-        ->select_expr('COALESCE(SUM(acctinputoctets + acctoutputoctets), 0)', 'used_bytes')
-        ->select_expr('COALESCE(SUM(acctsessiontime), 0)', 'used_seconds')
-        ->where('username', $tur['username'])
-        ->where_raw('dateAdded >= ? AND dateAdded <= ?', [$startAt, $endAt])
-        ->find_one();
-    return [$row ? (int) $row['used_bytes'] : 0, $row ? (int) $row['used_seconds'] : 0];
+    return ['voucher' => true, 'username' => $code, 'voucher_row' => $v, 'service' => ''];
 }
 
 function process_radiust_rest($tur)
@@ -633,13 +613,7 @@ function process_radiust_rest($tur)
         show_radius_result(['Reply-Message' => 'Invalid Internet Plan, Please contact customer support.'], 401);
     }
     // Count User Onlines
-    $USRon = ORM::for_table('rad_acct')
-        ->select('macaddr') // only the count and the MAC are used: don't pull whole accounting rows on every authorize
-        ->where_raw(
-            "username = ? AND BINARY username = ? AND (acctStatusType = 'Start' OR acctStatusType = 'Interim-Update' OR acctStatusType IS NULL)",
-            [$tur['username'], $tur['username']]
-        )
-        ->find_array();
+    $USRon = RestUsage::open($tur);
 
     // devices that already have a live session: the caller is identified by its MAC (Calling-Station-Id), which
     // FreeRADIUS sends on authorize, and not by anything the user can pick freely
@@ -698,8 +672,8 @@ function process_radiust_rest($tur)
     }
 
     if ($plan['typebp'] == "Limited") {
-        // usage inside this recharge's window only
-        list($usedBytes, $usedSeconds) = radius_usage($tur);
+        // usage inside this recharge's window only, and of this plan's own service
+        list($usedBytes, $usedSeconds) = RestUsage::used($tur);
 
         if ($plan['limit_type'] == "Data_Limit" || $plan['limit_type'] == "Both_Limit") {
             $remainingBytes = Text::convertDataUnit($plan['data_limit'], $plan['data_unit']) - $usedBytes;

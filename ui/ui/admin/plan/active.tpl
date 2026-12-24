@@ -62,6 +62,7 @@
                         <th>{Lang::T('Created On')}</th>
                         <th>{Lang::T('Expires On')}</th>
                         <th>{Lang::T('Status')}</th>
+                        {if $usage_on}<th class="ls-num">{Lang::T('Data used')}</th>{/if}
                         {if $online_check}<th>{Lang::T('Connection')}</th>{/if}
                         <th>{Lang::T('Method')}</th>
                         <th><a href="{Text::url('')}routers/list">{Lang::T('Location')}</a></th>
@@ -101,6 +102,9 @@
                             {if $ds['status'] == 'off'}<span class="ls-pill ls-pill--banned">{Lang::T('Expired')}</span>
                             {else}<span class="ls-pill ls-pill--active">{Lang::T('Active')}</span>{/if}
                         </td>
+                        {if $usage_on}
+                        <td data-label="{Lang::T('Data used')}" class="ls-num">{if isset($usage[$ds['id']])}{$du = $usage[$ds['id']]}<span title="{Lang::T('Download')}: {DataUsage::format($du['download'])} &middot; {Lang::T('Upload')}: {DataUsage::format($du['upload'])}{if $du['partial']} &middot; {Lang::T('Counted since')} {Lang::dateTimeFormat($du['since'])}{/if}">{DataUsage::format($du['total'])}</span>{else}<span class="ls-dim">&ndash;</span>{/if}</td>
+                        {/if}
                         {if $online_check}<td data-label="{Lang::T('Connection')}" data-online-for="{$ds['id']}"><span class="ls-dim">…</span></td>{/if}
                         <td data-label="{Lang::T('Method')}" class="ls-dim">{$ds['method']|escape}</td>
                         <td data-label="{Lang::T('Location')}">{$ds['routers']|escape}</td>
@@ -124,7 +128,7 @@
                         </td>
                     </tr>
                     {foreachelse}
-                    <tr class="ls-none"><td colspan="{if $online_check}10{else}9{/if}">
+                    <tr class="ls-none"><td colspan="{if $online_check && $usage_on}11{elseif $online_check || $usage_on}10{else}9{/if}">
                         <div class="ls-empty">{if $status eq 'online'}<b>{if $search neq '' || $router neq '' || $plan neq ''}{Lang::T('No online customers match these filters.')}{else}{Lang::T('Nobody is online right now')}{/if}</b>
                             {else}<b>{Lang::T('No customers found')}</b>
                             <a href="{Text::url('plan/recharge')}">{Lang::T('Recharge Account')}</a>{/if}</div>

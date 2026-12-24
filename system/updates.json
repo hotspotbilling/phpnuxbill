@@ -498,5 +498,30 @@
   ],
   "2026.12.22": [
     "CREATE TABLE IF NOT EXISTS `tbl_fup` (`recharge_id` int NOT NULL, `plan_id` int NOT NULL DEFAULT 0, `username` varchar(191) NOT NULL DEFAULT '', `period` varchar(32) NOT NULL DEFAULT '', `used` bigint unsigned NOT NULL DEFAULT 0, `offpeak` bigint unsigned NOT NULL DEFAULT 0, `last_raw` bigint unsigned NOT NULL DEFAULT 0, `session` varchar(64) NOT NULL DEFAULT '', `step` tinyint unsigned NOT NULL DEFAULT 0, `applied` varchar(64) NOT NULL DEFAULT '', `updated_at` datetime DEFAULT NULL, PRIMARY KEY (`recharge_id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;"
+  ],
+  "2026.12.23": [
+    "SET @s = (SELECT IF((SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='rad_acct')=1 AND (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='rad_acct' AND COLUMN_NAME='nassource')=0, 'ALTER TABLE `rad_acct` ADD COLUMN `nassource` varchar(45) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '''' AFTER `nasipaddress`', 'SELECT 1'));",
+    "PREPARE stmt FROM @s;",
+    "EXECUTE stmt;",
+    "DEALLOCATE PREPARE stmt;"
+  ],
+  "2026.12.24": [
+    "CREATE TABLE IF NOT EXISTS `tbl_data_usage` (`day` date NOT NULL, `customer_id` int NOT NULL DEFAULT 0, `username` varchar(64) NOT NULL DEFAULT '', `type` varchar(16) NOT NULL DEFAULT '', `routers` varchar(64) NOT NULL DEFAULT '', `upload` bigint unsigned NOT NULL DEFAULT 0, `download` bigint unsigned NOT NULL DEFAULT 0, PRIMARY KEY (`day`, `customer_id`, `username`, `type`, `routers`), KEY `customer_day` (`customer_id`, `day`), KEY `username_day` (`username`, `day`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;",
+    "CREATE TABLE IF NOT EXISTS `tbl_data_usage_period` (`recharge_id` int NOT NULL, `period` varchar(32) NOT NULL DEFAULT '', `since` datetime DEFAULT NULL, `upload` bigint unsigned NOT NULL DEFAULT 0, `download` bigint unsigned NOT NULL DEFAULT 0, `updated_at` datetime DEFAULT NULL, PRIMARY KEY (`recharge_id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;",
+    "CREATE TABLE IF NOT EXISTS `tbl_data_usage_counter` (`ckey` varchar(96) NOT NULL, `upload` bigint unsigned NOT NULL DEFAULT 0, `download` bigint unsigned NOT NULL DEFAULT 0, `sessions` mediumtext, `last_at` decimal(16,4) NOT NULL DEFAULT 0, PRIMARY KEY (`ckey`), KEY `last_at` (`last_at`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;",
+    "INSERT INTO `tbl_widgets` (`orders`, `position`, `user`, `enabled`, `title`, `widget`, `content`) SELECT 3, 2, 'Customer', 1, 'Data Usage', 'data_usage', '' FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM `tbl_widgets` WHERE `user` = 'Customer' AND `widget` = 'data_usage');"
+  ],
+  "2026.12.25": [
+    "SET @s = (SELECT IF((SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='rad_acct')=1 AND (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='rad_acct' AND COLUMN_NAME='service')=0, 'ALTER TABLE `rad_acct` ADD COLUMN `service` varchar(8) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '''' AFTER `nasporttype`', 'SELECT 1'));",
+    "PREPARE stmt FROM @s;",
+    "EXECUTE stmt;",
+    "DEALLOCATE PREPARE stmt;"
+  ],
+  "2026.12.26": [
+    "CREATE TABLE IF NOT EXISTS `tbl_radius_accounts` (`customer_id` int NOT NULL, `username` varchar(64) NOT NULL, `created_at` datetime DEFAULT NULL, PRIMARY KEY (`customer_id`), UNIQUE KEY `username` (`username`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;",
+    "SET @s = (SELECT IF((SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='tbl_transactions' AND COLUMN_NAME='user_id' AND SEQ_IN_INDEX=1)=0, 'ALTER TABLE `tbl_transactions` ADD INDEX `idx_trx_user` (`user_id`)', 'SELECT 1'));",
+    "PREPARE st FROM @s;",
+    "EXECUTE st;",
+    "DEALLOCATE PREPARE st;"
   ]
 }

@@ -1,0 +1,82 @@
+/* Data usage: the chart and the meters on the customer's card, the admin's customer page and the report. Colours come from the page
+   it is on (the admin's and the portal's own names, whichever is set). */
+.du { --du-ink: var(--ls-ink, var(--cv-fg, var(--foreground, var(--cm-text, #1f2937)))); --du-muted: var(--ls-muted, var(--cv-muted, var(--muted-foreground, var(--cm-muted, #64748b)))); --du-line: var(--ls-line, var(--cv-border, var(--border, var(--cm-border, #e2e8f0)))); --du-surface: var(--ls-card, var(--cv-bg, var(--card, var(--cm-solid, #ffffff)))); --du-down: #2a78d6; --du-up: #1baf7a; --du-track: rgba(42, 120, 214, .14); color: var(--du-ink); font-size: 14px; line-height: 1.45; }
+body.dark-mode .du { --du-down: #3987e5; --du-up: #199e70; --du-track: rgba(57, 135, 229, .22); }
+.du p { margin: 0; }
+.du-pad { padding: 14px 16px 16px; }
+.du-plan { padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--du-line); }
+.du-plan__top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
+.du-plan__name { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.du-num { font-variant-numeric: tabular-nums; }
+.du-big { font-size: 24px; font-weight: 600; line-height: 1.25; margin-top: 2px !important; }
+.du-big small { font-size: 14px; font-weight: 400; color: var(--du-muted); }
+.du-dim { color: var(--du-muted); font-size: 13px; }
+.du-meter { height: 8px; border-radius: 4px; background: var(--du-track); overflow: hidden; margin: 8px 0 6px; }
+.du-meter span { display: block; height: 100%; min-width: 2px; border-radius: 4px; background: var(--du-down); }
+.du-split { display: flex; flex-wrap: wrap; gap: 2px 16px; }
+.du-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-bottom: 12px; }
+.du-head b { font-size: 14px; font-weight: 600; }
+.du-key { display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--du-muted); font-size: 13px; }
+.du-key i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-inline-end: 6px; background: var(--du-down); }
+.du-key i.up { background: var(--du-up); }
+.du-plot { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; }
+.du-axis { position: relative; height: 150px; color: var(--du-muted); font-size: 12px; text-align: end; }
+.du-axis span { display: block; position: absolute; inset-inline-end: 0; transform: translateY(-50%); white-space: nowrap; }
+.du-axis span:nth-child(1) { top: 0; }
+.du-axis span:nth-child(2) { top: 50%; }
+.du-axis span:nth-child(3) { top: 100%; }
+.du-axis em { display: block; height: 0; overflow: hidden; font-style: normal; white-space: nowrap; }
+.du-bars { position: relative; display: flex; gap: 2px; height: 150px; min-width: 0; border-bottom: 1px solid var(--du-line); background: linear-gradient(var(--du-line), var(--du-line)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--du-line), var(--du-line)) 0 50% / 100% 1px no-repeat; }
+.du-day { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.du-day:hover { background: var(--du-track); }
+.du-day > span { display: block; width: 100%; max-width: 24px; background: var(--du-down); }
+.du-day > span.up { background: var(--du-up); border-radius: 4px 4px 0 0; margin-bottom: 2px; }
+.du-day > span.top { border-radius: 4px 4px 0 0; }
+.du-tip { position: absolute; z-index: 5; top: 0; left: 100%; margin: 0 6px; padding: 8px 10px; border: 1px solid var(--du-line); border-radius: 8px; background: var(--du-surface); box-shadow: 0 6px 18px rgba(15, 23, 42, .16); font-size: 12px; white-space: nowrap; visibility: hidden; opacity: 0; pointer-events: none; }
+.du-tip b { display: block; font-size: 13px; }
+.du-day:hover .du-tip { visibility: visible; opacity: 1; }
+.du-day.near-end .du-tip { left: auto; right: 100%; }
+.du-dates { grid-column: 2; display: flex; justify-content: space-between; margin-top: 6px; color: var(--du-muted); font-size: 12px; }
+.du-none { padding: 22px 0; text-align: center; color: var(--du-muted); }
+.du-table { margin-top: 10px; }
+.du-table summary { cursor: pointer; text-align: center; color: var(--du-muted); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.du-table div { max-height: 260px; overflow: auto; margin-top: 8px; }
+.du-table table { width: 100%; font-size: 13px; }
+.du-table th, .du-table td { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--du-line); text-align: end; font-variant-numeric: tabular-nums; }
+.du-table th:first-child, .du-table td:first-child { text-align: start; }
+.du-table th { color: var(--du-muted); font-weight: 500; }
+/* (the admin's own sheet pins the first column of every table and paints it grey) */
+.du .du-table th:first-child, .du .du-table td:first-child, .du .du-list th:first-child, .du .du-list td:first-child { position: static; background: none; }
+.du-pages { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding-top: 14px; }
+.du-pages > :last-child { justify-self: end; }
+.du-pages > :first-child { justify-self: start; }
+#du-list { scroll-margin-top: 70px; }
+@media (forced-colors: active) { .du-day > span, .du-meter span, .du-key i { forced-color-adjust: none; } }
+/* the report's dates and rank, beside the list styles (.ls-*) */
+.du-field input { height: 38px; padding: 0 8px; border: 1px solid var(--ls-field-line); border-radius: 8px; background: var(--ls-field); color: var(--ls-ink); font-size: 13px; }
+body.dark-mode .du-field input { color-scheme: dark; }
+@media (max-width: 767px) { .ls-table td.du-rank { display: none; } .ls-bar .ls-field { flex: 1 1 45%; } .ls-bar .ls-field input, .ls-bar .ls-field select { flex: 1; min-width: 0; } }
+/* the customer's Data Usage page */
+.du-ranges { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 14px; scrollbar-width: none; }
+.du-ranges a { flex: none; padding: 8px 14px; border: 1px solid var(--du-line); border-radius: 999px; background: var(--du-surface); color: var(--du-ink); font-size: 13px; font-weight: 600; text-decoration: none; }
+.du-ranges a:hover, .du-ranges a:focus-visible { border-color: var(--du-down); }
+.du-ranges a.is-on { background: var(--cm-accent, #18181b); border-color: var(--cm-accent, #18181b); color: var(--cm-fab-fg, #ffffff); }
+.du-filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 0 0 18px; }
+.du-filter label { display: flex; flex-direction: column; gap: 4px; margin: 0; color: var(--du-muted); font-size: 13px; font-weight: 500; }
+.du-filter input, .du-filter select { height: 38px; padding: 0 10px; border: 1px solid var(--du-line); border-radius: 8px; background: var(--du-surface); color: var(--du-ink); font-size: 14px; }
+.du-filter .btn { height: 38px; }
+body.dark-mode .du-filter input { color-scheme: dark; }
+.du-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 14px; margin: 0 0 22px; }
+.du-stats dt { color: var(--du-muted); font-size: 13px; font-weight: 400; }
+.du-stats dd { margin: 0; font-size: 20px; font-weight: 600; }
+.du-stats small { display: block; color: var(--du-muted); font-size: 13px; font-weight: 400; }
+.du-list { overflow-x: auto; }
+.du-list table { width: 100%; font-variant-numeric: tabular-nums; }
+.du-list th, .du-list td { padding: 9px 0 9px 12px; border-bottom: 1px solid var(--du-line); text-align: end; white-space: nowrap; }
+.du-list th:first-child, .du-list td:first-child { padding-left: 0; text-align: start; }
+.du-list th { color: var(--du-muted); font-size: 13px; font-weight: 500; }
+.du-list tr:last-child td { border-bottom: 0; }
+.du-plans .du-plan:last-child { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
+.du-note { padding: 0 4px 16px; }
+@media (max-width: 480px) { .du-filter label { flex: 1 1 40%; min-width: 0; } .du-filter input, .du-filter select { width: 100%; min-width: 0; } .du-filter .btn { flex: 1 1 100%; } }
+.du-more { margin-top: 14px; }

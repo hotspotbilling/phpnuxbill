@@ -81,15 +81,15 @@
             <div class="btn-group btn-group-justified">
                 <a href="https://wa.me/?text={urlencode($referral_link)|escape:'html'}" target="_blank"
                     class="btn btn-success">
-                    <i class="fa fa-whatsapp"></i> WhatsApp
+                    <i class="fab fa-whatsapp" aria-hidden="true"></i> WhatsApp
                 </a>
                 <a href="https://www.facebook.com/sharer/sharer.php?u={urlencode($referral_link)|escape:'html'}"
                     target="_blank" class="btn btn-primary">
-                    <i class="fa fa-facebook"></i> Facebook
+                    <i class="fab fa-facebook" aria-hidden="true"></i> Facebook
                 </a>
                 <a href="https://x.com/intent/tweet?url={urlencode($referral_link)|escape:'html'}&text={urlencode(Lang::T('Check out this website!'))|escape:'html'}"
                     target="_blank" class="btn btn-info">
-                    <i class="fa fa-twitter"></i> Twitter
+                    <i class="fab fa-twitter" aria-hidden="true"></i> Twitter
                 </a>
             </div>
             <hr>

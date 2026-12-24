@@ -1,24 +1,16 @@
 {if $_bills}
     <div class="box box-primary box-solid">
         {foreach $_bills as $_bill}
-            {if $_bill['routers'] != 'radius'}
-                <div class="box-header">
-                    <h3 class="box-title">{$_bill['routers']}</h3>
-                    <div class="btn-group pull-right">
-                        {if $_bill['type'] == 'Hotspot'}
-                            {if $_c['hotspot_plan']==''}Hotspot Plan{else}{$_c['hotspot_plan']}{/if}
-                        {else if $_bill['type'] == 'PPPOE'}
-                            {if $_c['pppoe_plan']==''}PPPOE Plan{else}{$_c['pppoe_plan']}{/if}
-                        {else if $_bill['type'] == 'VPN'}
-                            {if $_c['vpn_plan']==''}VPN Plan{else}{$_c['vpn_plan']}{/if}
-                        {/if}
-                    </div>
-                </div>
-            {else}
-                <div class="box-header">
-                    <h3 class="box-title">{if $_c['radius_plan']==''}Radius Plan{else}{$_c['radius_plan']}{/if}</h3>
-                </div>
-            {/if}
+            {capture assign=plan_kind}{if $_bill['type'] == 'Hotspot'}{if $_c['hotspot_plan']==''}Hotspot Plan{else}{$_c['hotspot_plan']}{/if}{elseif $_bill['type'] == 'PPPOE'}{if $_c['pppoe_plan']==''}PPPOE Plan{else}{$_c['pppoe_plan']}{/if}{elseif $_bill['type'] == 'VPN'}{if $_c['vpn_plan']==''}VPN Plan{else}{$_c['vpn_plan']}{/if}{else}{$_bill['type']}{/if}{/capture}
+            {* neither the router nor RADIUS is named: customers are not told how they are connected *}
+            <div class="box-header">
+                {if $_bill['routers'] == 'radius' && Package::plansLabel()}
+                    <h3 class="box-title">{Package::plansLabel()|escape}</h3>
+                    <div class="btn-group pull-right">{$plan_kind}</div>
+                {else}
+                    <h3 class="box-title">{$plan_kind}</h3>
+                {/if}
+            </div>
             <div style="margin-left: 5px; margin-right: 5px;">
                 <table class="table table-bordered table-striped table-bordered table-hover" style="margin-bottom: 0px;">
                     <tr>

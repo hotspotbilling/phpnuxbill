@@ -3,6 +3,15 @@
     Compares the installed version.json with the public one, and only offers a release that is newer than the one installed.
     The check is cached for a few hours in the browser; "Later" hides it for a day and "Skip this version" until a newer release.
 *}
+{if !empty($radius_account_notice)}
+<div class="alert alert-warning" role="status" id="radiusAccountNotice">
+    <b>{Lang::T('Customers whose PPPoE username is not used by FreeRADIUS')}: {$radius_account_notice}</b><br>
+    {Lang::T('Their Hotspot and PPPoE plans share one account. Nothing changes until you choose.')}
+    <a href="{Text::url('radius/pppoe-accounts')}" class="alert-link">{Lang::T('See the customers')}</a>
+</div>
+{* this file is included at the end of every dashboard, the themes' too: the notice goes to the top *}
+<script>(function (n, c) { if (c) { c.insertBefore(n, c.firstChild); } })(document.getElementById('radiusAccountNotice'), document.querySelector('section.content'));</script>
+{/if}
 {if $_c['new_version_notify'] != 'disable'}
 <section class="un" id="updateNotice" role="region" aria-labelledby="unTitle" hidden>
     <div class="un__head">

@@ -340,7 +340,7 @@
                 {else}<span class="badge badge-danger">{Lang::T('Read-Only')}</span>{/if}
             </div>
             <div class="mp-diag-item">
-                <span><i class="fa fa-github"></i> {Lang::T('GitHub Token')}</span>
+                <span><i class="fab fa-github"></i> {Lang::T('GitHub Token')}</span>
                 {if $diagnostics.github_token_set}<span class="badge badge-success">{Lang::T('Set')}</span>
                 {else}<span class="badge badge-default">{Lang::T('Not set')}</span>{/if}
             </div>

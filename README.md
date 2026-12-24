@@ -79,6 +79,12 @@ Install plugins, payment gateways, themes and devices from the Marketplace in th
 - [Plugin list](https://github.com/orgs/hotspotbilling/repositories?q=plugin)
 - Build your own: the [plugin guide](https://phpnuxbill.org/docs/) and [PLUGINS.md](PLUGINS.md)
 
+### Routely: SMS, WhatsApp and VPN for PHPNuxBill
+
+[Routely](https://routely.focuslinkstech.com.ng/) sends PHPNuxBill's SMS and WhatsApp messages through your own gateways: an Android phone with a local SIM, Twilio, Africa's Talking, Termii, any provider with an HTTP API, or your WhatsApp Business number. You can route each mobile network through its own SIM, and reach routers behind NAT over its VPN. There is a free plan.
+
+Install it from Marketplace, then Plugins, or [download the plugin](https://routely.focuslinkstech.com.ng/download/), which also works on older PHPNuxBill.
+
 ## Support
 
 ### Community

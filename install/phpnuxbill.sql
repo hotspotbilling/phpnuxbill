@@ -237,8 +237,10 @@ CREATE TABLE `rad_acct` (
   `realm` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '',
   `nasid` varchar(32) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '',
   `nasipaddress` varchar(45) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '',
+  `nassource` varchar(45) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '',
   `nasportid` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL,
   `nasporttype` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL,
+  `service` varchar(8) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '',
   `framedipaddress` varchar(15) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '',
   `acctsessiontime` BIGINT NOT NULL DEFAULT '0',
   `acctinputoctets` BIGINT NOT NULL DEFAULT '0',
@@ -297,6 +299,47 @@ CREATE TABLE IF NOT EXISTS `tbl_fup` (
   `updated_at` datetime DEFAULT NULL,
   PRIMARY KEY (`recharge_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Fair Usage Policy: usage counted per active plan';
+
+CREATE TABLE IF NOT EXISTS `tbl_radius_accounts` (
+  `customer_id` int NOT NULL,
+  `username` varchar(64) NOT NULL COMMENT 'the FreeRADIUS account of the PPPoE username',
+  `created_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`customer_id`),
+  UNIQUE KEY `username` (`username`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Customers whose PPPoE plan has its own FreeRADIUS account';
+
+CREATE TABLE IF NOT EXISTS `tbl_data_usage` (
+  `day` date NOT NULL,
+  `customer_id` int NOT NULL DEFAULT 0,
+  `username` varchar(64) NOT NULL DEFAULT '',
+  `type` varchar(16) NOT NULL DEFAULT '',
+  `routers` varchar(64) NOT NULL DEFAULT '',
+  `upload` bigint unsigned NOT NULL DEFAULT 0,
+  `download` bigint unsigned NOT NULL DEFAULT 0,
+  PRIMARY KEY (`day`, `customer_id`, `username`, `type`, `routers`),
+  KEY `customer_day` (`customer_id`, `day`),
+  KEY `username_day` (`username`, `day`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Data usage: totals per day and customer';
+
+CREATE TABLE IF NOT EXISTS `tbl_data_usage_period` (
+  `recharge_id` int NOT NULL,
+  `period` varchar(32) NOT NULL DEFAULT '',
+  `since` datetime DEFAULT NULL,
+  `upload` bigint unsigned NOT NULL DEFAULT 0,
+  `download` bigint unsigned NOT NULL DEFAULT 0,
+  `updated_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`recharge_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Data usage: totals of each active plan''s present period';
+
+CREATE TABLE IF NOT EXISTS `tbl_data_usage_counter` (
+  `ckey` varchar(96) NOT NULL,
+  `upload` bigint unsigned NOT NULL DEFAULT 0,
+  `download` bigint unsigned NOT NULL DEFAULT 0,
+  `sessions` mediumtext,
+  `last_at` decimal(16,4) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`ckey`),
+  KEY `last_at` (`last_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='Data usage: what each counter showed at the last count';
 
 CREATE TABLE IF NOT EXISTS  `tbl_coupons` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
@@ -428,7 +471,8 @@ ALTER TABLE `tbl_transactions`
   ADD KEY `idx_trx_plan` (`plan_name`),
   ADD KEY `idx_trx_routers` (`routers`),
   ADD KEY `idx_trx_recharged` (`recharged_on`, `recharged_time`),
-  ADD KEY `idx_trx_invoice` (`invoice`);
+  ADD KEY `idx_trx_invoice` (`invoice`),
+  ADD KEY `idx_trx_user` (`user_id`);
 
 ALTER TABLE `tbl_users`
   ADD PRIMARY KEY (`id`);
@@ -572,4 +616,5 @@ INSERT INTO `tbl_widgets` (`id`, `orders`, `position`, `user`, `enabled`, `title
 (64, 2, 1, 'Customer', 1, 'Announcement', 'announcement', ''),
 (65, 2, 3, 'Customer', 1, 'Recharge A Friend', 'recharge_a_friend', ''),
 (66, 2, 2, 'Customer', 1, 'Voucher Activation', 'voucher_activation', ''),
-(67, 3, 3, 'Customer', 1, 'Referrals', 'referrals', '');
+(67, 3, 3, 'Customer', 1, 'Referrals', 'referrals', ''),
+(68, 3, 2, 'Customer', 1, 'Data Usage', 'data_usage', '');

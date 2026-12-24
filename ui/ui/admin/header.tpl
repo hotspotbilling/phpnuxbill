@@ -379,6 +379,8 @@
                                     href="{Text::url('reports')}">{Lang::T('Daily Reports')}</a></li>
                             <li {if $_routes[0] eq 'reports' && $_routes[1] eq 'activation'}class="active" {/if}><a
                                     href="{Text::url('reports/activation')}">{Lang::T('Activation History')}</a></li>
+                            <li {if $_routes[0] eq 'reports' && $_routes[1] eq 'data-usage'}class="active" {/if}><a
+                                    href="{Text::url('reports/data-usage')}">{Lang::T('Data Usage')}</a></li>
                             {* <li {if $_routes[0] eq 'invoices' }class="active" {/if}><a
                                     href="{Text::url('invoices')}">{Lang::T('Invoices')}</a></li> *}
                             {$_MENU_REPORTS}
@@ -466,8 +468,10 @@
                             </span>
                         </a>
                         <ul class="treeview-menu">
-                            <li {if $_routes[0] eq 'radius'}class="active" {/if}><a
+                            <li {if $_routes[0] eq 'radius' && $_routes[1] neq 'pppoe-accounts'}class="active" {/if}><a
                                     href="{Text::url('radius/nas-list')}">{Lang::T('Radius NAS')}</a></li>
+                            <li {if $_routes[0] eq 'radius' && $_routes[1] eq 'pppoe-accounts'}class="active" {/if}><a
+                                    href="{Text::url('radius/pppoe-accounts')}">{Lang::T('PPPoE accounts')}</a></li>
                             {$_MENU_RADIUS}
                         </ul>
                     </li>

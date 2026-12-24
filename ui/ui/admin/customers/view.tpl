@@ -421,6 +421,16 @@
             </div>
         </div>
 
+        {if $data_usage}
+        <!-- Data usage: this period and the last 30 days -->
+        <div class="cv-card">
+            <div class="cv-card-header">
+                <h4 class="cv-card-title"><i class="fa fa-bar-chart text-primary"></i> {Lang::T('Data Usage')}</h4>
+            </div>
+            {include file="widget/data-usage.tpl"}
+        </div>
+        {/if}
+
         <!-- History Tabs Card -->
         <div class="cv-card">
             <div class="cv-tabs">

@@ -482,12 +482,42 @@ try {
             echo "RADIUS: " . ($isCli ? $line : htmlspecialchars($line, ENT_QUOTES)) . "\n";
         }
     }
+} catch (Throwable $e) {
+    // (no rad_acct table: RADIUS REST is not used here)
+    echo "RADIUS REST sessions: " . ($isCli ? $e->getMessage() : htmlspecialchars($e->getMessage(), ENT_QUOTES)) . "\n";
+}
+
+// Fair Usage Policy (Fup): each active plan that has one is counted and given the speed of the step it has reached
+try {
+    Fup::run(function ($line) use ($isCli) {
+        echo "FUP: " . ($isCli ? $line : htmlspecialchars($line, ENT_QUOTES)) . "\n";
+    });
+} catch (Throwable $e) {
+    echo "FUP: " . ($isCli ? $e->getMessage() : htmlspecialchars($e->getMessage(), ENT_QUOTES)) . "\n";
+}
+
+$usageCounted = false;
+// Data usage (DataUsage): every active Hotspot and PPPoE customer's upload and download, added to the totals kept here
+try {
+    $usageCounted = DataUsage::run(function ($line) use ($isCli) {
+        echo "Data usage: " . ($isCli ? $line : htmlspecialchars($line, ENT_QUOTES)) . "\n";
+    });
+} catch (Throwable $e) {
+    echo "Data usage: " . ($isCli ? $e->getMessage() : htmlspecialchars($e->getMessage(), ENT_QUOTES)) . "\n";
+}
+
+// (after the data usage was counted, so no session is removed before it was)
+try {
     // Finished sessions older than the number of days set in Settings (0 keeps them all), a few thousand rows per run so
     // the table is never locked for long. A session inside an active recharge is always kept: a limited plan adds up its
-    // usage from these rows (radius.php, radius_usage: rows of the recharge's own username with dateAdded between the recharge
-    // start and end, which is what the test below mirrors; a separate PPPoE username's rows are not part of that sum).
+    // usage from these rows (radius.php, RestUsage::used(): rows of the recharge's own username or the customer's PPPoE
+    // username with dateAdded between the recharge start and end, which is what the test below mirrors).
     $keepDays = (int) ($config['frrest_keep_days'] ?? 0);
     if ($keepDays > 0) {
+        if (!$usageCounted) {
+            // some sessions' data usage is not saved yet: those the next run can still read (DataUsage::FIRST_WINDOW) stay
+            $keepDays = max($keepDays, (int) ceil(DataUsage::FIRST_WINDOW / 86400) + 1);
+        }
         $before = date('Y-m-d H:i:s', time() - $keepDays * 86400);
         $beforeStale = date('Y-m-d H:i:s', time() - max($keepDays, 30) * 86400); // a reopenable Stale row is kept longer (below)
         $removed = 0;
@@ -531,6 +561,10 @@ try {
                                  WHERE r.username = rad_acct.username AND r.status = 'on'
                                    AND rad_acct.dateAdded >= TIMESTAMP(r.recharged_on, r.recharged_time)
                                    AND rad_acct.dateAdded <= TIMESTAMP(r.expiration, r.time))
+                            AND NOT EXISTS (SELECT 1 FROM tbl_customers c JOIN tbl_user_recharges r ON r.customer_id = c.id
+                                 WHERE c.pppoe_username = rad_acct.username AND r.status = 'on'
+                                   AND rad_acct.dateAdded >= TIMESTAMP(r.recharged_on, r.recharged_time)
+                                   AND rad_acct.dateAdded <= TIMESTAMP(r.expiration, r.time))
                           LIMIT 1000",
                         [$before, $beforeStale]
                     );
@@ -560,15 +594,6 @@ try {
 } catch (Throwable $e) {
     // (no rad_acct table: RADIUS REST is not used here)
     echo "RADIUS REST sessions: " . ($isCli ? $e->getMessage() : htmlspecialchars($e->getMessage(), ENT_QUOTES)) . "\n";
-}
-
-// Fair Usage Policy (Fup): each active plan that has one is counted and given the speed of the step it has reached
-try {
-    Fup::run(function ($line) use ($isCli) {
-        echo "FUP: " . ($isCli ? $line : htmlspecialchars($line, ENT_QUOTES)) . "\n";
-    });
-} catch (Throwable $e) {
-    echo "FUP: " . ($isCli ? $e->getMessage() : htmlspecialchars($e->getMessage(), ENT_QUOTES)) . "\n";
 }
 
 if ($config['router_check']) {

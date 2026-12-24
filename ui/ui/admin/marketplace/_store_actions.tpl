@@ -4,7 +4,7 @@
 <a href="{$x.url|escape}" target="_blank" rel="noopener noreferrer" class="mp-act" title="{Lang::T('Website')}"><i class="fa fa-globe"></i> {Lang::T('Web')}</a>
 {/if}
 {if $x.github|substr:0:4|lower == 'http'}
-<a href="{$x.github|escape}" target="_blank" rel="noopener noreferrer" class="mp-act" title="{Lang::T('Source')}"><i class="fa fa-github"></i> {Lang::T('Source')}</a>
+<a href="{$x.github|escape}" target="_blank" rel="noopener noreferrer" class="mp-act" title="{Lang::T('Source')}"><i class="fab fa-github"></i> {Lang::T('Source')}</a>
 {/if}
 <form method="post" action="{Text::url('marketplace/', $route, '/install/', $x.id)}" class="mp-act-form">
     <input type="hidden" name="csrf_token" value="{$csrf_token}">
