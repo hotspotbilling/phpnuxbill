@@ -190,10 +190,10 @@ switch ($action) {
             $channel = $admin['fullname'];
             $cust = User::_info($id_customer);
             $plan = ORM::for_table('tbl_plans')->find_one($b['plan_id']);
-			$add_inv = User::getAttribute("Invoice", $id_customer);
-			if (!empty($add_inv)) {
-				$plan['price'] = $add_inv;
-			}
+            if (!$cust || !$plan) {
+                r2(getUrl('customers/view/') . $id_customer, 'e', Lang::T($cust ? 'Plan not found' : 'Customer not found'));
+            }
+            $plan['price'] = Package::priceFor($plan, $id_customer);
             $tax_enable = isset($config['enable_tax']) ? $config['enable_tax'] : 'no';
             $tax_rate_setting = isset($config['tax_rate']) ? $config['tax_rate'] : null;
             $custom_tax_rate = isset($config['custom_tax_rate']) ? (float)$config['custom_tax_rate'] : null;
@@ -229,7 +229,7 @@ switch ($action) {
             if (count($usings) == 0) {
                 $usings[] = Lang::T('Cash');
             }
-            $abills = User::getAttributes("Bill");
+            $abills = User::getAttributes("Bill", $id_customer);
             if ($tax_enable === 'yes') {
                 $ui->assign('tax', $tax);
             }
@@ -242,8 +242,9 @@ switch ($action) {
             $ui->assign('channel', $channel);
             $ui->assign('server', $b['routers']);
             $ui->assign('plan', $plan);
-			$ui->assign('add_inv', $add_inv);
             $ui->assign('csrf_token',  Csrf::generateAndStoreToken());
+            $ui->assign('_title', Lang::T('Recharge Account'));
+            $ui->assign('back', 'customers/view/' . (int) $id_customer);
             $ui->display('admin/plan/recharge-confirm.tpl');
         } else {
             r2(getUrl('customers/view/') . $id_customer, 'e', 'Cannot find active plan');

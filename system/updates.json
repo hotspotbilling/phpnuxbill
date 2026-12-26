@@ -523,5 +523,11 @@
     "PREPARE st FROM @s;",
     "EXECUTE st;",
     "DEALLOCATE PREPARE st;"
+  ],
+  "2026.12.27": [
+    "SET @s = (SELECT IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='tbl_payment_gateway' AND COLUMN_NAME='charge')=0, 'ALTER TABLE `tbl_payment_gateway` ADD COLUMN `charge` text CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci COMMENT ''what the price is made of (json)'' AFTER `trx_invoice`', 'SELECT 1'));",
+    "PREPARE st FROM @s;",
+    "EXECUTE st;",
+    "DEALLOCATE PREPARE st;"
   ]
 }

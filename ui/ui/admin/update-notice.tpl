@@ -1,6 +1,6 @@
 {*
     New version notice, shown on the admin dashboards (default and dynamic, core and themes).
-    Compares the installed version.json with the public one, and only offers a release that is newer than the one installed.
+    Compares the installed version.json with the newest published release on GitHub, and only offers it when it is newer than the one installed.
     The check is cached for a few hours in the browser; "Later" hides it for a day and "Skip this version" until a newer release.
 *}
 {if !empty($radius_account_notice)}
@@ -32,7 +32,7 @@
     <div class="un__notes" data-un-notes hidden>
         <h3>{Lang::T('What\'s new')}</h3>
         <ul data-un-list></ul>
-        <a class="un__more" data-un-more href="https://github.com/hotspotbilling/phpnuxbill/blob/master/CHANGELOG.md" target="_blank" rel="noopener" hidden></a>
+        <a class="un__more" data-un-more href="https://github.com/hotspotbilling/phpnuxbill/releases/latest" target="_blank" rel="noopener" hidden></a>
     </div>
 
     <div class="un__actions">
@@ -51,13 +51,13 @@
 
 <script>
 (function () {
-    var REMOTE = 'https://raw.githubusercontent.com/hotspotbilling/phpnuxbill/master/';
+    var RELEASE = 'https://api.github.com/repos/hotspotbilling/phpnuxbill/releases/latest';
     var CHECK_TTL = 6 * 3600 * 1000;   // how long a GitHub answer is reused
     var LATER_TTL = 24 * 3600 * 1000;  // how long "Later" hides the notice
     var T_VERSION = '{Lang::T('Version')|escape:'javascript'}';
     var T_AVAILABLE = '{Lang::T('available')|escape:'javascript'}';
-    var T_MORE = '{Lang::T('more changes in the changelog')|escape:'javascript'}';
-    var T_ALL = '{Lang::T('Read the full changelog')|escape:'javascript'}';
+    var T_MORE = '{Lang::T('more changes in the release notes')|escape:'javascript'}';
+    var T_ALL = '{Lang::T('Read the release notes')|escape:'javascript'}';
 
     function store(key, value) {
         try {
@@ -82,31 +82,26 @@
             return d.version.trim();
         });
     }
-    // The bullet points under "## <version>" in the public changelog, without markdown marks.
-    function notesFor(md, version) {
-        var lines = String(md).split(/\r?\n/), out = [], on = false;
-        for (var i = 0; i < lines.length; i++) {
-            var l = lines[i];
-            if (/^##\s/.test(l)) { if (on) { break; } on = l.replace(/^##\s+/, '').trim() === version; continue; }
-            if (on && /^\s*[-*]\s+/.test(l)) {
-                out.push(l.replace(/^\s*[-*]\s+/, '').replace(/[`*_]/g, '').trim());
-            }
-        }
-        return out;
+    // The first bullet points of the release notes, without markdown marks.
+    function notesOf(md) {
+        return String(md || '').split(/\r?\n/).filter(function (l) { return /^\s*[-*]\s+/.test(l); }).map(function (l) {
+            return l.replace(/^\s*[-*]\s+/, '').replace(/[`*]/g, '').trim();
+        });
     }
-    // A cached answer is reused for a few hours, so the dashboard does not ask GitHub on every visit.
+    // The newest published release (GitHub leaves out drafts and pre-releases). A cached answer is reused for a few hours, so the
+    // dashboard does not ask GitHub on every visit.
     function latest() {
-        var c = store('check');
+        var c = store('release');
         if (c && c.at && Date.now() - c.at < CHECK_TTL && c.version) { return Promise.resolve(c); }
-        return json(REMOTE + 'version.json').then(function (v) {
-            return fetch(REMOTE + 'CHANGELOG.md?' + Date.now(), { cache: 'no-store' })
-                .then(function (r) { return r.ok ? r.text() : ''; })
-                .catch(function () { return ''; })
-                .then(function (md) {
-                    var c = { at: Date.now(), version: v, notes: notesFor(md, v) };
-                    store('check', c);
-                    return c;
-                });
+        return fetch(RELEASE).then(function (r) {
+            if (!r.ok) { throw new Error(r.status); }
+            return r.json();
+        }).then(function (d) {
+            var v = d && typeof d.tag_name === 'string' ? d.tag_name.trim().replace(/^v/i, '') : '';
+            if (!v) { throw new Error('no version'); }
+            var c = { at: Date.now(), version: v, notes: notesOf(d.body) };
+            store('release', c);
+            return c;
         });
     }
 

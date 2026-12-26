@@ -1,2 +1,13 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Left out of the zips made from this repository (releases, branches, the updater's download); a git clone still has them.
+# Kept on purpose: README.md, CHANGELOG.md, every licence, and the README.md of docker/, ui/themes/ and ui/ui_custom/.
+/.gitattributes export-ignore
+/.gitignore export-ignore
+/AGENTS.md export-ignore
+/CONTRIBUTING.md export-ignore
+/PLUGINS.md export-ignore
+/system/devices/readme.md export-ignore
+/system/widgets/template.md export-ignore
+/system/vendor/**/*.md export-ignore

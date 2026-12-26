@@ -139,7 +139,7 @@
     <div class="container">
         <div class="invoice">
             {if $content}
-                <pre style="border-style: none; background-color: white;">{$content}</pre>
+                <pre style="border-style: none; background-color: white;">{$content|escape}</pre>
             {else}
                 <div class="header">
                     <h1>{Lang::pad($_c['CompanyName'], ' ', 2)}</h1>

@@ -200,11 +200,11 @@ switch ($action) {
             $channel = $admin['fullname'];
             $cust = User::_info($id_customer);
             $plan = ORM::for_table('tbl_plans')->find_one($planId);
-            list($bills, $add_cost) = User::getBills($id_customer);
-            $add_inv = User::getAttribute("Invoice", $id_customer);
-            if (!empty($add_inv)) {
-                $plan['price'] = $add_inv;
+            if (!$cust || !$plan) {
+                r2(getUrl('plan/recharge'), 'e', Lang::T($cust ? 'Plan not found' : 'Customer not found'));
             }
+            list($bills, $add_cost) = $plan['type'] === 'Balance' ? [[], 0] : User::getBills($id_customer); // as Checkout::plain() charges it
+            $plan['price'] = Package::priceFor($plan, $id_customer);
 
             // Tax calculation start
             $tax_enable = isset($config['enable_tax']) ? $config['enable_tax'] : 'no';
@@ -250,6 +250,7 @@ switch ($action) {
                 $ui->assign('tax', $tax);
             }
             $ui->assign('usings', $usings);
+            $ui->assign('abills', User::getAttributes('Bill', $id_customer));
             $ui->assign('bills', $bills);
             $ui->assign('add_cost', $add_cost);
             $ui->assign('cust', $cust);
@@ -258,7 +259,6 @@ switch ($action) {
             $ui->assign('server', $server);
             $ui->assign('using', $using);
             $ui->assign('plan', $plan);
-            $ui->assign('add_inv', $add_inv);
             $ui->display('admin/plan/recharge-confirm.tpl');
         } else {
             r2(getUrl('plan/recharge'), 'e', $msg);
@@ -302,26 +302,14 @@ switch ($action) {
             $gateway = ucwords($using);
             $channel = $admin['fullname'];
             $cust = User::_info($id_customer);
-            list($bills, $add_cost) = User::getBills($id_customer);
-
-            // Tax calculation start
-            $tax_enable = isset($config['enable_tax']) ? $config['enable_tax'] : 'no';
-            $tax_rate_setting = isset($config['tax_rate']) ? $config['tax_rate'] : null;
-            $custom_tax_rate = isset($config['custom_tax_rate']) ? (float) $config['custom_tax_rate'] : null;
-
-            if ($tax_rate_setting === 'custom') {
-                $tax_rate = $custom_tax_rate;
-            } else {
-                $tax_rate = $tax_rate_setting;
+            if (!$cust || !$plan) {
+                r2(getUrl('plan/recharge'), 'e', Lang::T($cust ? 'Plan not found' : 'Customer not found'));
             }
-
-            if ($tax_enable === 'yes') {
-                $tax = Package::tax($plan['price'], $tax_rate);
-            } else {
-                $tax = 0;
+            $charge = Checkout::plain($plan, $id_customer); // as the page before this one showed it
+            $total_cost = $charge['total'];
+            if ($using != 'balance') {
+                $charge['postpaid'] = true; // a monthly period plan's first period is billed next month (rechargeUser())
             }
-            // Tax calculation stop
-            $total_cost = $plan['price'] + $add_cost + $tax;
 
             if ($using == 'balance' && $config['enable_balance'] == 'yes') {
                 //$plan = ORM::for_table('tbl_plans')->find_one($planId);
@@ -337,11 +325,11 @@ switch ($action) {
                 $gateway = 'Recharge Balance';
             }
             if ($using == 'zero') {
-                $add_cost = 0;
+                $charge = null;
                 $zero = 1;
                 $gateway = 'Recharge Zero';
             }
-            if (Package::rechargeUser($id_customer, $server, $planId, $gateway, $channel)) {
+            if (Package::rechargeUser($id_customer, $server, $planId, $gateway, $channel, '', null, $charge)) {
                 if ($using == 'balance') {
                     Balance::min($cust['id'], $total_cost);
                 }
@@ -361,30 +349,20 @@ switch ($action) {
     case 'view':
         $id = $routes['2'];
         $in = ORM::for_table('tbl_transactions')->where('id', $id)->find_one();
+        if (!$in) {
+            r2(getUrl('reports/activation'), 'e', Lang::T('Data Not Found'));
+        }
+        $in = Package::asPaid($in);
         $ui->assign('in', $in);
         if (!empty($routes['3']) && $routes['3'] == 'send') {
             $c = ORM::for_table('tbl_customers')->where('username', $in['username'])->find_one();
             if ($c) {
-                Message::sendInvoice($c, $in);
+                Message::sendInvoice($c, $in, true); // the amount saved is what was charged, whatever the tax and bills are now
                 r2(getUrl('plan/view/') . $id, 's', "Success send to customer");
             }
-            r2(getUrl('plan/view/') . $id, 'd', "Customer not found");
+            r2(getUrl('plan/view/') . $id, 'e', Lang::T("Customer not found"));
         }
         Package::createInvoice($in);
-        $UPLOAD_URL_PATH = str_replace($root_path, '', $UPLOAD_PATH);
-        $logo = '';
-        if (file_exists($UPLOAD_PATH . DIRECTORY_SEPARATOR . 'logo.png')) {
-            $logo = $UPLOAD_URL_PATH . DIRECTORY_SEPARATOR . 'logo.png';
-            $imgsize = getimagesize($logo);
-            $width = $imgsize[0];
-            $height = $imgsize[1];
-            $ui->assign('wlogo', $width);
-            $ui->assign('hlogo', $height);
-        }
-
-        $ui->assign('public_url', getUrl("voucher/invoice/$id/" . md5($id . $db_pass)));
-        $ui->assign('logo', $logo);
-        $ui->assign('_title', 'View Invoice');
         $ui->display('admin/plan/invoice.tpl');
         break;
 
@@ -402,7 +380,7 @@ switch ($action) {
             if (empty($id)) {
                 $id = $routes['2'];
             }
-            $d = ORM::for_table('tbl_transactions')->where('id', $id)->find_one();
+            $d = Package::asPaid(ORM::for_table('tbl_transactions')->where('id', $id)->find_one());
             $ui->assign('in', $d);
             $ui->assign('date', Lang::dateAndTimeFormat($d['recharged_on'], $d['recharged_time']));
         }
@@ -421,19 +399,55 @@ switch ($action) {
             $p = ORM::for_table('tbl_plans')->find_one($d['plan_id']);
             if (in_array($admin['user_type'], array('SuperAdmin', 'Admin'))) {
                 $ps = ORM::for_table('tbl_plans')
-                    ->where('type', $p['type'])
-                    ->where('is_radius', $p['is_radius'])
+                    ->where('type', $d['type'])
                     ->find_many();
             } else {
                 $ps = ORM::for_table('tbl_plans')
                     ->where("enabled", 1)
-                    ->where('is_radius', $p['is_radius'])
-                    ->where('type', $p['type'])
+                    ->where('type', $d['type'])
                     ->find_many();
             }
             $ui->assign('p', $ps);
+            // the plans by the router they are on, for the form: a plan belongs to one router, so changing the router is choosing a
+            // plan there. The recharge's own router first, with its plan (which may have been moved to another router since)
+            $here = Package::placeOf($p, $d);
+            $enabledRouters = [];
+            foreach (ORM::for_table('tbl_routers')->order_by_asc('name')->find_many() as $r) {
+                $enabledRouters[(string) $r['name']] = (int) $r['enabled'] === 1;
+            }
+            $byRouter = [$here => []];
+            $asOption = function ($x) use ($d) {
+                return ['id' => (int) $x['id'], 'name' => (string) $x['name_plan'], 'price' => Lang::moneyFormat($x['price']), 'off' => (int) $x['enabled'] !== 1,
+                    'postpaid' => $x['prepaid'] !== 'yes', 'now' => (int) $x['id'] === (int) $d['plan_id']];
+            };
+            if ($p && Package::placeOf($p) !== $here) {
+                $byRouter[$here][] = $asOption($p);
+            }
+            foreach ($ps as $x) {
+                $byRouter[Package::placeOf($x)][] = $asOption($x);
+            }
+            foreach ($enabledRouters as $name => $on) {
+                $byRouter[$name] = $byRouter[$name] ?? [];
+            }
+            $places = [];
+            foreach ($byRouter as $name => $list) {
+                $name = (string) $name;
+                $places[] = ['name' => $name, 'label' => $name === 'radius' ? 'RADIUS' : $name, 'plans' => $list, 'here' => $name === $here,
+                    'off' => isset($enabledRouters[$name]) && !$enabledRouters[$name], 'missing' => $name !== 'radius' && !isset($enabledRouters[$name])];
+            }
+            // what was entered before a refused save, once
+            $kept = $_SESSION['plan_edit_kept'] ?? null;
+            unset($_SESSION['plan_edit_kept']);
+            $ui->assign('v', is_array($kept) && (int) $kept['id'] === (int) $d['id'] ? $kept
+                : ['router' => $here, 'plan' => (int) $d['plan_id'], 'expiration' => $d['expiration'], 'time' => $d['time']]);
+            $ui->assign('places', $places);
+            $ui->assign('places_json', json_encode($places, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE));
+            $ui->assign('c', (int) $d['customer_id'] === 0 ? Package::voucherCustomer($d) : ORM::for_table('tbl_customers')->find_one($d['customer_id']));
+            $ui->assign('add_plan', ['Hotspot' => 'services/add', 'PPPOE' => 'services/pppoe-add', 'VPN' => 'services/vpn-add'][$d['type']] ?? '');
+            $ui->assign('is_live', $d['status'] == 'on' && strtotime($d['expiration'] . ' ' . $d['time']) > time());
+            $ui->assign('_system_menu', 'plan');
             run_hook('view_edit_customer_plan'); #HOOK
-            $ui->assign('_title', 'Edit Plan');
+            $ui->assign('_title', Lang::T('Edit Plan'));
             $ui->display('admin/plan/edit.tpl');
         } else {
             r2(getUrl('plan/list'), 'e', Lang::T('Account Not Found'));
@@ -610,23 +624,54 @@ switch ($action) {
         }
 
         $msg = '';
-        $id_plan = _post('id_plan');
-        $recharged_on = _post('recharged_on');
+        $id_plan = (int) _post('id_plan');
         $expiration = _post('expiration');
         $time = _post('time');
-        $id = _post('id');
+        $id = (int) _post('id');
+        if (!Csrf::check(_post('csrf_token'))) {
+            r2(getUrl('plan/edit/') . $id, 'e', Lang::T('Invalid or Expired CSRF Token') . '.');
+        }
 
         $d = ORM::for_table('tbl_user_recharges')->find_one($id);
         if (!$d) {
-            $msg .= Lang::T('Data Not Found') . '<br>';
+            r2(getUrl('plan/list'), 'e', Lang::T('Data Not Found'));
         }
+        // said on the form, which keeps what was entered: nothing was saved
+        $refuse = function ($text) use ($id, $isApi) {
+            if (empty($isApi)) {
+                $_SESSION['plan_edit_kept'] = ['id' => $id, 'router' => _post('router'), 'plan' => (int) _post('id_plan'), 'expiration' => _post('expiration'), 'time' => _post('time')];
+            }
+            r2(getUrl('plan/edit/') . $id, 'e', $text);
+        };
 
-        $customer = User::_info($d['customer_id']);
+        $customer = (int) $d['customer_id'] === 0 ? Package::voucherCustomer($d) : User::_info($d['customer_id']);
+        if (!$customer) {
+            $refuse(Lang::T('Customer not found'));
+        }
         $oldPlanID = $d['plan_id'];
         $newPlan = ORM::for_table('tbl_plans')->where('id', $id_plan)->find_one();
 
         if (!$newPlan) {
-            $msg .= ' Plan Not Found<br>';
+            $msg .= Lang::T('Plan Not Found') . '<br>';
+        } elseif (strcasecmp((string) $newPlan['type'], (string) $d['type']) !== 0) {
+            $msg .= Lang::T('Choose a plan of the same type') . ': ' . htmlspecialchars((string) $d['type'], ENT_QUOTES) . '<br>';
+        }
+        $expiryAt = DateTime::createFromFormat('!Y-m-d H:i:s', $expiration . ' ' . (preg_match('/^\d\d?:\d\d$/', $time) ? $time . ':00' : $time));
+        $dateErrors = DateTime::getLastErrors();
+        if (!$expiryAt || ($dateErrors && ($dateErrors['warning_count'] || $dateErrors['error_count']))) {
+            $msg .= Lang::T('The expiry date or time is not valid') . '<br>';
+        } else {
+            $time = $expiryAt->format('H:i:s');
+        }
+        // the router chosen on the form (not sent by an older form or a script: the plan's own router then)
+        $toRouter = isset($_POST['router']) ? _post('router') : null;
+        // where the recharge is and where the chosen plan is: 'radius' for a RADIUS plan, also when an old row names a router
+        $oldPlace = Package::placeOf(ORM::for_table('tbl_plans')->find_one($oldPlanID), $d);
+        $newPlace = $newPlan ? Package::placeOf($newPlan) : '';
+        // the same plan, on the router it was moved to since this recharge was made
+        $followPlan = $newPlan && $toRouter !== null && $oldPlanID == $id_plan && $toRouter !== $oldPlace && $toRouter === $newPlace;
+        if ($newPlan && $toRouter !== null && $toRouter !== $newPlace && !($oldPlanID == $id_plan && $toRouter === $oldPlace)) {
+            $msg .= Lang::T('That plan is not on the chosen router') . '<br>';
         }
 
         if ($msg == '') {
@@ -636,13 +681,16 @@ switch ($action) {
             // when the new one is refused. One that was off (or expired) is never provisioned by a rollback
             // the recharge's own expiry before this edit (not the one submitted for the new plan): checked again against the time
             // right before a rollback gives the old access back, so access that ran out meanwhile is not restored
-            $oldExpiryAt = strtotime($d['expiration'] . ' ' . $d['time']);
-            $oldEntitled = $d['status'] == 'on' && $oldExpiryAt > time();
+            $oldExpiry = $d['expiration'] . ' ' . $d['time'];
+            $oldExpiryAt = strtotime($oldExpiry);
+            $oldStatus = (string) $d['status'];
+            $oldEntitled = $oldStatus == 'on' && $oldExpiryAt > time();
+            $newExpiryAt = strtotime($expiration . ' ' . $time);
 
             $d->expiration = $expiration;
             $d->time = $time;
 
-            if ($d['status'] == 'off' && strtotime($expiration . ' ' . $time) > time()) {
+            if ($d['status'] == 'off' && $newExpiryAt > time()) {
                 $d->status = 'on';
             }
 
@@ -651,15 +699,64 @@ switch ($action) {
             // the router the recharge's access is on now, read before $d->routers is changed below: the old account is taken off,
             // and given back on a rollback, there (not on whatever router the old plan names now)
             $origTur = ['routers' => (string) $d['routers']];
-            if ($oldPlanID != $id_plan) {
+            if ($newPlace === 'radius') {
+                $d->routers = 'radius'; // an old row's router name is not kept
+            }
+            // another active recharge of this type the customer has on that router (vouchers used without an account share customer 0:
+            // there the voucher code tells them apart)
+            $otherActive = function ($router) use ($d) {
+                // (a RADIUS plan's recharge is on 'radius', whatever router name an old row still has)
+                $radiusPlans = 'plan_id IN (SELECT id FROM tbl_plans WHERE is_radius = 1)';
+                $o = ORM::for_table('tbl_user_recharges')->where('customer_id', $d['customer_id'])
+                    ->where_raw($router === 'radius' ? "(routers = ? OR $radiusPlans)" : "(routers = ? AND NOT $radiusPlans)", [$router])
+                    ->where('type', $d['type'])->where('status', 'on')->where_not_equal('id', $d['id']);
+                if ((int) $d['customer_id'] === 0) {
+                    $o->where('username', $d['username']);
+                }
+                return $o->find_one();
+            };
+            $editUnlock = null;
+            $editHold = function () use ($d, $id, $refuse, $oldPlanID, $origTur, $oldStatus, $oldExpiry, &$editUnlock, &$customer) {
+                // the customer's lock a plan delete holds from its pending mark until the recharge is gone, held from here until
+                // the recharge is saved: a delete cannot take the access off between the old access going and the new one being
+                // added, and one that ran before this is seen in the recharge read again under it. Released when the request ends
+                $editLockCid = (int) $d['customer_id'];
+                if (!Package::passwordLock($editLockCid, true, 10)) {
+                    $refuse(Lang::T('The customer is being changed by another request right now. Try again in a moment.'));
+                }
+                // released once: by the explicit release below, or at shutdown when the request ends before it
+                $editLockHeld = true;
+                $editUnlock = function () use ($editLockCid, &$editLockHeld) {
+                    if ($editLockHeld) {
+                        $editLockHeld = false;
+                        Package::passwordLock($editLockCid, false);
+                    }
+                };
+                register_shutdown_function($editUnlock);
+                $turNow = ORM::for_table('tbl_user_recharges')->find_one((int) $d['id']);
+                if (!$turNow || (int) $turNow['customer_id'] !== $editLockCid || (string) $turNow['plan_id'] !== (string) $oldPlanID
+                    || (string) $turNow['routers'] !== $origTur['routers'] || (string) $turNow['status'] !== $oldStatus
+                    || $turNow['expiration'] . ' ' . $turNow['time'] !== $oldExpiry
+                    || ORM::for_table('tbl_appconfig')->where('setting', 'rm_pending_' . (int) $d['id'])->find_one()) {
+                    $editUnlock();
+                    r2(getUrl('plan/list'), 'e', Lang::T('This plan was changed meanwhile. Open the list again.'));
+                }
+                // and the customer: a password or username changed since the first read is the one the device is sent
+                $customer = $editLockCid === 0 ? Package::voucherCustomer($turNow) : ORM::for_table('tbl_customers')->find_one($editLockCid);
+                if (!$customer) {
+                    $refuse(Lang::T('Customer not found'));
+                }
+            };
+            $oldLeft = null; // why the old router's access could not be taken off, when the admin said to move without it
+            if ($oldPlanID != $id_plan || $followPlan) {
                 $d->plan_id = $newPlan['id'];
                 $d->namebp = $newPlan['name_plan'];
                 // the new plan's router by its id, taken before the device is called: a rename meanwhile is followed from this
-                $newRouterId = Package::routerId($newPlan['routers']);
+                $newRouterId = Package::routerId($newPlace);
                 // the router the recharge is saved with, active or not (provisioning below is only for an active one); a change
                 // between plans of the same router keeps the value the recharge has
-                if ((string) $newPlan['routers'] !== (string) $d['routers']) {
-                    $d->routers = $newPlan['routers'];
+                if ($newPlace !== $oldPlace) {
+                    $d->routers = $newPlace;
                     $routerMoved = true;
                 }
 
@@ -669,42 +766,24 @@ switch ($action) {
                     $newDvc = Package::getDevice($newPlan);
                     if ($_app_stage != 'Demo') {
                         if (!file_exists($newDvc)) {
-                            throw new Exception(Lang::T("Devices Not Found"));
+                            $refuse(Lang::T("Devices Not Found"));
                         }
                         require_once $newDvc;
                         if (!class_exists((string) $newPlan['device'])) {
-                            throw new Exception(Lang::T("Devices Not Found"));
+                            $refuse(Lang::T("Devices Not Found"));
                         }
                     }
-                    // the customer's lock a plan delete holds from its pending mark until the recharge is gone, held from here until
-                    // the recharge is saved: a delete cannot take the access off between the old access going and the new one being
-                    // added, and one that ran before this is seen in the recharge read again under it. Released when the request ends
-                    $editLockCid = (int) $d['customer_id'];
-                    if (!Package::passwordLock($editLockCid, true, 10)) {
-                        r2(getUrl('plan/edit/') . $id, 'e', Lang::T('The customer is being changed by another request right now. Try again in a moment.'));
+                    if ($routerMoved && Package::routerOff($newPlan)) {
+                        $refuse(Lang::T('That router is disabled (Network, Routers), so the customer was not moved') . ': ' . htmlspecialchars((string) $newPlan['routers'], ENT_QUOTES));
                     }
-                    // released once: by the explicit release below, or at shutdown when the request ends before it
-                    $editLockHeld = true;
-                    $editUnlock = function () use ($editLockCid, &$editLockHeld) {
-                        if ($editLockHeld) {
-                            $editLockHeld = false;
-                            Package::passwordLock($editLockCid, false);
-                        }
-                    };
-                    register_shutdown_function($editUnlock);
-                    $turNow = ORM::for_table('tbl_user_recharges')->find_one((int) $d['id']);
-                    if (!$turNow || (int) $turNow['customer_id'] !== $editLockCid || (string) $turNow['plan_id'] !== (string) $oldPlanID
-                        || (string) $turNow['routers'] !== $origTur['routers']
-                        || ORM::for_table('tbl_appconfig')->where('setting', 'rm_pending_' . (int) $d['id'])->find_one()) {
-                        $editUnlock();
-                        r2(getUrl('plan/list'), 'e', Lang::T('This plan was changed meanwhile. Open the list again.'));
+                    $editHold();
+                    // an account the customer already has on the new router (another active recharge of the same kind there): seen
+                    // before the old access is taken off, so the customer's access is left as it was
+                    $destOther = $routerMoved || $oldStatus !== 'on' ? $otherActive($d['routers']) : null;
+                    if ($destOther) {
+                        // both would be one account on that router, and the one that ends first would take the other's access away
+                        $refuse(Lang::T('This customer already has an active plan of this type on that router, so nothing was changed') . ': ' . htmlspecialchars((string) $destOther['namebp'], ENT_QUOTES));
                     }
-                    // an account the customer already has on the new router (another active recharge of the same kind there): a
-                    // refused add is rolled back by sending that recharge's own plan again, never by removing the account. Read before
-                    // the old access is taken off, so a failed lookup leaves the customer's access as it was
-                    $destOther = $routerMoved ? ORM::for_table('tbl_user_recharges')->where('customer_id', $d['customer_id'])
-                        ->where('routers', $newPlan['routers'])->where('type', $newPlan['type'])->where('status', 'on')
-                        ->where_not_equal('id', $d['id'])->find_one() : null;
                     $p = ORM::for_table('tbl_plans')->find_one($oldPlanID);
                     $dvc = Package::getDevice($p);
                     // the old plan as its device must be given it to reach the account: on the recharge's own router (read above)
@@ -716,13 +795,16 @@ switch ($action) {
                             $partial = null;
                             try {
                                 $r = (new $p['device'])->remove_customer($customer, $p);
+                                if ($r === false) {
+                                    throw new Exception(Lang::T('The device did not take the access off'));
+                                }
                                 if (is_string($r) && $r !== '') {
                                     $partial = $r; // MikrotikPppoe returns what it could not finish
                                 }
-                            } catch (Exception $e) {
+                            } catch (Throwable $e) {
                                 // code 207: done on the router except a later step it refused
-                                if ($e->getCode() !== 207) {
-                                    throw $e;
+                                if ($e->getCode() !== 207 && !$routerMoved) {
+                                    $refuse(Lang::T('The router did not take the old plan off, so the plan was not changed') . ': ' . htmlspecialchars($e->getMessage(), ENT_QUOTES));
                                 }
                                 $partial = $e->getMessage();
                             }
@@ -731,14 +813,17 @@ switch ($action) {
                                     _log('[' . $customer['username'] . '] remove: ' . $partial, 'Router');
                                 } catch (Throwable $ignored) {
                                 }
-                                if ($routerMoved) {
+                                if ($routerMoved && _post('old_gone') === 'yes') {
+                                    $oldLeft = $partial; // the old router is broken or replaced: moved without it, and said below
+                                } elseif ($routerMoved) {
                                     // the access on the old router is not confirmed off (a step is left): the customer is not given the
                                     // new router on top of it, and the recharge keeps pointing at the old one, as the customer delete does
-                                    r2(getUrl('plan/edit/') . $id, 'e', Lang::T('The old router did not finish taking the access off, so the plan was not moved') . ': ' . htmlspecialchars($partial, ENT_QUOTES));
+                                    $refuse(Lang::T('The old router did not finish taking the access off, so the plan was not moved') . ': ' . htmlspecialchars($partial, ENT_QUOTES)
+                                        . '. ' . Lang::T('If that router is broken or gone, tick Move without the old router and save again.'));
                                 }
                             }
                         } else {
-                            throw new Exception(Lang::T("Devices Not Found"));
+                            $refuse(Lang::T("Devices Not Found"));
                         }
                     }
 
@@ -752,7 +837,10 @@ switch ($action) {
                                 r2(getUrl('plan/list'), 'e', Lang::T('This plan was changed meanwhile. Open the list again.'));
                             }
                             try {
-                                (new $newPlan['device'])->add_customer($customer, $newPlan);
+                                // (a RADIUS device writes the expiry on the account: the one entered here, not a full period from now)
+                                Package::withExpiry($newPlan['id'], $expiration . ' ' . $time, function () use ($newPlan, $customer) {
+                                    Package::activated((new $newPlan['device'])->add_customer($customer, $newPlan));
+                                });
                             } catch (Throwable $e) { // an Error too: the old access is restored the same way
                                 // code 207: saved on the router, one later step refused (a fixed IP not cleared): the change stands, so it is
                                 // saved here too, and logged for the admins; any other error stops as before
@@ -764,35 +852,21 @@ switch ($action) {
                                         // moved to another router: the refused (or unanswered) add may have made part of the account
                                         // there. It is taken off the new router first, and the old access is given back only once that
                                         // is confirmed, so the customer is never left with access on both routers
-                                        if ($routerMoved) {
+                                        // On the same router the old plan takes the account's place when it is given back; when it is not
+                                        // (it had ended) or is another device's, what was made is taken off as well
+                                        $giveBack = $oldEntitled && $oldExpiryAt > time() && $oldLeft === null; // (not when the old router never took it off)
+                                        if ($routerMoved || !$giveBack || (string) $p['device'] !== (string) $newPlan['device']) {
                                             $left = null;
-                                            $r = null;
                                             try {
-                                                $destPlan = $destOther ? ORM::for_table('tbl_plans')->find_one($destOther['plan_id']) : null;
-                                                if ($destOther && !$destPlan) {
-                                                    $left = Lang::T('the plan of the recharge already on that router no longer exists');
-                                                } elseif ($destPlan) {
-                                                    // the account was there before this attempt: put back as its own recharge has it, but only
-                                                    // while that recharge is still entitled (read again: on, and not past its expiry now). One
-                                                    // that ran out meanwhile is not given access back (the cron takes it off as expired)
-                                                    $destNow = ORM::for_table('tbl_user_recharges')->find_one((int) $destOther['id']);
-                                                    $destEntitled = $destNow && $destNow['status'] == 'on'
-                                                        && strtotime($destNow['expiration'] . ' ' . $destNow['time']) > time();
-                                                    if ($destEntitled) {
-                                                        $dDvc = Package::getDevice($destPlan);
-                                                        if (!file_exists($dDvc)) {
-                                                            throw new Exception(Lang::T('Devices Not Found'));
-                                                        }
-                                                        require_once $dDvc;
-                                                        $r = (new $destPlan['device'])->add_customer($customer, $destPlan);
-                                                    }
-                                                } else {
-                                                    // made by this attempt: removed outright, not moved to an expired profile
-                                                    $cleanPlan = clone $newPlan;
-                                                    $cleanPlan['plan_expired'] = 0;
-                                                    $r = (new $newPlan['device'])->remove_customer($customer, $cleanPlan);
+                                                // made by this attempt (no other active recharge there, seen above): removed outright, not
+                                                // moved to an expired profile
+                                                $cleanPlan = clone $newPlan;
+                                                $cleanPlan['plan_expired'] = 0;
+                                                $r = (new $newPlan['device'])->remove_customer($customer, $cleanPlan);
+                                                if ($r === false) {
+                                                    throw new Exception(Lang::T('The device did not take the access off'));
                                                 }
-                                                if (isset($r) && is_string($r) && $r !== '') {
+                                                if (is_string($r) && $r !== '') {
                                                     $left = $r;
                                                 }
                                             } catch (Throwable $rmErr) {
@@ -803,28 +877,34 @@ switch ($action) {
                                                     _log('[' . $customer['username'] . '] change plan incomplete: the new plan was refused (' . $e->getMessage() . ') and what it may have made on the new router could not be confirmed removed (' . $left . '), so the old access was not restored. Check the new router, then use Sync on the customer.', 'Router');
                                                 } catch (Throwable $ignored) {
                                                 }
-                                                throw new Exception($e->getMessage() . '. ' . Lang::T('The account could not be confirmed removed from the new router, so the old plan was not restored: check that router, then use Sync on the customer.'), (int) $e->getCode(), $e);
+                                                if (!$oldEntitled) {
+                                                    $refuse(htmlspecialchars($e->getMessage(), ENT_QUOTES) . '. '
+                                                        . Lang::T('It is still ended here, but the router may have part of the account: check it there and remove it, or save again when the router answers.'));
+                                                }
+                                                $refuse(htmlspecialchars($e->getMessage(), ENT_QUOTES) . '. ' . Lang::T('The account could not be confirmed removed from the new router, so the old plan was not restored: check that router, then use Sync on the customer.'));
                                             }
                                         }
                                         try {
-                                            if ($oldEntitled && $oldExpiryAt > time()) {
+                                            if ($giveBack && $oldExpiryAt > time()) { // (it may have ended while the new router was cleared)
                                                 // the old plan as it is now, on the router the access was taken off (the recharge's own)
                                                 $restorePlan = ORM::for_table('tbl_plans')->find_one($oldPlanID);
                                                 if ($restorePlan) {
                                                     Package::getDevice($restorePlan);
                                                     $restorePlan = Package::onRechargeRouter($restorePlan, $origTur);
                                                 }
-                                                (new $p['device'])->add_customer($customer, $restorePlan ?: $p);
+                                                Package::withExpiry($oldPlanID, date('Y-m-d H:i:s', $oldExpiryAt), function () use ($p, $customer, $restorePlan) {
+                                                    Package::activated((new $p['device'])->add_customer($customer, $restorePlan ?: $p));
+                                                });
                                             }
                                         } catch (Throwable $restoreErr) {
                                             try {
                                                 _log('[' . $customer['username'] . '] change plan incomplete: the new plan was refused (' . $e->getMessage() . ') and the old access could not be restored (' . $restoreErr->getMessage() . '). Use Sync on the customer to send the old plan again.', 'Router');
                                             } catch (Throwable $ignored) {
                                             }
-                                            throw new Exception($e->getMessage() . '. ' . Lang::T('The old plan could not be restored on its router either: use Sync on the customer to send it again.'), (int) $e->getCode(), $e);
+                                            $refuse(htmlspecialchars($e->getMessage(), ENT_QUOTES) . '. ' . Lang::T('The old plan could not be restored on its router either: use Sync on the customer to send it again.'));
                                         }
                                     }
-                                    throw $e;
+                                    $refuse(Lang::T('The new plan was refused, so nothing was changed') . ': ' . htmlspecialchars($e->getMessage(), ENT_QUOTES));
                                 }
                                 // best effort: a log that cannot be written must not stop the plan change from being saved below
                                 try {
@@ -838,9 +918,79 @@ switch ($action) {
                         }
                     }
                 }
+            } elseif ($d['status'] == 'on' && $newPlan['device'] !== 'Voucher' && $_app_stage != 'Demo' && $newExpiryAt > time()
+                && (!$oldEntitled || $newExpiryAt !== $oldExpiryAt)) {
+                // the same plan with another expiry. It is sent to the device when the plan had ended (its access was taken off, or is
+                // about to be), and when the device keeps the expiry itself (RADIUS; on a MikroTik the cron ends the plan, so there a
+                // running plan needs nothing). An expiry moved into the past is left to the cron, which takes the access off
+                $dvc = Package::getDevice($newPlan); // first: a legacy plan's device is filled in, which the checks below read
+                $sendPlan = Package::onRechargeRouter($newPlan, $origTur);
+                if (!$oldEntitled || stripos((string) $newPlan['device'], 'Mikrotik') !== 0) {
+                    if (!file_exists($dvc)) {
+                        $refuse(Lang::T("Devices Not Found"));
+                    }
+                    require_once $dvc;
+                    if (!class_exists((string) $newPlan['device'])) {
+                        $refuse(Lang::T("Devices Not Found"));
+                    }
+                    if (Package::routerOff($sendPlan)) {
+                        $refuse(Lang::T('That router is disabled (Network, Routers), so the plan was not turned on again') . ': ' . htmlspecialchars((string) $sendPlan['routers'], ENT_QUOTES));
+                    }
+                    $editHold();
+                    if ($oldStatus !== 'on') {
+                        // the customer may have another plan running there since: this one would take its place on their account
+                        $other = $otherActive($d['routers']);
+                        if ($other) {
+                            $refuse(Lang::T('This customer already has an active plan of this type on that router, so nothing was changed') . ': ' . htmlspecialchars((string) $other['namebp'], ENT_QUOTES));
+                        }
+                    }
+                    try {
+                        // its access was taken off when it ended: made again as a renewal does. A running one keeps its account
+                        // (and what it has used), which only gets the new expiry
+                        Package::withExpiry($newPlan['id'], $expiration . ' ' . $time, function () use ($newPlan, $sendPlan, $customer, $oldStatus, $d) {
+                            $device = new $newPlan['device'];
+                            if ($oldStatus === 'on' && method_exists($device, 'sync_customer')) {
+                                $d->save(); // a sync sends the recharge as it is saved
+                                Package::activated($device->sync_customer($customer, $sendPlan));
+                            } else {
+                                Package::activated($device->add_customer($customer, $sendPlan));
+                            }
+                        });
+                    } catch (Throwable $e) {
+                        if ($e->getCode() !== 207 && $oldStatus !== 'on') {
+                            // the refused add may have made part of the account: ended again as the cron ends a plan
+                            $left = null;
+                            try {
+                                $r = (new $newPlan['device'])->remove_customer($customer, $sendPlan);
+                                if ($r === false) {
+                                    throw new Exception(Lang::T('The device did not take the access off'));
+                                }
+                                if (is_string($r) && $r !== '') {
+                                    $left = $r;
+                                }
+                            } catch (Throwable $rmErr) {
+                                $left = $rmErr->getMessage();
+                            }
+                            if ($left !== null) {
+                                try {
+                                    _log('[' . $customer['username'] . '] turning the plan on again failed (' . $e->getMessage() . ') and what it may have made on ' . $d['routers'] . ' could not be confirmed removed (' . $left . '). Check the account there.', 'Router');
+                                } catch (Throwable $ignored) {
+                                }
+                                $refuse(Lang::T('The plan could not be turned on again') . ': ' . htmlspecialchars($e->getMessage(), ENT_QUOTES) . '. '
+                                    . Lang::T('It is still ended here, but the router may have part of the account: check it there and remove it, or save again when the router answers.'));
+                            }
+                            $refuse(Lang::T('The plan could not be turned on again, so nothing was changed') . ': ' . htmlspecialchars($e->getMessage(), ENT_QUOTES));
+                        }
+                        try {
+                            _log('[' . $customer['username'] . '] change expiry: ' . $e->getMessage(), 'Router');
+                        } catch (Throwable $ignored) {
+                        }
+                        $devicePartial = $e->getMessage(); // saved; said to the admin below, with Sync to send it again
+                    }
+                }
             }
 
-            if ($routerMoved && empty($newRouterId)) {
+            if ($routerMoved && $newPlace !== 'radius' && empty($newRouterId)) {
                 // no router had the plan's name when it was read (renamed meanwhile): the plan as it is now says which router it is on
                 $freshPlan = ORM::for_table('tbl_plans')->where('id', $id_plan)->find_one();
                 if ($freshPlan && Package::routerId($freshPlan['routers'])) {
@@ -859,7 +1009,13 @@ switch ($action) {
 
             // Send  Notifications (not while a router step is unfinished: the customer is not told the new plan is fully in place)
             if (isset($_POST['notify']) && $_POST['notify'] == true && empty($devicePartial)) {
-                if ($oldPlanID != $id_plan) {
+                $oldPlan = $oldPlanID != $id_plan ? ORM::for_table('tbl_plans')->find_one($oldPlanID) : null;
+                if ($routerMoved && ($oldPlanID == $id_plan || ($oldPlan && $oldPlan['name_plan'] === $planName))) {
+                    // the same plan at another place: neither a new plan nor more time
+                    $notifyMessage = Lang::T('Dear') . ' [[name]], ' . Lang::T('your') . ' ' . $planName . ' '
+                        . ((string) $d['routers'] === 'radius' ? Lang::T('has been moved to another connection point') : Lang::T('has been moved to') . ' ' . $d['routers'])
+                        . '. ' . Lang::T('It is active until') . ' [[expiry]].';
+                } elseif ($oldPlanID != $id_plan) {
                     $oldPlan = ORM::for_table('tbl_plans')->find_one($oldPlanID);
                     $oldPlanName = $oldPlan ? $oldPlan['name_plan'] : 'Old Plan';
                     $notifyMessage = Lang::getNotifText('plan_change_message');
@@ -938,13 +1094,18 @@ switch ($action) {
             }
 
             $price = isset($p['price']) ? Lang::moneyFormat($p['price']) : '';
-            _log('[' . $admin['username'] . ']: Edit Plan for Customer ' . $d['username'] . ' to [' . $d['namebp'] . "][$price]", $admin['user_type'], $admin['id']);
+            _log('[' . $admin['username'] . ']: Edit Plan for Customer ' . $d['username'] . ' to [' . $d['namebp'] . "][$price]"
+                . ($routerMoved ? ', router ' . $origTur['routers'] . ' to ' . $d['routers'] : ''), $admin['user_type'], $admin['id']);
+            if ($oldLeft !== null) {
+                r2(getUrl('plan/list'), 'w', Lang::T('The customer was moved, but the old router still has the account') . ' (' . htmlspecialchars($origTur['routers'] . ': ' . $oldLeft, ENT_QUOTES) . '). '
+                    . Lang::T('If that router is used again, remove the account from it.'));
+            }
             if (!empty($devicePartial)) {
                 r2(getUrl('plan/list'), 'w', Lang::T('Data Updated, but the router update is incomplete') . ': ' . htmlspecialchars($devicePartial, ENT_QUOTES) . '. ' . Lang::T('Use Sync to send it again.'));
             }
             r2(getUrl('plan/list'), 's', Lang::T('Data Updated Successfully'));
         } else {
-            r2(getUrl('plan/edit/') . $id, 'e', $msg);
+            $refuse($msg);
         }
         break;
 

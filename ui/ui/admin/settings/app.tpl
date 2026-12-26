@@ -1440,6 +1440,16 @@
                         </div>
                         <p class="help-block col-md-4">{Lang::T('Enter the custom tax rate (e.g., 3.75 for 3.75%)')}</p>
                     </div>
+                    <div class="form-group">
+                        <label class="col-md-3 control-label" for="tax_auto_renewal">{Lang::T('Tax on Auto Renewal')}</label>
+                        <div class="col-md-5">
+                            <select name="tax_auto_renewal" id="tax_auto_renewal" class="form-control">
+                                <option value="no">{Lang::T('No')}</option>
+                                <option value="yes" {if $_c['tax_auto_renewal']|default:'no' eq 'yes'}selected="selected" {/if}>{Lang::T('Yes')}</option>
+                            </select>
+                        </div>
+                        <p class="help-block col-md-4">{Lang::T('Add the tax when a plan is renewed from the customer balance. A balance that does not cover the plan and the tax is not renewed. Needs the tax system on.')}</p>
+                    </div>
 
                     <div class="st-savebar">
                         <button class="btn btn-success" name="general" type="submit"><i class="fa fa-save" aria-hidden="true"></i> {Lang::T('Save Changes')}</button>

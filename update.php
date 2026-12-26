@@ -22,9 +22,8 @@ include __DIR__ . '/config.php';
 if (!empty($db_password) && empty($db_pass)) {
     $db_pass = $db_password; // compatibility with an old config.php
 }
-if (empty($update_url)) {
-    $update_url = 'https://github.com/hotspotbilling/phpnuxbill/archive/refs/heads/master.zip';
-}
+// no address in config.php: the newest published release is used (u_latest_release())
+$update_url = trim((string) ($update_url ?? ''));
 
 const U_MAX_ZIP = 200 * 1024 * 1024;      // a download bigger than this is refused
 const U_MAX_UNPACKED = 600 * 1024 * 1024; // so is a package that unpacks to more than this
@@ -89,13 +88,37 @@ function u_token_ok($t)
     return !empty($_SESSION['update_token']) && is_string($t) && hash_equals($_SESSION['update_token'], $t);
 }
 
-/** An address the updater may download from: the one in config.php (the administrator's own file), or a GitHub branch zip typed in. */
+/** An address the updater may download from: the one in config.php (the administrator's own file), or a GitHub release or branch zip typed in. */
 function u_url_ok($url, $trusted)
 {
     if ($url === $trusted) {
         return preg_match('#^https://#i', $url) === 1;
     }
     return strpos($url, '..') === false && preg_match('#^https://(?:github\.com|codeload\.github\.com)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(?:archive/refs/(?:heads|tags)/[A-Za-z0-9_./-]+\.zip|archive/[0-9a-f]{7,40}\.zip|zip/refs/heads/[A-Za-z0-9_./-]+)$#', $url) === 1;
+}
+
+/**
+ * The newest published release: its zip address, or '' when GitHub did not say. GitHub redirects /releases/latest to that release's own page
+ * (never a draft or a pre-release), and unlike its API that has no hourly limit. There is no other address to fall back on: the master
+ * branch holds the older Legacy version.
+ */
+function u_latest_release()
+{
+    $repo = 'https://github.com/hotspotbilling/phpnuxbill';
+    $ch = curl_init($repo . '/releases/latest');
+    curl_setopt_array($ch, [
+        CURLOPT_NOBODY => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_TIMEOUT => 10,
+        CURLOPT_USERAGENT => 'PHPNuxBill-Updater',
+    ]);
+    curl_exec($ch);
+    $to = (string) curl_getinfo($ch, CURLINFO_REDIRECT_URL);
+    curl_close($ch);
+    return preg_match('#^' . preg_quote($repo, '#') . '/releases/tag/([A-Za-z0-9_.-]+)$#', $to, $m) ? $repo . '/archive/refs/tags/' . $m[1] . '.zip' : '';
 }
 
 // ------------------------------------------------------------------------------------------------ the page
@@ -198,7 +221,7 @@ function u_fail($step, $message)
         u_unlock();
     }
     u_page('Update stopped at step ' . (int) $step, '<div class="alert alert-danger">' . u_h($message) . '</div>
-        ' . ((int) $step <= 3 ? '<p>Nothing was left half-changed.</p><p><a href="update.php" class="btn">Back</a></p>' : '<p>The new files are already installed; this step can be run again.</p>'
+        ' . ((int) $step <= 3 ? '<p>Nothing was left half-changed.</p><p><a href="update.php?again=1" class="btn">Back</a></p>' : '<p>The new files are already installed; this step can be run again.</p>'
             . '<form method="post" action="update.php"><input type="hidden" name="token" value="' . u_h(u_token()) . '"><input type="hidden" name="step" value="' . (int) $step . '">'
             . '<button type="submit" class="btn btn-primary">Try this step again</button> <a href="./?_route=dashboard" class="btn">Leave it for now</a></form>'), null, '', ['bad' => (int) $step, 'done' => max(0, (int) $step - 1)]);
 }
@@ -460,7 +483,8 @@ if ($step === 0) {
     } catch (Throwable $e) {
         // not important here: the update itself reports database problems
     }
-    $urlNow = $_SESSION['update_url'] ?? $update_url;
+    // the address of the last try is only offered again after that try failed: "Install Latest Version" must not bring back an old one
+    $urlNow = !empty($_GET['again']) ? (string) ($_SESSION['update_url'] ?? $update_url) : $update_url;
     // The old-version list links here with the address to fill in. It only fills the box (the address is checked again when the button is
     // pressed, and only GitHub zips are accepted); nothing is downloaded until the button.
     $askedUrl = trim((string) ($_GET['update_url'] ?? ''));
@@ -468,17 +492,32 @@ if ($step === 0) {
     if ($askedUrl !== '' && u_url_ok($askedUrl, $update_url)) {
         $urlNow = $askedUrl;
     }
+    $release_note = '';
+    if ($urlNow === '') {
+        $urlNow = u_latest_release();
+        $tag = basename($urlNow, '.zip');
+        if ($urlNow === '') {
+            $release_note = '<div class="alert alert-warning">The newest release could not be read from GitHub. Try again later, or type the address of a release below.</div>';
+        } elseif (version_compare(ltrim($tag, 'vV'), $self_version, '<')) {
+            $release_note = '<div class="alert alert-info">The newest release is <b>' . u_h($tag) . '</b>, which is older than the version you run. There is nothing to update.</div>';
+        } elseif (version_compare(ltrim($tag, 'vV'), $self_version, '==')) {
+            $release_note = '<div class="alert alert-info">You already run the newest release. Starting the update installs the same version again.</div>';
+        } else {
+            $release_note = '<div class="alert alert-info">The newest release is <b>' . u_h($tag) . '</b>.</div>';
+        }
+    }
     $body = '<p>You are running version <b>' . u_h($self_version) . '</b>. Nothing changes until you press the button.</p>';
     foreach ($problems as $p) {
         $body .= '<div class="alert alert-danger">' . u_h($p) . '</div>';
     }
+    $body .= $release_note;
     $body .= $repair_note ?? '';
     $body .= $problems_note ?? '';
     $body .= '<form method="post" action="update.php">
         <input type="hidden" name="token" value="' . u_h(u_token()) . '"><input type="hidden" name="step" value="1">
         <div class="form-group"><label for="update_url">Download address</label>
             <input type="text" class="form-control" id="update_url" name="update_url" value="' . u_h($urlNow) . '">
-            <span class="help-block">An https GitHub branch zip (a fork works too), or the address set as <code>$update_url</code> in config.php.</span></div>
+            <span class="help-block">The newest release, unless <code>$update_url</code> is set in config.php. Any https GitHub release or branch zip works, a fork\'s too.</span></div>
         <div class="form-group"><label><input type="checkbox" name="allow_older" value="1"' . ($older ? ' checked' : '') . '> Allow an older version (rollback)</label>
             <span class="help-block">Without this, a package older than the version you run is refused. A rollback puts the old program files back; database changes are not undone, so back up your database first.</span></div>
         <p>The update downloads the package, checks it, <b>backs up</b> the program folders it replaces (<code>system/cache/backups/</code>),
@@ -495,9 +534,12 @@ ignore_user_abort(true);
 
 if ($step === 1) {
     $asked = trim((string) ($_POST['update_url'] ?? ''));
-    $url = $asked !== '' ? $asked : $update_url;
+    $url = $asked !== '' ? $asked : ($update_url !== '' ? $update_url : u_latest_release());
+    if ($url === '') {
+        u_fail(1, 'The newest release could not be read from GitHub. Try again later, or type the address of a release.');
+    }
     if (!u_url_ok($url, $update_url)) {
-        u_fail(1, 'That download address is not allowed. Use an https GitHub branch zip, or the address in config.php.');
+        u_fail(1, 'That download address is not allowed. Use an https GitHub release or branch zip, or the address in config.php.');
     }
     if (!extension_loaded('zip')) {
         u_fail(1, 'The PHP ZIP extension is not available.');

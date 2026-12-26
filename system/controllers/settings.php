@@ -268,6 +268,9 @@ switch ($action) {
         if (isset($_POST['data_usage'])) {
             $_POST['data_usage'] = $_POST['data_usage'] === 'no' ? 'no' : 'yes';
         }
+        if (isset($_POST['tax_auto_renewal'])) {
+            $_POST['tax_auto_renewal'] = $_POST['tax_auto_renewal'] === 'yes' ? 'yes' : 'no';
+        }
         // the app bar colours, light and dark (browser bar, installed app): #rrggbb, or empty for none. Checked here, before any
         // file is replaced
         foreach (['theme_color', 'theme_color_dark'] as $key) {

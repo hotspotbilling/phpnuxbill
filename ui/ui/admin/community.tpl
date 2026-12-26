@@ -27,12 +27,13 @@
                         {if $_admin['user_type'] eq 'SuperAdmin'}
                         <a href="./update.php" class="cp-btn cp-btn--primary" id="cpUpdateBtn"><i class="fa fa-cloud-download" aria-hidden="true"></i> {Lang::T('Install Latest Version')}</a>
                         {/if}
-                        <a href="https://github.com/hotspotbilling/phpnuxbill/archive/refs/heads/master.zip" target="_blank" rel="noopener" class="cp-btn"><i class="fa fa-download" aria-hidden="true"></i> {Lang::T('Download Latest Version')}</a>
+                        {* the page's script puts the newest release's own zip and page here *}
+                        <a href="https://github.com/hotspotbilling/phpnuxbill/releases/latest" target="_blank" rel="noopener" class="cp-btn" id="cpDownload"><i class="fa fa-download" aria-hidden="true"></i> {Lang::T('Download Latest Version')}</a>
                         {if $_admin['user_type'] eq 'SuperAdmin'}
                         <a href="{Text::url('community/rollback')}" class="cp-btn"><i class="fa fa-history" aria-hidden="true"></i> {Lang::T('Select Old Version')}</a>
                         {/if}
                         <a href="./CHANGELOG.md" target="_blank" class="cp-btn"><i class="fa fa-file-text" aria-hidden="true"></i> {Lang::T('Current Changelog')}</a>
-                        <a href="https://github.com/hotspotbilling/phpnuxbill/blob/master/CHANGELOG.md" target="_blank" rel="noopener" class="cp-btn"><i class="fa fa-code-fork" aria-hidden="true"></i> {Lang::T('Repo Changelog')}</a>
+                        <a href="https://github.com/hotspotbilling/phpnuxbill/releases/latest" target="_blank" rel="noopener" class="cp-btn"><i class="fa fa-code-fork" aria-hidden="true"></i> {Lang::T('Release notes')}</a>
                         <a href="https://phpnuxbill.org/docs/using/updating-and-backups/" target="_blank" rel="noopener" class="cp-btn"><i class="fa fa-book" aria-hidden="true"></i> {Lang::T('Update guide')}</a>
                     </div>
                     {if $_admin['user_type'] neq 'SuperAdmin'}
@@ -219,8 +220,11 @@ window.addEventListener('DOMContentLoaded', function () {
         current = versionOf(d); setVer(cur, current); decide();
     }).catch(function () { current = false; setVer(cur, '?'); status.querySelector('b').textContent = T.noCurrent; });
 
-    fetch('https://raw.githubusercontent.com/hotspotbilling/phpnuxbill/master/version.json?' + Date.now()).then(function (r) { return r.json(); }).then(function (d) {
-        latest = versionOf(d); setVer(lat, latest); decide();
+    // the newest published release (GitHub leaves out drafts and pre-releases); the master branch holds the older Legacy version
+    fetch('https://api.github.com/repos/hotspotbilling/phpnuxbill/releases/latest').then(function (r) { return r.json(); }).then(function (d) {
+        var tag = d && typeof d.tag_name === 'string' ? d.tag_name.trim() : '';
+        latest = versionOf({ version: tag.replace(/^v/i, '') }); setVer(lat, latest); decide();
+        document.getElementById('cpDownload').href = 'https://github.com/hotspotbilling/phpnuxbill/archive/refs/tags/' + encodeURIComponent(tag) + '.zip';
     }).catch(function () { latest = false; setVer(lat, '?'); decide(); });
 });
 </script>

@@ -384,7 +384,7 @@ foreach ($d as $ds) {
                             $config,
                             $c,
                             $u['namebp'],
-                            $p['price'],
+                            Package::priceFor($p, $u['customer_id']),
                             Message::getMessageType($p['type'], $textExpired),
                             $config['user_notification_expired']
                         )) . "\n";
@@ -412,25 +412,26 @@ foreach ($d as $ds) {
 
             // Auto-renewal from deposit
             if ($config['enable_balance'] == 'yes' && $c['auto_renewal']) {
-                [$bills, $add_cost] = User::getBills($ds['customer_id']);
-                if ($add_cost != 0) {
-                    $p['price'] += $add_cost;
-                }
+                // worked out once and given to rechargeUser(), which records it: what is taken and what the invoice says stay the
+                // same when the plan's price is changed meanwhile (rechargeUser() reads the plan again, into the same global $p).
+                // Tax only when Settings > Tax says so for auto-renewal
+                $renewal = $p ? Checkout::plain($p, $ds['customer_id'], ($config['tax_auto_renewal'] ?? 'no') === 'yes') : null;
+                $renewCost = $renewal ? $renewal['total'] : 0;
 
-                if ($p && $c['balance'] >= $p['price']) {
-                    if (Package::rechargeUser($ds['customer_id'], $ds['routers'], $p['id'], 'Customer', 'Balance')) {
-                        Balance::min($ds['customer_id'], $p['price']);
-                        echo "plan enabled: " . (string) $p['enabled'] . " | User balance: " . (string) $c['balance'] . " | price " . (string) $p['price'] . "\n";
+                if ($p && $c['balance'] >= $renewCost) {
+                    if (Package::rechargeUser($ds['customer_id'], $ds['routers'], $p['id'], 'Customer', 'Balance', '', null, $renewal)) {
+                        Balance::min($ds['customer_id'], $renewCost);
+                        echo "plan enabled: " . (string) $p['enabled'] . " | User balance: " . (string) $c['balance'] . " | price " . (string) $renewCost . "\n";
                         echo "auto renewal Success\n";
                     } else {
-                        echo "plan enabled: " . $p['enabled'] . " | User balance: " . $c['balance'] . " | price " . $p['price'] . "\n";
+                        echo "plan enabled: " . $p['enabled'] . " | User balance: " . $c['balance'] . " | price " . $renewCost . "\n";
                         echo "auto renewal Failed\n";
                         Message::sendTelegram("FAILED RENEWAL #cron\n\n#u." . $c['username'] . " #buy #Hotspot \n" . $p['name_plan'] .
                             "\nRouter: " . $p['routers'] .
-                            "\nPrice: " . $p['price']);
+                            "\nPrice: " . $renewCost);
                     }
                 } else {
-                    echo "no renewal | plan enabled: " . (string) $p['enabled'] . " | User balance: " . (string) $c['balance'] . " | price " . (string) $p['price'] . "\n";
+                    echo "no renewal | plan enabled: " . (string) $p['enabled'] . " | User balance: " . (string) $c['balance'] . " | price " . (string) $renewCost . "\n";
                 }
             } else {
                 echo "no renewal | balance" . $config['enable_balance'] . " auto_renewal " . $c['auto_renewal'] . "\n";

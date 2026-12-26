@@ -155,7 +155,7 @@ class User
                 return [];
             }
         }
-        foreach ($bills as $k => $v) {
+        foreach ($bills as $k => $paid) {
             // if has : then its an installment
             $v = User::getAttribute($k, $id);
             if (strpos($v, ":") === false) {
@@ -164,7 +164,10 @@ class User
                 // installment
                 list($cost, $rem) = explode(":", $v);
                 // :0 installment is done
-                if ($rem != 0) {
+                if ($rem != 0 && round((float) $paid, 2) < round((float) $cost, 2)) {
+                    // raised after the order was made: what was paid does not cover an installment, so none is taken off
+                    _log("Customer #$id paid $paid for the bill '$k', which is $cost now: the installment was not counted, check it", 'Package');
+                } elseif ($rem != 0) {
                     User::setAttribute($k, "$cost:" . ($rem - 1), $id);
                 }
             }

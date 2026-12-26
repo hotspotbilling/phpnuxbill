@@ -64,12 +64,12 @@ php system/cron_reminder.php
 
 Sign in as a SuperAdmin and open `/update.php`. Nothing happens until you press **Start the update**. It then:
 
-1. downloads the package and checks it,
+1. downloads the newest [release](https://github.com/hotspotbilling/phpnuxbill/releases) and checks it,
 2. backs up the files it replaces to `system/cache/backups/`,
 3. installs the new files, and puts the old ones back if copying fails,
 4. applies the database changes.
 
-Your `config.php`, uploads and settings are kept. Back up your database first. See the [CHANGELOG](CHANGELOG.md) for what changed.
+Your `config.php`, uploads and settings are kept. Back up your database first. See the [release notes](https://github.com/hotspotbilling/phpnuxbill/releases) for what changed.
 
 ## Extend
 

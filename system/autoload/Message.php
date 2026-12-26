@@ -520,7 +520,8 @@ class Message
         return "$via: $msg";
     }
 
-    public static function sendInvoice($cust, $trx)
+    /** @param bool $exact $trx's price is all that was charged: no bills or tax are added to it */
+    public static function sendInvoice($cust, $trx, $exact = false)
     {
         global $config, $db_pass;
         $textInvoice = Lang::getNotifText('invoice_paid');
@@ -558,8 +559,15 @@ class Message
         $note = "";
         $total = $trx['price'];
 
+        // the amounts the price is made of, when the transaction lists them ("name : amount" lines): they are in it already
+        $listed = array_filter(explode("\n", str_replace("\r", '', (string) $trx['note'])), fn($line) => strpos($line, ' : ') !== false);
+        foreach ($listed as $line) {
+            $note .= $line . "\n";
+            $exact = $exact || strpos($line, Lang::T('Tax') . ' : ') === 0;
+        }
+
         // Add bills to the note if there are any additional costs
-        if ($add_cost != 0) {
+        if (!$exact && !$listed && $add_cost != 0) {
             foreach ($bills as $k => $v) {
                 $note .= $k . " : " . Lang::moneyFormat($v) . "\n";
             }
@@ -569,7 +577,7 @@ class Message
         // Calculate tax
         $tax = 0;
         $tax_enable = isset($config['enable_tax']) ? $config['enable_tax'] : 'no';
-        if ($tax_enable === 'yes') {
+        if (!$exact && $tax_enable === 'yes') {
             $tax_rate_setting = isset($config['tax_rate']) ? $config['tax_rate'] : null;
             $custom_tax_rate = isset($config['custom_tax_rate']) ? (float) $config['custom_tax_rate'] : null;
 

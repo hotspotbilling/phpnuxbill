@@ -94,9 +94,12 @@ class Package
      * @param int|null $router_id the id the router had under $router_name when the caller read it (optional): the active recharge
      *        is then found, and the renewal saved, on that router through a rename made since, never on another router that
      *        took the old name. Without it the id is looked up from the name, as before.
+     * @param array|null $charge what the caller takes for it, as Checkout::total() returns it (price, discount, bills, add_cost, tax,
+     *        total): recorded on the transaction as it is. 'postpaid' (optional): not paid now when it is the customer's first period.
+     *        Without it: what the online payment it is for took (Checkout::chargeOf()), or else the plan price and bills
      * @return boolean
      */
-    public static function rechargeUser($id_customer, $router_name, $plan_id, $gateway, $channel, $note = '', $router_id = null)
+    public static function rechargeUser($id_customer, $router_name, $plan_id, $gateway, $channel, $note = '', $router_id = null, $charge = null)
     {
         // A recharge reads the customer's credential and sends it to the device (add_customer), so it takes the lock a password
         // change holds (passwordLock) before reading the customer and keeps it through the device write: a change that commits
@@ -153,7 +156,7 @@ class Package
                 }
                 return false;
             }
-            return self::rechargeUserRun($id_customer, $router_name, $plan_id, $gateway, $channel, $note, $router_id);
+            return self::rechargeUserRun($id_customer, $router_name, $plan_id, $gateway, $channel, $note, $router_id, $charge);
         } finally {
             self::$lastSendFailed = self::$sendFailed;
             self::$sendFailed = $outerSendFailed;
@@ -319,7 +322,7 @@ class Package
         }
     }
 
-    private static function rechargeUserRun($id_customer, $router_name, $plan_id, $gateway, $channel, $note = '', $caller_router_id = null)
+    private static function rechargeUserRun($id_customer, $router_name, $plan_id, $gateway, $channel, $note = '', $caller_router_id = null, $charge = null)
     {
         global $config, $admin, $c, $p, $b, $t, $d, $zero, $trx, $_app_stage, $isChangePlan;
         $date_only = date("Y-m-d");
@@ -383,8 +386,15 @@ class Package
 
         $add_cost = 0;
         $bills = [];
-        // Zero cost recharge
-        if (isset($zero) && $zero == 1) {
+        if (!$charge && !$isVoucher) {
+            $charge = Checkout::chargeOf($note, $trx, $id_customer, $plan_id);
+        }
+        if ($charge) {
+            $bills = $charge['bills'];
+            $add_cost = $charge['add_cost'];
+            $note = self::chargeNote($charge, $p['name_plan'], $note);
+        } elseif (isset($zero) && $zero == 1) {
+            // Zero cost recharge
             $p['price'] = 0;
         } else {
             // Additional cost
@@ -398,7 +408,7 @@ class Package
         }
 
 
-        if (!$p['enabled']) {
+        if ($router_name != 'Custom Balance' && !$p['enabled']) { // (a top-up of any amount has no plan)
             if (!isset($admin) || !isset($admin['id']) || empty($admin['id'])) {
                 r2(getUrl('home'), 'e', Lang::T('Plan Not found'));
             }
@@ -436,7 +446,7 @@ class Package
 
         if ($router_name == 'balance') {
             $markWrote();
-            return self::rechargeBalance($c, $p, $gateway, $channel);
+            return self::rechargeBalance($c, $p, $gateway, $channel, $note, true, $charge); // (with the payment's mark, so it is credited once)
         }
 
         if ($router_name == 'Custom Balance') {
@@ -444,7 +454,7 @@ class Package
                 return false; // a voucher is never for a custom balance (issuance does not make one): refused before anything is written, so it is given back
             }
             $markWrote();
-            return self::rechargeCustomBalance($c, $p, $gateway, $channel);
+            return self::rechargeCustomBalance($c, $p, $gateway, $channel, PaymentClaim::mark($note), $charge ? $charge['total'] : null);
         }
 
         /**
@@ -745,18 +755,11 @@ class Package
             if ($gateway == 'Voucher' && User::isUserVoucher($channel)) {
                 //its already paid
                 $t->price = 0;
+            } elseif ($charge) {
+                $t->price = $charge['total'];
             } else {
-                if ($p['validity_unit'] == 'Period') {
-                    // Postpaid price from field
-                    $add_inv = User::getAttribute("Invoice", $id_customer);
-                    if (empty($add_inv) or $add_inv == 0) {
-                        $t->price = $p['price'] + $add_cost;
-                    } else {
-                        $t->price = $add_inv + $add_cost;
-                    }
-                } else {
-                    $t->price = $p['price'] + $add_cost;
-                }
+                // a free recharge (zero) is recorded as free, whatever amount is saved on the customer
+                $t->price = (isset($zero) && $zero == 1 ? 0 : self::priceFor($p, $id_customer)) + $add_cost;
             }
             $t->recharged_on = $date_only;
             $t->recharged_time = $time_only;
@@ -807,7 +810,7 @@ class Package
                 "\nChannel: " . $channel .
                 "\nLast Expired: $lastExpired" .
                 "\nNew Expired: " . Lang::dateAndTimeFormat($date_exp, $time) .
-                "\nPrice: " . Lang::moneyFormat($p['price'] + $add_cost) .
+                "\nPrice: " . Lang::moneyFormat($charge ? $charge['total'] : $p['price'] + $add_cost) .
                 "\nNote:\n" . $note);
         } else {
             // active plan not exists
@@ -886,6 +889,8 @@ class Package
             if ($gateway == 'Voucher' && User::isUserVoucher($channel)) {
                 $t->price = 0;
                 // its already paid
+            } elseif ($charge && (empty($charge['postpaid']) || $p['validity_unit'] != 'Period')) {
+                $t->price = $charge['total']; // it was charged, so it is recorded (and its bills counted), a first period too
             } else {
                 if ($p['validity_unit'] == 'Period') {
                     // Postpaid price always zero for first time. The note goes, but not a payment's mark: it is how a gateway
@@ -955,7 +960,7 @@ class Package
                 "\nGateway: " . $gateway .
                 "\nChannel: " . $channel .
                 "\nExpired: " . Lang::dateAndTimeFormat($date_exp, $time) .
-                "\nPrice: " . Lang::moneyFormat($p['price'] + $add_cost) .
+                "\nPrice: " . Lang::moneyFormat($charge ? $charge['total'] : $p['price'] + $add_cost) .
                 "\nNote:\n" . $note);
         }
 
@@ -1023,7 +1028,8 @@ class Package
             }
         }
         
-        Message::sendInvoice($c, $t);
+        // one recorded as free (a zero recharge, a first period billed next month) has no bills or tax added to it either
+        Message::sendInvoice($c, $t, $charge || (float) $t['price'] == 0);
         if ($trx) {
             $trx->trx_invoice = $inv;
         }
@@ -1033,8 +1039,9 @@ class Package
     /**
      * Credits a balance plan and saves its invoice. The customer's receipt is sent here unless $notify is false: a caller that runs
      * this inside a transaction passes false and calls sendBalanceReceipt() once it has committed, so a rollback sends nothing.
+     * $charge: what was paid for it (rechargeUser()): recorded on the invoice, while the credit is always the plan's price.
      */
-    public static function rechargeBalance($customer, $plan, $gateway, $channel, $note = '', $notify = true)
+    public static function rechargeBalance($customer, $plan, $gateway, $channel, $note = '', $notify = true, $charge = null)
     {
         global $admin;
         // insert table transactions
@@ -1043,7 +1050,7 @@ class Package
         $t->username = $customer['username'];
         $t->user_id = $customer['id'];
         $t->plan_name = $plan['name_plan'];
-        $t->price = $plan['price'];
+        $t->price = $charge ? $charge['total'] : $plan['price'];
         $t->recharged_on = date("Y-m-d");
         $t->recharged_time = date("H:i:s");
         $t->expiration = date("Y-m-d");
@@ -1122,16 +1129,22 @@ class Package
         }
     }
 
-    public static function rechargeCustomBalance($customer, $plan, $gateway, $channel, $note = '')
+    /** @param float|null $paid the price of the order that was paid; null when the gateway did not say which: the customer's only open one */
+    public static function rechargeCustomBalance($customer, $plan, $gateway, $channel, $note = '', $paid = null)
     {
         global $admin;
-        $plan = ORM::for_table('tbl_payment_gateway')
-            ->where('username', $customer['username'])
-            ->where('routers', 'Custom Balance')
-            ->where('status', '1')
-            ->find_one();
-        if (!$plan) {
-            return false;
+        if ($paid !== null) {
+            $plan = ['price' => $paid];
+        } else {
+            $open = ORM::for_table('tbl_payment_gateway')
+                ->where('username', $customer['username'])
+                ->where('routers', 'Custom Balance')
+                ->where('status', '1')
+                ->find_many();
+            if (count($open) !== 1) {
+                return false; // none, or it is not known which of them was paid
+            }
+            $plan = $open[0];
         }
         // insert table transactions
         $t = ORM::for_table('tbl_transactions')->create();
@@ -1153,18 +1166,28 @@ class Package
         } else {
             $t->admin_id = '0';
         }
-        $t->save();
+        // saved together, as in rechargeBalance(): the payment's mark in the note is never there without the credit
+        $txOwn = self::txBegin();
+        try {
+            $t->save();
 
-        // a credit that was not saved stops here (thrown), and the invoice saved for it is taken back (no caller wraps this in a
-        // transaction): the payment stays unpaid, and its next status check credits it once, with an invoice of its own.
-        // The balance before is the one the credit itself was added to (Balance::plus)
-        if (Balance::plus($customer['id'], $plan['price'], $balance_before) === false) {
-            try {
-                $t->delete();
-            } catch (Throwable $ignored) {
+            // a credit that was not saved stops here (thrown), and the invoice saved for it is taken back: the payment stays
+            // unpaid, and its next status check credits it once, with an invoice of its own.
+            // The balance before is the one the credit itself was added to (Balance::plus)
+            if (Balance::plus($customer['id'], $plan['price'], $balance_before) === false) {
+                if (!$txOwn) {
+                    try {
+                        $t->delete();
+                    } catch (Throwable $ignored) {
+                    }
+                }
+                throw new Exception(Lang::T('The balance could not be credited.'));
             }
-            throw new Exception(Lang::T('The balance could not be credited.'));
+        } catch (Throwable $txErr) {
+            self::txEnd($txOwn, false);
+            throw $txErr;
         }
+        self::txEnd($txOwn, true);
         if ($balance_before === null) {
             $balance_before = $customer['balance']; // not read back (see Balance::plus): the balance read with the customer
         }
@@ -1188,15 +1211,12 @@ class Package
      */
     public static function createInvoice($in)
     {
-        global $config, $admin, $ui;
+        global $config, $ui, $db_pass, $UPLOAD_PATH, $root_path;
+        $in = self::asPaid($in);
         $date = Lang::dateAndTimeFormat($in['recharged_on'], $in['recharged_time']);
-        if ($admin['id'] != $in['admin_id'] && $in['admin_id'] > 0) {
-            $_admin = Admin::_info($in['admin_id']);
-            // if admin not deleted
-            if ($_admin) $admin = $_admin;
-        } else {
-            $admin['fullname'] = 'Customer';
-        }
+        // who made the sale: the staff member it was recorded for, or the customer (paid online, a voucher)
+        $seller = $in['admin_id'] > 0 ? Admin::_info($in['admin_id']) : null;
+        $seller = $seller ? $seller['fullname'] : ($in['admin_id'] > 0 ? '-' : Lang::T('Customer'));
         $cust = ORM::for_table('tbl_customers')->where('username', $in['username'])->findOne();
 
         $note = '';
@@ -1207,7 +1227,7 @@ class Package
         $invoice .= Lang::pad("", '=') . "\n";
         $invoice .= Lang::pads("Invoice", $in['invoice'], ' ') . "\n";
         $invoice .= Lang::pads(Lang::T('Date'), $date, ' ') . "\n";
-        $invoice .= Lang::pads(Lang::T('Sales'), $admin['fullname'], ' ') . "\n";
+        $invoice .= Lang::pads(Lang::T('Sales'), $seller, ' ') . "\n";
         $invoice .= Lang::pad("", '=') . "\n";
         $invoice .= Lang::pads(Lang::T('Type'), $in['type'], ' ') . "\n";
         $invoice .= Lang::pads(Lang::T('Plan Name'), $in['plan_name'], ' ') . "\n";
@@ -1253,7 +1273,7 @@ class Package
         $invoice .= Lang::pad("", '=') . "\n";
         $invoice .= Lang::pads("Invoice", $in['invoice'], ' ') . "\n";
         $invoice .= Lang::pads(Lang::T('Date'), $date, ' ') . "\n";
-        $invoice .= Lang::pads(Lang::T('Sales'), $admin['fullname'], ' ') . "\n";
+        $invoice .= Lang::pads(Lang::T('Sales'), $seller, ' ') . "\n";
         $invoice .= Lang::pad("", '=') . "\n";
         $invoice .= Lang::pads(Lang::T('Type'), $in['type'], ' ') . "\n";
         $invoice .= Lang::pads(Lang::T('Plan Name'), $in['plan_name'], ' ') . "\n";
@@ -1290,7 +1310,96 @@ class Package
         $invoice .= Lang::pad($config['note'], ' ', 2) . "\n";
         $ui->assign('whatsapp', urlencode("```$invoice```"));
         $ui->assign('in', $in);
+        $ui->assign('seller', $seller);
+        $ui->assign('invoice_cust', $cust ?: null);
+        $ui->assign('public_url', getUrl('voucher/invoice/' . $in['id'] . '/' . md5($in['id'] . $db_pass)));
+        $logoFile = $UPLOAD_PATH . DIRECTORY_SEPARATOR . 'logo.png';
+        $size = is_file($logoFile) ? @getimagesize($logoFile) : false;
+        if ($size && $size[0] > 0) {
+            $ui->assign('logo', str_replace($root_path, '', $UPLOAD_PATH) . DIRECTORY_SEPARATOR . 'logo.png');
+            $ui->assign('wlogo', $size[0]);
+            $ui->assign('hlogo', $size[1]);
+        }
     }
+
+    /**
+     * The transaction with the amount that was paid for it. Versions before 2026.12.27 saved it without the tax (and a first period
+     * as 0), while the payment made for it has the whole amount: that one is shown. Not saved. A sale with no payment row (cash,
+     * the customer's own balance) is left as recorded: what was paid is not known.
+     */
+    public static function asPaid($in)
+    {
+        if (!$in || (string) $in['invoice'] === '') {
+            return $in;
+        }
+        $pay = ORM::for_table('tbl_payment_gateway')->where('trx_invoice', $in['invoice'])->where('username', $in['username'])->where('status', 2)->order_by_desc('id')->find_one();
+        $diff = $pay ? round((float) $pay['price'] - (float) $in['price'], 2) : 0;
+        if ($diff != 0) {
+            if (strpos((string) $in['note'], ' : ') !== false) { // the listed amounts still add up to the total
+                $in['note'] = rtrim($in['note']) . "\n" . Lang::T($diff > 0 ? 'Other charges' : 'Discount') . ' : ' . ($diff < 0 ? '-' : '') . Lang::moneyFormat(abs($diff)) . "\n";
+            }
+            $in['price'] = $pay['price'];
+        }
+        return $in;
+    }
+
+    /**
+     * What a customer pays for this plan, before extra bills and tax: for a monthly period plan the amount saved on the customer
+     * ("Invoice": their next bill) when there is one, otherwise the plan's price
+     */
+    public static function priceFor($plan, $id_customer)
+    {
+        if ($plan['validity_unit'] == 'Period') {
+            $saved = User::getAttribute('Invoice', $id_customer);
+            if (!empty($saved) && $saved != 0) {
+                return $saved;
+            }
+        }
+        return $plan['price'];
+    }
+
+    /** $note with the amounts a charge is made of ("name : amount" lines, listed on the invoice) when it is more than the plan's price */
+    private static function chargeNote($charge, $planName, $note = '')
+    {
+        if ($charge['add_cost'] == 0 && $charge['discount'] <= 0 && $charge['tax'] <= 0) {
+            return $note;
+        }
+        if ($note !== '' && substr($note, -1) !== "\n") {
+            $note .= "\n";
+        }
+        // pairs, not keys: a bill may have the plan's name (or "Tax"), and is still a line of its own
+        $lines = [[$planName, $charge['price']], [Lang::T('Discount'), -$charge['discount']], [Lang::T('Tax'), $charge['tax']]];
+        foreach ($charge['bills'] as $k => $v) {
+            $lines[] = [$k, $v];
+        }
+        $lines = array_values(array_filter($lines, fn($l) => $l[1] != 0));
+        $text = fn($k, $v) => $k . " : " . ($v < 0 ? '-' : '') . Lang::moneyFormat(abs((float) $v)) . "\n";
+        $all = implode('', array_map(fn($l) => $text(...$l), $lines));
+        $max = 256; // the column's length
+        if (mb_strlen($note . $all) <= $max) {
+            return $note . $all;
+        }
+        // too long: what does not fit is one line, with room kept for it, so the lines still add up to the total
+        $room = $max - mb_strlen($text(Lang::T('Other charges'), -array_sum(array_map(fn($l) => abs((float) $l[1]), $lines))));
+        $rest = 0;
+        $listed = $note;
+        foreach ($lines as [$k, $v]) {
+            if (mb_strlen($listed . $text($k, $v)) <= $room) {
+                $listed .= $text($k, $v);
+            } else {
+                $rest += (float) $v;
+            }
+        }
+        // no room for any (a long note): the note stays whole and the invoice shows the total only
+        return $listed === $note ? $note : $listed . (round($rest, 2) != 0 ? $text(Lang::T('Other charges'), $rest) : '');
+    }
+
+    /** Where a plan, or a recharge of it ($tur), is: its router, or 'radius' for a RADIUS plan, whatever router name an old row still has */
+    public static function placeOf($plan, $tur = null)
+    {
+        return $plan && !empty($plan['is_radius']) ? 'radius' : (string) ($tur ? $tur['routers'] : $plan['routers']);
+    }
+
     public static function tax($price, $tax_rate = 1)
     {
         // Convert tax rate to decimal
@@ -1414,6 +1523,18 @@ class Package
     /** The expiry the recharge being sent saves, while its device's add_customer() runs; null when none was given (count from now) */
     private static $dispatchExpiry = null;
 
+    /** Runs $send, a device's add_customer() for plan $planId made outside a recharge, with the expiry ("Y-m-d H:i:s") its recharge has */
+    public static function withExpiry($planId, $at, callable $send)
+    {
+        $prev = self::$dispatchExpiry;
+        self::$dispatchExpiry = ['plan' => (int) $planId, 'at' => (string) $at];
+        try {
+            return $send();
+        } finally {
+            self::$dispatchExpiry = $prev;
+        }
+    }
+
     /** For a RADIUS device's add_customer(): the expiry of the recharge that is sending plan $planId, or null */
     public static function dispatchExpiry($planId)
     {
@@ -1439,8 +1560,12 @@ class Package
             self::passwordLock($customer_id, false);
             self::$pwState = 'released';
         }
-        $res = (new $plan['device'])->add_customer($customer, $dp);
-        // a device that reports a failure (false) or a step left over (a non-empty string) instead of throwing: not sent in full
+        self::activated((new $plan['device'])->add_customer($customer, $dp));
+    }
+
+    /** Throws when a device's add_customer() or sync_customer() reports a failure (false) or a step left over (a non-empty string) instead of throwing: not sent in full */
+    public static function activated($res)
+    {
         if ($res === false || (is_string($res) && $res !== '')) {
             throw new Exception(Lang::T('The device did not finish the activation') . ($res !== false ? ': ' . $res : ''));
         }
