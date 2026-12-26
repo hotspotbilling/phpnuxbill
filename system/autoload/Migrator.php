@@ -83,6 +83,7 @@ class Migrator
             throw new InvalidArgumentException('Migrator::baseline() needs a version number such as 2026.11.7, not "' . $upToVersion . '".');
         }
         $this->ensureTable(); // DDL commits implicitly, so it stays outside the transaction below
+        $missing = $this->notInLegacy();
         // all or nothing: a baseline cut off halfway would leave the record non-empty, so a later call would never complete it
         $own = !$this->db->inTransaction();
         if ($own) {
@@ -102,7 +103,7 @@ class Migrator
             foreach ($this->updates as $version => $queries) {
                 $isDone = in_array((string) $version, array_map('strval', $doneVersions), true)
                     || ($upToVersion !== '' && preg_match('/^\d/', $upToVersion) && version_compare((string) $version, $upToVersion, '<='));
-                if ($isDone) {
+                if ($isDone && !in_array((string) $version, $missing, true)) {
                     foreach (array_values($queries) as $pos => $q) {
                         $this->record($version, $pos, $q, 'baseline', null);
                     }
@@ -119,6 +120,23 @@ class Migrator
             }
             throw $e;
         }
+    }
+
+    /**
+     * Versions made for Ultimate but numbered before the last Legacy release (2025.10.25), whose tables this database does not have: a
+     * Legacy site moving to Ultimate. They still have to run, although its starting version is higher.
+     */
+    private function notInLegacy()
+    {
+        $has = $this->db->prepare('SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?');
+        $missing = [];
+        foreach (['2025.8.15' => 'tbl_push_subscriptions', '2025.10.9' => 'tbl_referral_relationships'] as $version => $table) {
+            $has->execute([$table]);
+            if ((int) $has->fetchColumn() === 0) {
+                $missing[] = $version;
+            }
+        }
+        return $missing;
     }
 
     /**
