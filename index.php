@@ -4,6 +4,11 @@
  *  by https://t.me/ibnux
  **/
 
+// the program needs PHP 8.2: said here, in words an older PHP can still read, instead of a blank page
+if (PHP_VERSION_ID < 80200) {
+    require __DIR__ . '/system/old-php.php';
+}
+
 // The session cookie is not readable by scripts, is not sent with cross-site POSTs, is marked Secure on https, and a session id the
 // server did not create is never accepted.
 $httpsNow = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';

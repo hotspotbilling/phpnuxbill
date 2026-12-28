@@ -20,6 +20,9 @@ class Checkout
     private static $held = 0;
     private static $guarded = false;
 
+    /** The orders this request holds (holdOrder()): id => whether it got them */
+    private static $orders = [];
+
     /**
      * @return array price (before the discount), discount, bills, add_cost, tax, total, coupon (its row, or null), counted (one use of it is
      *               counted already) and error (why a coupon entered before no longer applies, or '')
@@ -80,6 +83,11 @@ class Checkout
         $kept = array_intersect_key($sum, array_flip(['price', 'discount', 'bills', 'add_cost', 'tax', 'total'])) + ($want ? ['coupon' => $want] : []);
         $mine = (int) ($_SESSION['order_coupon']['order'] ?? 0);
         $from = array_unique(array_filter([$sum['counted'] ? $mine : 0, (int) $earlier, (int) $order]));
+        if (!self::holdAll($from)) { // another purchase with this coupon is on its way: a second use is not counted for this one
+            self::leaveOrder($order); // the caller gives it up
+            self::leaveOrder($earlier);
+            return self::busy();
+        }
         try {
             $ok = self::together(function () use ($order, $want, $kept, $from) {
                 if (!self::moveOrCount($want, $from)) {
@@ -105,6 +113,58 @@ class Checkout
             unset($_SESSION['order_coupon']); // it was on the order this one took the place of
         }
         return '';
+    }
+
+    /**
+     * Keeps an order for this request, until it ends. An order is held from before its charge is kept until its gateway has answered
+     * (create_transaction() ends the request), and whoever cancels it, replaces it or takes its coupon use must hold it too: the use
+     * cannot leave an order whose payment page is being made. Read the order again after it is held.
+     * @return bool false when another request holds it
+     */
+    public static function holdOrder($order)
+    {
+        $order = (int) $order;
+        if ($order <= 0 || !empty(self::$orders[$order])) {
+            return true;
+        }
+        $db = ORM::getDb();
+        // the lock's name is server-wide, so the schema is in it; a server without named locks answers null, and goes on as before
+        $st = $db->prepare("SELECT GET_LOCK(CONCAT('pnb_send_', LEFT(MD5(DATABASE()), 12), '_', ?), 0)");
+        $st->execute([$order]);
+        $got = $st->fetchColumn();
+        $st->closeCursor();
+        if ($got !== null && (int) $got !== 1) {
+            return false;
+        }
+        if (!self::$orders) {
+            // a connection kept open between requests would keep the lock too
+            register_shutdown_function(function () {
+                foreach (array_keys(self::$orders) as $id) {
+                    try {
+                        ORM::getDb()->prepare("SELECT RELEASE_LOCK(CONCAT('pnb_send_', LEFT(MD5(DATABASE()), 12), '_', ?))")->execute([$id]);
+                    } catch (Throwable $e) {
+                        // the database lets go of it when this connection closes
+                    }
+                }
+            });
+        }
+        return self::$orders[$order] = true;
+    }
+
+    private static function holdAll($orders)
+    {
+        foreach ($orders as $order) {
+            if (!self::holdOrder($order)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** What a customer is told when another request holds the order */
+    public static function busy()
+    {
+        return Lang::T('This order is being sent to the payment gateway. Try again in a moment.');
     }
 
     /** Runs $do in a transaction (the caller's, when there is one): what it writes is saved together, or not at all when it throws */
@@ -135,7 +195,7 @@ class Checkout
 
     /**
      * One use of coupon $want (0: none), taken off one of the orders $from when one holds it, otherwise counted now. Any other use
-     * those orders hold is given back. One statement checks the limit and counts, so two customers cannot both take the last use.
+     * those orders hold is given back. The orders are held already (holdAll()). One statement checks the limit and counts, so two customers cannot both take the last use.
      * @return bool false when the last use went to someone else. Call it inside together()
      */
     private static function moveOrCount($want, $from)
@@ -265,10 +325,13 @@ class Checkout
     /**
      * Takes the coupon use off an order that was never sent to a gateway: one update that only one request passes. Call it inside
      * together(), with what becomes of the use
-     * @return int the coupon, or 0 when the order holds none (or was sent)
+     * @return int the coupon, or 0 when the order holds none (or was sent, or is being sent now)
      */
     private static function detach($order)
     {
+        if (!self::holdOrder($order)) {
+            return 0;
+        }
         try {
             $st = ORM::getDb()->prepare('SELECT charge FROM tbl_payment_gateway WHERE id = ? AND ' . self::UNSENT);
             $st->execute([(int) $order]);
@@ -298,19 +361,23 @@ class Checkout
     /**
      * Counts one use of the coupon in $sum (from total()), right before it is paid with from the balance (a gateway order counts it in
      * keepCharge()). A use counted already on an order that was never sent is moved. It is given back when the request ends before
-     * dropCoupon(true), unless a recharge was written with it.
-     * @return bool false when the last use went to someone else meanwhile: nothing may be charged at the discounted price
+     * dropCoupon(true), unless the recharge it was for is saved.
+     * @return string '' or why nothing may be charged at the discounted price: the last use went to someone else meanwhile, or the order
+     *                it is counted on is being sent to its gateway
      */
     public static function takeCoupon($sum)
     {
         if (!$sum['coupon']) {
-            return true;
+            return '';
         }
         $id = (int) $sum['coupon']['id'];
         $from = $sum['counted'] ? [(int) ($_SESSION['order_coupon']['order'] ?? 0)] : [];
+        if (!self::holdAll($from)) {
+            return self::busy();
+        }
         if (!self::together(fn() => self::moveOrCount($id, $from))) {
             unset($_SESSION['order_coupon']);
-            return false;
+            return Lang::T('Coupon usage limit reached');
         }
         self::$held = $id;
         if (isset($_SESSION['order_coupon'])) {
@@ -319,12 +386,25 @@ class Checkout
         if (!self::$guarded) {
             self::$guarded = true;
             register_shutdown_function(function () {
-                if (!Package::rechargeWrote()) {
+                if (!self::$held) {
+                    return;
+                }
+                $db = ORM::getDb();
+                if ($db->inTransaction()) {
+                    $db->rollBack(); // the request ended inside it, so nothing in it is kept: the use must not be given back in it
+                }
+                $saved = Package::rechargeSaved();
+                if ($saved === false) {
+                    if (Package::rechargeWrote()) {
+                        _log('A plan bought with coupon #' . self::$held . ' was not saved, and its use is given back. The access may be on the router: check the customer.', 'Package');
+                    }
                     self::returnCoupon();
+                } elseif ($saved === null) {
+                    _log('It is not known whether a plan bought with coupon #' . self::$held . ' was saved, so its use stays counted: check the customer.', 'Package');
                 }
             });
         }
-        return true;
+        return '';
     }
 
     /** The payment takeCoupon() counted a use for did not go through. One that cannot be given back is tried again when the request ends */

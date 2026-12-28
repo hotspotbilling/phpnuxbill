@@ -42,6 +42,10 @@ try {
     exit(1);
 }
 
+set_exception_handler(function ($e) {
+    fwrite(STDERR, $e->getMessage() . "\n");
+    exit(1);
+});
 $m = new Migrator($db, $root . '/system/updates.json');
 $m->ensureTable();
 $opts = getopt('', ['status', 'baseline:', 'repair:']);
@@ -59,6 +63,10 @@ if (isset($opts['baseline'])) {
     exit(0);
 }
 
+if ($m->isEmpty() && !isset($opts['status']) && ($legacy = $m->legacyVersion()) !== '') {
+    echo "This database comes from PHPNuxBill Legacy, version $legacy or later.\n";
+    $m->baseline($legacy);
+}
 if ($m->isEmpty()) {
     // Which version the database is really at cannot be read from the files (an update may have brought new files and stopped before the
     // database), so it is never guessed: say where to start.

@@ -18,6 +18,9 @@ class Package
     /** Whether the recharge running has gone past its checks to where it changes anything (a device, the recharge or the transaction) */
     private static $wrote = false;
 
+    /** Whether the recharge running is saved: true once its transaction is committed, null while that is not known (see rechargeSaved()) */
+    private static $saved = false;
+
     /** Progress markers of the voucher claims being redeemed, innermost last (see redeemVoucher): each claim has its own */
     private static $claims = [];
 
@@ -55,8 +58,14 @@ class Package
     private static function txEnd($own, $ok)
     {
         $db = ORM::get_db();
+        if ($ok) {
+            self::$saved = null; // until the commit has answered, or for good when it is the caller's to do
+        }
         if ($own && $db->inTransaction()) {
             $ok ? $db->commit() : $db->rollBack();
+        }
+        if ($ok && $own) {
+            self::$saved = true;
         }
     }
 
@@ -85,6 +94,16 @@ class Package
     }
 
     /**
+     * Whether the last recharge is on record (its transaction and plan): true, false when nothing of it was kept, null when the
+     * database did not say. Unlike rechargeWrote(), a recharge that began and was rolled back is false, though its device may have
+     * been given the access.
+     */
+    public static function rechargeSaved()
+    {
+        return self::$saved;
+    }
+
+    /**
      * @param int   $id_customer String user identifier
      * @param string $router_name router name for this package
      * @param int   $plan_id plan id for this package
@@ -110,6 +129,7 @@ class Package
         // a recharge started from a hook of another one must not clear what the outer one already wrote: the outer voucher
         // is released at shutdown by that flag, and an inner refusal would otherwise give back a voucher already saved
         $outerWrote = self::$depth > 0 && self::$wrote;
+        $outerSaved = self::$depth > 0 ? self::$saved : false;
         // the globals rechargeUserRun() fills ($c customer, $p plan, $b recharge ...) belong to the outer recharge while a nested one
         // runs (a hook): saved here and put back when the nested one returns, so the outer one never continues with the inner's values
         $outerState = null;
@@ -122,6 +142,7 @@ class Package
         self::$depth++;
         self::$runs++;
         self::$wrote = false;
+        self::$saved = false;
         self::$pwState = 'none';
         $voucher = trim((string) $gateway) == 'Voucher' && $id_customer == 0;
         if (!$voucher && (int) $id_customer > 0 && !in_array($router_name, ['balance', 'Custom Balance'], true)) {
@@ -172,6 +193,9 @@ class Package
             }
             if ($outerWrote) {
                 self::$wrote = true;
+            }
+            if (self::$depth > 0) {
+                self::$saved = $outerSaved; // the outer recharge's own answer
             }
             if (self::$pwState === 'held') {
                 self::passwordLock($id_customer, false);

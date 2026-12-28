@@ -3,6 +3,15 @@
     Compares the installed version.json with the newest published release on GitHub, and only offers it when it is newer than the one installed.
     The check is cached for a few hours in the browser; "Later" hides it for a day and "Skip this version" until a newer release.
 *}
+{if !empty($db_unfinished)}
+<div class="alert alert-danger" role="alert" id="dbUnfinishedNotice">
+    <b>{Lang::T('The last update is not finished')}</b><br>
+    {Lang::T('The program files are new, but the database still needs its changes, so some pages may not work. Your data is kept.')}
+    {if $_admin['user_type'] eq 'SuperAdmin'}<a href="./update.php" class="alert-link">{Lang::T('Finish the update')}</a>
+    {else}{Lang::T('Ask a SuperAdmin to finish it.')}{/if}
+</div>
+<script>(function (n, c) { if (c) { c.insertBefore(n, c.firstChild); } })(document.getElementById('dbUnfinishedNotice'), document.querySelector('section.content'));</script>
+{/if}
 {if !empty($radius_account_notice)}
 <div class="alert alert-warning" role="status" id="radiusAccountNotice">
     <b>{Lang::T('Customers whose PPPoE username is not used by FreeRADIUS')}: {$radius_account_notice}</b><br>

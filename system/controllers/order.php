@@ -190,6 +190,9 @@ switch ($action) {
             call_user_func($trx['gateway'] . '_get_status', $trx, $user);
         } else if ($routes['3'] == 'cancel') {
             run_hook('customer_cancel_payment'); #HOOK
+            if (!Checkout::holdOrder($trx['id'])) { // its payment page is being made
+                r2(getUrl('order/package'), 'w', Checkout::busy());
+            }
             Checkout::leaveOrder($trx['id']);
             $trx->pg_paid_response = '{}';
             $trx->status = 4;
@@ -254,8 +257,8 @@ switch ($action) {
         }
         $total_cost = $sum['total'];
         if ($plan && $plan['enabled'] && $user['balance'] >= $total_cost) {
-            if (!Checkout::takeCoupon($sum)) {
-                r2(getUrl('order/gateway/') . $routes[2] . '/' . $routes[3], 'e', Lang::T('Coupon usage limit reached'));
+            if (($error = Checkout::takeCoupon($sum)) !== '') {
+                r2(getUrl('order/gateway/') . $routes[2] . '/' . $routes[3], 'e', $error);
             }
             $bought = Package::rechargeUser($user['id'], $router_name, $plan['id'], 'Customer', 'Balance', '', null, $sum);
             if ($bought) {
@@ -541,6 +544,12 @@ switch ($action) {
                     ->where('status', 1)
                     ->find_one();
                 if ($d) {
+                    if (!Checkout::holdOrder($d['id'])) { // another request is making its payment page
+                        r2(getUrl('order/package'), 'w', Checkout::busy());
+                    }
+                    $d = ORM::for_table('tbl_payment_gateway')->where('status', 1)->find_one($d['id']); // as it is now that it is held
+                }
+                if ($d) {
                     if ($d['pg_url_payment']) {
                         r2(getUrl('order/view/') . $d['id'], 'w', Lang::T("You already have unpaid transaction, cancel it or pay it."));
                     } else {
@@ -599,6 +608,12 @@ switch ($action) {
                     ->where('username', $user['username'])
                     ->where('status', 1)
                     ->find_one();
+                if ($d) {
+                    if (!Checkout::holdOrder($d['id'])) { // another request is making its payment page
+                        r2(getUrl('order/package'), 'w', Checkout::busy());
+                    }
+                    $d = ORM::for_table('tbl_payment_gateway')->where('status', 1)->find_one($d['id']); // as it is now that it is held
+                }
                 if ($d) {
                     if ($d['pg_url_payment']) {
                         r2(getUrl('order/view/') . $d['id'], 'w', Lang::T("You already have unpaid transaction, cancel it or pay it."));
@@ -663,6 +678,10 @@ switch ($action) {
                         } catch (Throwable $ignored) {
                         }
                     }
+                }
+                // held until the gateway has answered, so it cannot be cancelled, nor its coupon use taken, while it is being sent
+                if (!Checkout::holdOrder($id) || !ORM::for_table('tbl_payment_gateway')->where('status', 1)->find_one($id)) {
+                    r2(getUrl('order/package'), 'w', Checkout::busy());
                 }
                 $error = Checkout::keepCharge($id, $sum, $earlier);
                 if ($error !== '') {

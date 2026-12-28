@@ -83,7 +83,9 @@ class Migrator
             throw new InvalidArgumentException('Migrator::baseline() needs a version number such as 2026.11.7, not "' . $upToVersion . '".');
         }
         $this->ensureTable(); // DDL commits implicitly, so it stays outside the transaction below
-        $missing = $this->notInLegacy();
+        if (!$this->lock()) {
+            throw new RuntimeException('Another database update is running. Wait for it to finish, then try again.');
+        }
         // all or nothing: a baseline cut off halfway would leave the record non-empty, so a later call would never complete it
         $own = !$this->db->inTransaction();
         if ($own) {
@@ -103,7 +105,7 @@ class Migrator
             foreach ($this->updates as $version => $queries) {
                 $isDone = in_array((string) $version, array_map('strval', $doneVersions), true)
                     || ($upToVersion !== '' && preg_match('/^\d/', $upToVersion) && version_compare((string) $version, $upToVersion, '<='));
-                if ($isDone && !in_array((string) $version, $missing, true)) {
+                if ($isDone) {
                     foreach (array_values($queries) as $pos => $q) {
                         $this->record($version, $pos, $q, 'baseline', null);
                     }
@@ -119,24 +121,241 @@ class Migrator
                 $this->db->rollBack();
             }
             throw $e;
+        } finally {
+            $this->unlock();
         }
     }
 
-    /**
-     * Versions made for Ultimate but numbered before the last Legacy release (2025.10.25), whose tables this database does not have: a
-     * Legacy site moving to Ultimate. They still have to run, although its starting version is higher.
-     */
-    private function notInLegacy()
+    /** The first Ultimate version. The changes before it are Legacy's: some of them undo newer ones, so they never run again on a guess. */
+    private const ULTIMATE = '2025.8.15';
+
+    /** Made by an old version for a page that is switched off: a new install does not have it, so it is not missed. */
+    private const UNUSED = ['tbl_invoices'];
+
+    /** Whether the database step of an update still has to run here: changes are pending, or nothing was ever recorded. Changes nothing. */
+    public function unfinished()
     {
-        $has = $this->db->prepare('SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?');
-        $missing = [];
-        foreach (['2025.8.15' => 'tbl_push_subscriptions', '2025.10.9' => 'tbl_referral_relationships'] as $version => $table) {
-            $has->execute([$table]);
-            if ((int) $has->fetchColumn() === 0) {
-                $missing[] = $version;
+        return !$this->db->query("SHOW TABLES LIKE 'tbl\\_migrations'")->fetchColumn() || $this->isEmpty() || $this->todo() !== [];
+    }
+
+    /** The tables ('t'), columns ('t.c') and indexes ('t#i') this database has, in lower case, as keys. */
+    private function schema()
+    {
+        $have = [];
+        foreach ($this->db->query('SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()')->fetchAll(PDO::FETCH_NUM) as [$t, $c]) {
+            $have[strtolower($t)] = $have[strtolower("$t.$c")] = true;
+        }
+        foreach ($this->db->query('SELECT DISTINCT TABLE_NAME, INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE()')->fetchAll(PDO::FETCH_NUM) as [$t, $i]) {
+            $have[strtolower("$t#$i")] = true;
+        }
+        return $have;
+    }
+
+    /**
+     * What a statement (or the statement inside a SET @s guard) makes and takes away, named as in schema().
+     *
+     * @return array [list of what it makes, [what it takes away => its new name, or '' when it is dropped]]
+     */
+    private static function effects($sql)
+    {
+        $makes = $gone = [];
+        if (preg_match('/^\s*(CREATE|DROP)\s+TABLE\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?`?(\w+)/i', $sql, $m)) {
+            if (strtoupper($m[1]) === 'CREATE') {
+                $makes[] = strtolower($m[2]);
+            } else {
+                $gone[strtolower($m[2])] = '';
+            }
+        } elseif (preg_match_all('/ALTER\s+TABLE\s+`?(\w+)`?((?:(?!ALTER\s+TABLE).)*)/is', $sql, $alters, PREG_SET_ORDER)) {
+            foreach ($alters as [, $t, $body]) {
+                $t = strtolower($t);
+                preg_match_all('/\bADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?`(\w+)`/i', $body, $cols);
+                preg_match_all('/\bADD\s+(?:UNIQUE\s+)?(?:KEY|INDEX)\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(\w+)`?/i', $body, $keys);
+                preg_match_all('/\bCHANGE\s+(?:COLUMN\s+)?`(\w+)`\s+`(\w+)`/i', $body, $renames, PREG_SET_ORDER);
+                preg_match_all('/\bDROP\s+(?:COLUMN\s+)?`(\w+)`/i', $body, $drops);
+                foreach ($cols[1] as $c) {
+                    $makes[] = strtolower("$t.$c");
+                }
+                foreach ($keys[1] as $k) {
+                    $makes[] = strtolower("$t#$k");
+                }
+                foreach ($renames as [, $from, $to]) {
+                    if (strcasecmp($from, $to) !== 0) {
+                        $makes[] = strtolower("$t.$to");
+                        $gone[strtolower("$t.$from")] = strtolower("$t.$to");
+                    }
+                }
+                foreach ($drops[1] as $c) {
+                    $gone[strtolower("$t.$c")] = '';
+                }
             }
         }
-        return $missing;
+        return [$makes, $gone];
+    }
+
+    /**
+     * For every version, what shows that its changes really ran: the columns and indexes no earlier version makes. Not on the tables
+     * Ultimate adds, which the program also makes by itself when it needs them, nor on the FreeRADIUS tables, which a site may not have.
+     */
+    private function proofs()
+    {
+        $own = $made = $proof = [];
+        foreach ($this->updates as $version => $queries) {
+            foreach ($queries as $q) {
+                foreach (self::effects($q)[0] as $thing) {
+                    if (version_compare((string) $version, self::ULTIMATE, '>=') && strpbrk($thing, '.#') === false) {
+                        $own[$thing] = true;
+                    }
+                    if (!isset($made[$thing])) {
+                        $made[$thing] = true;
+                        $proof[$version][] = $thing;
+                    }
+                }
+            }
+        }
+        foreach ($proof as $version => $things) {
+            $proof[$version] = array_values(array_filter($things, function ($thing) use ($own) {
+                $t = strtok($thing, '.#');
+                return !isset($own[$t]) && !preg_match('/^(nas$|rad)/', $t);
+            }));
+        }
+        return $proof;
+    }
+
+    /**
+     * The recorded changes that have to run after all, because this database does not have what they make: an update that hid its errors,
+     * or a starting point chosen by a version number, records changes that are not there. Only looked for when a table or column is
+     * missing. What was only assumed ('baseline') and cannot be seen in the tables (a change of data, of a column's type) runs again only
+     * when nothing shows that its update ever ran, so that settings changed since then are not touched.
+     *
+     * @param array $done "version#position" => [hash, status], as recorded
+     * @return array "version#position" => true
+     */
+    private function reopened(array $done)
+    {
+        $last = []; // what every change together leaves in the database: thing => whether it is recorded as made
+        $have = $this->schema();
+        foreach ($this->updates as $version => $queries) {
+            foreach (array_values($queries) as $pos => $q) {
+                [$makes, $gone] = self::effects($q);
+                foreach ($gone as $thing => $to) {
+                    if ($to === '' || isset($have[$to])) {
+                        unset($last[$thing]);
+                    }
+                }
+                foreach ($makes as $thing) {
+                    $last[$thing] = isset($done[$version . '#' . $pos]);
+                }
+            }
+        }
+        $tables = $columns = $indexes = [];
+        foreach (array_diff_key(array_filter($last), $have) as $thing => $x) {
+            $t = strtok($thing, '.#');
+            if ($t === $thing) {
+                if (!in_array($t, self::UNUSED, true) && !preg_match('/^(nas$|rad)/', $t)) { // the FreeRADIUS tables exist only on a site that installed them
+                    $tables[] = $t;
+                }
+            } elseif (isset($have[$t])) {
+                if (strpos($thing, '#') !== false) {
+                    $indexes[$thing] = true;
+                } else {
+                    $columns[] = explode('.', $thing);
+                }
+            }
+        }
+        if (!$tables && !$columns) {
+            return [];
+        }
+        $proof = $this->proofs();
+        $assumed = function ($version) use ($done) {
+            return ($done[$version . '#0'][1] ?? '') === 'baseline';
+        };
+        // whether a version ran before the record was started: by its own proof, else by that of the versions after it (they run in
+        // order), else by that of the ones before it
+        $ran = function ($version) use ($proof, $assumed, $have) {
+            $after = $before = [];
+            foreach ($proof as $v => $things) {
+                if (version_compare((string) $v, self::ULTIMATE, '>=') && $assumed($v)) {
+                    if (version_compare((string) $v, (string) $version, '>')) {
+                        $after = array_merge($after, $things);
+                    } else {
+                        $before = array_merge($before, $things);
+                    }
+                }
+            }
+            return array_intersect_key(array_flip(($proof[$version] ?? []) ?: ($after ?: $before)), $have) !== [];
+        };
+        $names = function ($word, $sql) {
+            return preg_match('/\b' . $word . '\b/i', $sql) === 1;
+        };
+        $out = $met = [];
+        foreach ($this->updates as $version => $queries) {
+            $queries = array_values($queries);
+            foreach (self::groups($queries) as $group) {
+                $sql = implode("\n", array_intersect_key($queries, array_flip($group)));
+                $makes = self::effects($sql)[0];
+                $met += array_flip($makes); // what names a missing thing counts from the change that makes it on: before it, it cannot run
+                $again = false;
+                foreach ($tables as $t) {
+                    $again = $again || (isset($met[$t]) && $names($t, $sql));
+                }
+                if (!$again && ($done[$version . '#' . $group[0]][1] ?? '') === 'baseline') {
+                    foreach ($columns as [$t, $c]) {
+                        $again = $again || (isset($met["$t.$c"]) && $names($t, $sql) && $names($c, $sql));
+                    }
+                    if (!$again && version_compare((string) $version, self::ULTIMATE, '>=')) {
+                        $gap = array_intersect_key(array_flip($makes), $indexes) !== [];
+                        // a guarded index can be missing on purpose (another one does its work), so that alone proves nothing
+                        $again = $gap && count($group) === 1 || ($gap || !$makes) && !$ran($version);
+                    }
+                }
+                foreach ($again ? $group : [] as $pos) {
+                    if (isset($done[$version . '#' . $pos])) {
+                        $out[$version . '#' . $pos] = true;
+                    }
+                }
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * The version a Legacy database without any record is at, read from its tables and columns: the last version before the first
+     * Ultimate one whose additions are all there. An earlier addition that is missing stays pending (reopened()). '' when this is not a
+     * Legacy database, or it cannot be told.
+     */
+    public function legacyVersion()
+    {
+        $have = $this->schema();
+        if (isset($have['tbl_push_subscriptions']) || isset($have['tbl_referral_relationships'])) {
+            return '';
+        }
+        return $this->versionOf($have, false);
+    }
+
+    /**
+     * The version a database without any record is at, read from what it has, for when nothing else tells it. From the first Ultimate
+     * version on it stops at the first one that is not all there, and what comes after runs (again). '' when it cannot be told.
+     */
+    public function schemaVersion()
+    {
+        return $this->versionOf($this->schema(), true);
+    }
+
+    private function versionOf(array $have, $ultimate)
+    {
+        $at = '';
+        foreach ($this->proofs() as $version => $things) {
+            $later = version_compare((string) $version, self::ULTIMATE, '>=');
+            if ($later && !$ultimate) {
+                break;
+            }
+            if ($things && !array_diff_key(array_flip($things), $have)) {
+                $at = (string) $version;
+            } elseif ($things && $later) {
+                break;
+            }
+        }
+        return $at;
     }
 
     /**
@@ -218,14 +437,31 @@ class Migrator
         }
     }
 
-    /** @return array of [version, position, sql] not yet applied, in the order they will run */
+    /**
+     * @return array of [version, position, sql] not yet applied, in the order they will run. It includes the recorded changes a run
+     *               takes up again (reopened()); nothing is changed by asking
+     */
     public function pending()
     {
         $this->ensureTable();
-        $have = [];
-        foreach ($this->db->query("SELECT version, position, stmt_hash FROM tbl_migrations WHERE status <> 'failed'") as $r) {
-            $have[$r['version'] . '#' . $r['position']] = $r['stmt_hash'];
+        return $this->todo();
+    }
+
+    /** The changes on record: "version#position" => [hash, status]. A failed one is not done. */
+    private function done()
+    {
+        $done = [];
+        foreach ($this->db->query("SELECT version, position, stmt_hash, status FROM tbl_migrations WHERE status <> 'failed' AND position >= 0") as $r) {
+            $done[$r['version'] . '#' . $r['position']] = [$r['stmt_hash'], $r['status']];
         }
+        return $done;
+    }
+
+    /** @param array|null $done the record to go by; null: the one in the database */
+    private function todo($done = null)
+    {
+        $done = $done ?? $this->done();
+        $done = array_diff_key($done, $this->reopened($done));
         $out = [];
         foreach ($this->updates as $version => $queries) {
             $queries = array_values($queries);
@@ -233,7 +469,7 @@ class Migrator
                 // an edited statement counts as new: it runs again (the "already there" codes keep that harmless)
                 $todo = false;
                 foreach ($group as $pos) {
-                    if (($have[$version . '#' . $pos] ?? null) !== sha1($queries[$pos])) {
+                    if (($done[$version . '#' . $pos][0] ?? null) !== sha1($queries[$pos])) {
                         $todo = true;
                     }
                 }
@@ -428,11 +664,18 @@ class Migrator
         }
         $names = [];
         $maybe = []; // tables a guarded change may rebuild: which branch runs is only known when it runs
-        foreach ($other->pending() as [$v, $pos, $sql]) {
-            // a site with no record yet starts from the version it is on
-            if ($this->isEmpty() && $from !== null && $from !== '' && version_compare($v, $from, '<=')) {
-                continue;
+        $done = null;
+        if ($from !== null && $from !== '' && $this->isEmpty()) {
+            // a site with no record yet starts from the version it is on (a Legacy one from what its tables say, as the update does)
+            $done = [];
+            $from = $other->legacyVersion() ?: $from;
+            foreach ($other->updates as $v => $queries) {
+                foreach (version_compare((string) $v, $from, '<=') ? array_values($queries) : [] as $pos => $q) {
+                    $done[$v . '#' . $pos] = [sha1($q), 'baseline'];
+                }
             }
+        }
+        foreach ($other->todo($done) as [$v, $pos, $sql]) {
             $out['count']++;
             if (preg_match('/^\s*(?:ALTER\s+TABLE|UPDATE|DELETE\s+FROM|INSERT\s+(?:IGNORE\s+)?INTO|CREATE\s+(?:UNIQUE\s+)?INDEX\s+\S+\s+ON|TRUNCATE\s+TABLE|RENAME\s+TABLE)\s+`?(\w+)`?/i', $sql, $m)) {
                 $names[strtolower($m[1])] = true;
@@ -509,6 +752,11 @@ class Migrator
         }
         try {
             $started = time();
+            // what is taken up again leaves the record first, so a run cut off halfway still finds all of it
+            $undo = $this->db->prepare('DELETE FROM tbl_migrations WHERE version = ? AND position = ?');
+            foreach ($this->reopened($this->done()) as $key => $x) {
+                $undo->execute(explode('#', $key));
+            }
             $pending = $this->pending();
             $byVersion = [];
             foreach ($pending as $p) {
@@ -520,7 +768,16 @@ class Migrator
                 }
                 foreach ($items as [$v, $pos, $sql]) {
                     try {
-                        $r = $this->db->query($sql);
+                        try {
+                            $r = $this->db->query($sql);
+                        } catch (PDOException $e) {
+                            // MySQL does not know MariaDB's ADD INDEX IF NOT EXISTS; without it, an index that is there answers 1061
+                            $plain = preg_replace('/\b(ADD\s+(?:INDEX|KEY))\s+IF\s+NOT\s+EXISTS\b/i', '$1', $sql);
+                            if ((int) ($e->errorInfo[1] ?? 0) !== 1064 || $plain === $sql) {
+                                throw $e;
+                            }
+                            $r = $this->db->query($plain);
+                        }
                         if ($r) {
                             $r->closeCursor();
                         }

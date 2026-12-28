@@ -121,6 +121,9 @@ foreach (GatewayLoader::templateDirs() as $gatewayTplDir) {
 }
 $ui->registerResource('pg', new SmartyPgResource());
 $ui->setCompileDir(File::pathFixer($UI_PATH . '/compiled/'));
+// pages prepared by another version are never shown: files from an update can be dated before them, so their dates do not tell
+// (without a readable version.json, the time this file was put here stands in for the version)
+$ui->setCompileId((string) (json_decode((string) @file_get_contents($root_path . 'version.json'), true)['version'] ?? '') ?: 'x' . filectime(__FILE__) . filesize(__FILE__));
 $ui->setConfigDir(File::pathFixer($UI_PATH . '/conf/'));
 $ui->setCacheDir(File::pathFixer($UI_PATH . '/cache/'));
 $ui->assign('app_url', APP_URL);

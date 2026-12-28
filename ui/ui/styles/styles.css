@@ -8475,6 +8475,11 @@ body.dark-mode .rb {
   outline: 2px solid var(--rb-accent);
   outline-offset: -2px;
 }
+/* on the filled tab the accent would not show: a white ring inside it (outside it, the scrolling list would cut it off) */
+.rb-tab[aria-selected="true"]:focus-visible {
+  outline-color: #fff;
+  outline-offset: -4px;
+}
 /* one focus style for the search box: accent border and a soft ring, no outline */
 .rb-search:focus,
 .rb-search:focus-visible {
@@ -9683,9 +9688,16 @@ body.as-chrome .dash-block .breadcrumb {
   color: var(--cv-fg);
 }
 
-/* the cron warning keeps its own heading colour (--cron-danger) inside the shared card */
+/* the cron cards (last run, late, not set up) keep their own heading colour, cut to the shared card's round corners */
+body.as-chrome .panel-cron-success,
+body.as-chrome .panel-cron-warning,
 body.as-chrome .panel-cron-danger {
   overflow: hidden;
+}
+body.as-chrome .panel-cron-success > .panel-heading,
+body.as-chrome .panel-cron-warning > .panel-heading,
+body.as-chrome .panel-cron-danger > .panel-heading {
+  border-radius: 0;
 }
 
 /* Show/hide on a credential must not move anything: fixed field and button sizes, and the same icon width for both icons. */

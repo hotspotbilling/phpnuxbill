@@ -10,6 +10,11 @@
  * parts that are replaced are backed up first (and put back if the copy fails), and the database changes are reported honestly.
  **/
 
+// the program needs PHP 8.2: said here, in words an older PHP can still read, instead of a blank page
+if (PHP_VERSION_ID < 80200) {
+    require __DIR__ . '/system/old-php.php';
+}
+
 session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax']);
 session_start();
 
@@ -477,8 +482,11 @@ if ($step === 0) {
                     if their database step did not finish, the database is still on the older version: entering ' . u_h($self_version) . ' then would mark
                     its unfinished changes as done. Updates the list shows as already run are kept either way.</span></div>
                 <button type="submit" class="btn btn-primary">Repair the list</button></form><hr>';
-        } elseif (!$mg->isEmpty() && ($left = count($mg->pending())) > 0) {
-            $problems_note = '<div class="alert alert-warning">' . $left . ' database change(s) from an earlier update are still waiting and will run first.</div>';
+        } elseif ($mg->unfinished()) {
+            $problems_note = '<div class="alert alert-warning"><b>The database of an earlier update is not finished.</b> Finish it first; your data is kept.
+                It is safest to back up your database before you start.</div>
+                <form method="post" action="update.php"><input type="hidden" name="token" value="' . u_h(u_token()) . '"><input type="hidden" name="step" value="4">
+                <button type="submit" class="btn btn-primary">Finish the database update</button></form><hr>';
         }
     } catch (Throwable $e) {
         // not important here: the update itself reports database problems
@@ -806,6 +814,10 @@ if ($step === 4) {
         if ($migrator->badBaseline() !== null) {
             u_fail(4, Migrator::badBaselineHelp($self_version));
         }
+        if ($migrator->isEmpty() && ($legacy = $migrator->legacyVersion()) !== '') {
+            // a Legacy site: its own tables say where it is, so nothing has to be asked (the version of the new files would be wrong)
+            $migrator->baseline($legacy);
+        }
         if ($migrator->isEmpty()) {
             // first run on this site: everything up to the version it was on counts as applied (an older record is honoured too)
             $doneFile = u_path('system/cache/updates.done.json');
@@ -823,6 +835,9 @@ if ($step === 4) {
             // record ($dones) is used; with neither, the step stops below instead of guessing.
             if (!preg_match('/^\d+(\.\d+)*$/', $from)) {
                 $from = '';
+            }
+            if ($from === '' && !$dones) {
+                $from = $migrator->schemaVersion(); // nothing recorded it: read from what the database has, never from the new files
             }
             if ($from === '' && !$dones) {
                 // Without the version the database is at, every change since the first one would run again, and old ones undo newer ones
