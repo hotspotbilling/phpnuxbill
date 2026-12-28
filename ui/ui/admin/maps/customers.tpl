@@ -7,7 +7,7 @@
         <div class="input-group-addon">
             <span class="fa fa-search"></span>
         </div>
-        <input type="text" name="search" class="form-control" value="{$search}" placeholder="{Lang::T('Search')}...">
+        <input type="text" name="search" class="form-control" value="{$search|escape}" placeholder="{Lang::T('Search')}...">
         <div class="input-group-btn">
             <button class="btn btn-success" type="submit">{Lang::T('Search')}</button>
         </div>

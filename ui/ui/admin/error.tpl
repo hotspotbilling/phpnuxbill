@@ -5,14 +5,14 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
     <title>Error - PHPNuxBill</title>
-    <link rel="shortcut icon" href="{$app_url}/ui/ui/images/logo.png" type="image/x-icon" />
+    <link rel="icon" href="{$_favicon}" />
 
     <link rel="stylesheet" href="{$app_url}/ui/ui/styles/bootstrap.min.css">
 
     <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/ionicons/css/ionicons.min.css">
     <link rel="stylesheet" href="{$app_url}/ui/ui/fonts/font-awesome/css/font-awesome.min.css">
 
-    <link rel="stylesheet" href="{$app_url}/ui/ui/styles/modern-AdminLTE.min.css">
+    <link rel="stylesheet" href="{$app_url}/ui/ui/styles/phpnuxbill.min.css">
 
     <style>
         ::-moz-selection {
@@ -43,7 +43,8 @@
                         </section>
                         <div class="box-body" style="font-size: larger;">
                             <center>
-                            <img src="{$app_url}/ui/ui/images/error.png" class="img-responsive hidden-sm hidden-xs"></center>
+                                <img src="{$app_url}/ui/ui/images/error.png" class="img-responsive hidden-sm hidden-xs">
+                            </center>
                             <br>
                             {$error_message}
                             <br>
@@ -58,13 +59,16 @@
                         </div>
                         <div class="box-footer">
                             <div class="btn-group btn-group-justified" role="group" aria-label="...">
-                                <a href="./update.php?step=4" style="color: black;" class="btn btn-info btn-sm btn-block">{Lang::T('Update')} Database</a>
-                                <a href="{Text::url('community#update')}" style="color: black;" class="btn btn-success btn-sm btn-block">{Lang::T('Update PHPNuxBill')}</a>
+                                <a href="./update.php?step=4" style="color: black;"
+                                    class="btn btn-info btn-sm btn-block">{Lang::T('Update')} Database</a>
+                                <a href="{Text::url('community#update')}" style="color: black;"
+                                    class="btn btn-success btn-sm btn-block">{Lang::T('Update PHPNuxBill')}</a>
                             </div>
                             <br>
                             <div class="btn-group btn-group-justified" role="group" aria-label="...">
-                            <a href="https://github.com/hotspotbilling/phpnuxbill/discussions" target="_blank"
-                            class="btn btn-success btn-sm btn-block" style="color: black;">{Lang::T('Ask Github Community')}</a>
+                                <a href="https://github.com/hotspotbilling/phpnuxbill/discussions" target="_blank"
+                                    class="btn btn-success btn-sm btn-block" style="color: black;">{Lang::T('Ask Github
+                                    Community')}</a>
                                 <a href="https://t.me/phpnuxbill" target="_blank"
                                     class="btn btn-primary btn-sm btn-block">{Lang::T('Ask Telegram Community')}</a>
                             </div>

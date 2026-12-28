@@ -4,7 +4,7 @@
 <div class="row">
     <div class="col-sm-12">
         <div class="panel mb20 panel-hovered panel-primary">
-            <div class="panel-heading">{Lang::T('Order History')}</div>
+            <div class="panel-heading"></div>
             <div class="panel-body">
                 <div class="table-responsive">
                     <table id="datatable" class="table table-bordered table-striped table-condensed">
@@ -12,7 +12,7 @@
                             <tr>
                                 <th>{Lang::T('Package Name')}</th>
                                 <th>{Lang::T('Payment Method')}</th>
-                                <th>Routers</th>
+                                <th>{Lang::T('Location')}</th>
                                 <th>{Lang::T('Type')}</th>
                                 <th>{Lang::T('Package Price')}</th>
                                 <th>{Lang::T('Created on')}</th>
@@ -26,7 +26,7 @@
                                 <tr>
                                     <td><a href="{Text::url('order/view/')}{$ds['id']}">{$ds['plan_name']}</a></td>
                                     <td>{$ds['gateway']}</td>
-                                    <td>{$ds['routers']}</td>
+                                    <td>{if $ds['routers'] == 'radius'}&ndash;{else}{$ds['routers']}{/if}</td>
                                     <td>{$ds['payment_channel']}</td>
                                     <td>{Lang::moneyFormat($ds['price'])}</td>
                                     <td class="text-primary">{date("{$_c['date_format']} H:i",

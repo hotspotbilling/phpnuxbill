@@ -8,19 +8,21 @@
 
 class Paginator
 {
-    public static function findMany($query, $search = [], $per_page = '10', $append_url = "", $toArray = false)
+    /** $total: the row count when the caller already has it (a large table is costly to count twice); null counts $query. */
+    public static function findMany($query, $search = [], $per_page = '10', $append_url = "", $toArray = false, $total = null)
     {
         global $routes, $ui, $isApi;
         $adjacents = "2";
         $page = _get('p', 1);
         $page = (empty($page) ? 1 : $page);
-        $url = getUrl(implode('/', $routes));
+        // a plugin that rewrites $routes before its page runs names the address the visitor is on in $GLOBALS['paginatorRoute']
+        $url = getUrl(!empty($GLOBALS['paginatorRoute']) ? $GLOBALS['paginatorRoute'] : implode('/', $routes));
         if (count($search) > 0) {
             $url .= '&' . http_build_query($search);
         }
         $url .= $append_url.'&p=';
         $url = Text::fixUrl($url);
-        $totalReq = $query->count();
+        $totalReq = $total !== null ? (int) $total : $query->count();
         $lastpage = ceil($totalReq / $per_page);
         $lpm1 = $lastpage - 1;
         $limit = $per_page;

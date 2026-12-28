@@ -1,0 +1,26 @@
+# PHPNuxBill's radius.php, asked only about a name the RADIUS tables do not know (see the default site): it activates an
+# unused voucher on its first login, which writes the account into the RADIUS tables.
+rest {
+	connect_uri = "$ENV{REST_URL}"
+	connect_timeout = 4.0
+
+	authorize {
+		uri = "${..connect_uri}?action=authorize"
+		method = "post"
+		body = "post"
+		# (a CHAP request without CHAP-Challenge was made with the request's authenticator as the challenge, RFC 2865)
+		data = "username=%{urlquote:%{User-Name}}&password=%{urlquote:%{User-Password}}&CHAPassword=%{CHAP-Password}&CHAPchallenge=%{%{CHAP-Challenge}:-%{Packet-Authentication-Vector}}&macAddr=%{urlquote:%{Calling-Station-Id}}&token=$ENV{RADIUS_REST_SECRET}"
+		timeout = 8
+	}
+
+	pool {
+		start = 0
+		min = 0
+		max = 16
+		spare = 2
+		uses = 0
+		retry_delay = 30
+		lifetime = 0
+		idle_timeout = 60
+	}
+}

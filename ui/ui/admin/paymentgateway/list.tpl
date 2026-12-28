@@ -1,5 +1,6 @@
 {include file="sections/header.tpl"}
 <form method="post">
+    <input type="hidden" name="csrf_token" value="{$csrf_token}">
     <div class="row">
         <div class="col-md-6 col-md-offset-3">
             <div class="panel panel-info panel-hovered">
@@ -21,9 +22,9 @@
                                                     class="btn btn-success text-black">Audit</a>
                                             </div>
                                             <div class="btn-group" role="group">
-                                                <a href="{Text::url('paymentgateway/delete/')}{$pg}"
-                                                    onclick="return ask(this, '{Lang::T('Delete')} {$pg}?')"
-                                                    class="btn btn-danger"><i class="glyphicon glyphicon-trash"></i></a>
+                                                <button type="button"
+                                                    onclick="return ask(this, '{Lang::T('Delete')|escape:'javascript'} {$pg|escape:'javascript'|escape}?', function () { pgDelete('{Text::url('paymentgateway/delete/')}{$pg|escape:'javascript'}'); })"
+                                                    class="btn btn-danger" aria-label="{Lang::T('Delete')}"><i class="glyphicon glyphicon-trash"></i></button>
                                             </div>
                                         </div>
                                     </td>
@@ -38,4 +39,15 @@
         </div>
     </div>
 </form>
+{* a gateway is removed by a form post with the token; it cannot sit inside the form above, so one is kept here *}
+<form id="pg-delete" method="post" action="" style="display:none">
+    <input type="hidden" name="csrf_token" value="{$csrf_token}">
+</form>
+<script>
+    function pgDelete(url) {
+        var f = document.getElementById('pg-delete');
+        f.action = url;
+        f.submit();
+    }
+</script>
 {include file="sections/footer.tpl"}

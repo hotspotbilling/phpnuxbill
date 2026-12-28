@@ -12,18 +12,84 @@ class User
     {
         global $db_pass;
         if (isset($_SESSION['uid']) && !empty($_SESSION['uid'])) {
-            return $_SESSION['uid'];
+            if (self::sessionStillValid($_SESSION['uid'])) {
+                return $_SESSION['uid'];
+            }
+            // the account is gone, or its password was changed or reset after this session began
+            unset($_SESSION['uid'], $_SESSION['uid_pv'], $_SESSION['uid_pv_id']);
+            self::removeCookie();
+            return 0;
         } else if (isset($_COOKIE['uid'])) {
             // id.time.sha1
-            $tmp = explode('.', $_COOKIE['uid']);
-            if (sha1($tmp[0] . '.' . $tmp[1] . '.' . $db_pass) == $tmp[2]) {
-                if (time() - $tmp[1] < 86400 * 30) {
+            $tmp = explode('.', (string) $_COOKIE['uid']);
+            if (count($tmp) === 3 && ctype_digit($tmp[0]) && ctype_digit($tmp[1]) && hash_equals(self::sign($tmp[0], $tmp[1]), $tmp[2])) {
+                if (time() - (int) $tmp[1] < 86400 * 30 && !self::cookieRevoked($tmp[0], (int) $tmp[1])) {
+                    unset($_SESSION['uid_pv'], $_SESSION['uid_pv_id']); // a session opened from a cookie starts its own fingerprint
                     $_SESSION['uid'] = $tmp[0];
                     return $tmp[0];
                 }
             }
         }
         return 0;
+    }
+
+    /**
+     * Is this session still good? A session remembers a fingerprint of the password it was opened with (set the first time it is
+     * checked), so a password change or reset ends it everywhere. One small query per request, kept for the rest of the request.
+     */
+    private static function sessionStillValid($uid)
+    {
+        static $checked = [];
+        if (isset($checked[$uid])) {
+            return $checked[$uid];
+        }
+        $row = ORM::for_table('tbl_customers')->select('password')->find_one($uid);
+        if (!$row) {
+            return $checked[$uid] = false;
+        }
+        $fp = Password::fingerprint($row['password']);
+        // The fingerprint belongs to one customer. A session that has none yet starts one now. A session that names another customer than
+        // the one its fingerprint was made for (an admin signing in as a customer) starts again. A fingerprint with no customer
+        // recorded (an older session) is still compared, never refreshed: otherwise a password change would renew it.
+        $have = (string) ($_SESSION['uid_pv'] ?? '');
+        $haveId = (string) ($_SESSION['uid_pv_id'] ?? '');
+        if ($have === '' || ($haveId !== '' && $haveId !== (string) $uid)) {
+            $_SESSION['uid_pv'] = $fp;
+            $_SESSION['uid_pv_id'] = $uid;
+            return $checked[$uid] = true;
+        }
+        if (!hash_equals($have, $fp)) {
+            return $checked[$uid] = false;
+        }
+        $_SESSION['uid_pv_id'] = $uid;
+        return $checked[$uid] = true;
+    }
+
+    private static function revokeFile($uid)
+    {
+        global $db_pass;
+        return Extensions::privateDir('revoked') . DIRECTORY_SEPARATOR . hash_hmac('sha256', 'uid|' . (int) $uid, (string) $db_pass) . '.txt';
+    }
+
+    /** Make every remember-me cookie issued before now stop working for this customer (logout, password change or reset). */
+    public static function revokeCookies($uid)
+    {
+        @file_put_contents(self::revokeFile($uid), (string) time(), LOCK_EX);
+        // forget revocations now and then, once older than the longest token they can cancel: an API token (90 days, system/api.php)
+        // outlives a cookie (30 days), and one whose revocation was forgotten would work again
+        if (random_int(1, 100) === 1) {
+            foreach (glob(dirname(self::revokeFile(0)) . DIRECTORY_SEPARATOR . '*.txt') ?: [] as $f) {
+                if (time() - (int) @filemtime($f) > 86400 * 100) {
+                    @unlink($f);
+                }
+            }
+        }
+    }
+
+    public static function cookieRevoked($uid, $issuedAt)
+    {
+        $f = self::revokeFile($uid);
+        return is_file($f) && $issuedAt <= (int) @file_get_contents($f);
     }
 
     public static function getTawkToHash($email)
@@ -89,7 +155,7 @@ class User
                 return [];
             }
         }
-        foreach ($bills as $k => $v) {
+        foreach ($bills as $k => $paid) {
             // if has : then its an installment
             $v = User::getAttribute($k, $id);
             if (strpos($v, ":") === false) {
@@ -98,7 +164,10 @@ class User
                 // installment
                 list($cost, $rem) = explode(":", $v);
                 // :0 installment is done
-                if ($rem != 0) {
+                if ($rem != 0 && round((float) $paid, 2) < round((float) $cost, 2)) {
+                    // raised after the order was made: what was paid does not cover an installment, so none is taken off
+                    _log("Customer #$id paid $paid for the bill '$k', which is $cost now: the installment was not counted, check it", 'Package');
+                } elseif ($rem != 0) {
                     User::setAttribute($k, "$cost:" . ($rem - 1), $id);
                 }
             }
@@ -166,19 +235,28 @@ class User
         return [];
     }
 
+    /**
+     * The signature of a customer's sign-in token (cookie, link, API token). It is made for customers only: a staff cookie is
+     * signed id.time.secret, and a customer's was signed the same way, so a customer could present their own cookie as the
+     * staff cookie of the account with the same number. $secret: the API passes its own.
+     */
+    public static function sign($uid, $time, $secret = null)
+    {
+        global $db_pass;
+        return sha1('customer.' . $uid . '.' . $time . '.' . ($secret === null ? $db_pass : $secret));
+    }
+
     public static function generateToken($uid, $validDays = 30)
     {
         global $db_pass;
-        if ($validDays >= 30) {
-            $time = time();
-        } else {
-            // for customer, deafult expired is 30 days
-            $time = strtotime('+ ' . (30 - $validDays) . ' days');
-        }
+        // the time is when the token was made: it lasts 30 days from then, and a sign-out or password change ends it (they end the
+        // tokens made before them). $validDays is no longer used: a time set in the future made a token last up to 59 days and
+        // outlive every sign-out, and one set in the past would be ended by a sign-out made before it was given
+        $time = time();
 
         return [
             'time' => $time,
-            'token' => $uid . '.' . $time . '.' . sha1($uid . '.' . $time . '.' . $db_pass)
+            'token' => $uid . '.' . $time . '.' . self::sign($uid, $time)
         ];
     }
 
@@ -187,7 +265,13 @@ class User
         global $db_pass;
         if (isset($uid)) {
             $token = self::generateToken($uid);
-            setcookie('uid', $token['token'], time() + 86400 * 30, "/");
+            setcookie('uid', $token['token'], [
+                'expires' => time() + 86400 * 30,
+                'path' => '/',
+                'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+                'httponly' => true,
+                'samesite' => 'Lax',
+            ]);
             return $token;
         } else {
             return false;
@@ -197,7 +281,13 @@ class User
     public static function removeCookie()
     {
         if (isset($_COOKIE['uid'])) {
-            setcookie('uid', '', time() - 86400, "/");
+            setcookie('uid', '', [
+                'expires' => time() - 86400,
+                'path' => '/',
+                'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+                'httponly' => true,
+                'samesite' => 'Lax',
+            ]);
         }
     }
 

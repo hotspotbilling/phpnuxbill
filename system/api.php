@@ -81,33 +81,59 @@ $routes = explode('/', $req);
 $handler = $routes[0];
 
 if (!empty($token)) {
-    if ($token == $config['api_key']) {
-        $admin = ORM::for_table('tbl_users')->where('user_type', 'SuperAdmin')->find_one($id);
+    $apiKey = (string) ($config['api_key'] ?? '');
+    if ($apiKey !== '' && hash_equals($apiKey, (string) $token)) {
+        // the API key acts as the first SuperAdmin (else the first Admin)
+        $admin = ORM::for_table('tbl_users')->where('user_type', 'SuperAdmin')->order_by_asc('id')->find_one();
         if (empty($admin)) {
-            $admin = ORM::for_table('tbl_users')->where('user_type', 'Admin')->find_one($id);
+            $admin = ORM::for_table('tbl_users')->where('user_type', 'Admin')->order_by_asc('id')->find_one();
             if (empty($admin)) {
                 showResult(false, Lang::T("Token is invalid"));
             }
         }
     } else {
-        # validate token
-        list($tipe, $uid, $time, $sha1) = explode('.', $token);
-        if (trim($sha1) != sha1($uid . '.' . $time . '.' . $api_secret)) {
+        # validate token: type.id.time.signature
+        $tokenParts = explode('.', (string) $token);
+        if (count($tokenParts) !== 4) {
+            showResult(false, Lang::T("Token is invalid"));
+        }
+        list($tipe, $uid, $time, $sha1) = $tokenParts;
+        if (!ctype_digit((string) $uid) || !ctype_digit((string) $time)) {
+            showResult(false, Lang::T("Token is invalid"));
+        }
+        if ($tipe !== 'a' && $tipe !== 'c') {
+            showResult(false, Lang::T("Unknown Token"), [], ['login' => true]);
+        }
+        // staff and customer tokens are signed apart (Admin::sign, User::sign): the one cannot be passed off as the other, and a token
+        // from before they were (signed the same for both) is neither
+        $expected = $tipe === 'c' ? User::sign($uid, $time, $api_secret) : Admin::sign($uid, $time, $api_secret);
+        if (!hash_equals($expected, trim($sha1))) {
             showResult(false, Lang::T("Token is invalid"));
         }
 
-        #cek token expiration
-        // 3 bulan
-        if ($time != 0 && time() - $time > 7776000) {
-            die("$time != " . (time() - $time));
+        // a token lasts 3 months from its issue time. One with time 0 (made outside the app) would never end and could never be
+        // signed out, so it is refused: the API key is the lasting credential
+        if ((int) $time === 0 || time() - (int) $time > 7776000) {
             showResult(false, Lang::T("Token Expired"), [], ['login' => true]);
+        }
+
+        // a token from before a password change, a reset or a logout is no longer good, a staff one or a customer one
+        $revoked = $tipe == 'a' ? Admin::cookieRevoked($uid, (int) $time) : User::cookieRevoked($uid, (int) $time);
+        if ($revoked) {
+            showResult(false, Lang::T("Token is invalid"), [], ['login' => true]);
         }
 
         if ($tipe == 'a') {
             $_SESSION['aid'] = $uid;
+            $_SESSION['aid_tok'] = $uid . '.' . $time . '.' . Admin::sign($uid, $time); // the session is for this verified token
             $admin = Admin::_info();
         } else if ($tipe == 'c') {
             $_SESSION['uid'] = $uid;
+            $apiCustomer = ORM::for_table('tbl_customers')->select('password')->find_one($uid);
+            if ($apiCustomer) { // this session is for this customer
+                $_SESSION['uid_pv'] = Password::fingerprint($apiCustomer['password']);
+                $_SESSION['uid_pv_id'] = $uid;
+            }
         } else {
             showResult(false, Lang::T("Unknown Token"), [], ['login' => true]);
         }
@@ -136,8 +162,9 @@ if (!empty($token)) {
 }
 
 try {
-    $sys_render = File::pathFixer($root_path . 'system/controllers/' . $handler . '.php');
-    if (file_exists($sys_render)) {
+    // a controller name only (letters, digits, _ and -): a backslash would climb out of the folder on Windows, where it is a separator
+    $sys_render = preg_match('/^[A-Za-z0-9_-]+$/', (string) $handler) ? File::pathFixer($root_path . 'system/controllers/' . $handler . '.php') : '';
+    if ($sys_render !== '' && file_exists($sys_render)) {
         include($sys_render);
         showResult(true, $req, $ui->getAll());
     } else {

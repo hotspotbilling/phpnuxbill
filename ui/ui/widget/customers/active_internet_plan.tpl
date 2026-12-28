@@ -1,24 +1,16 @@
 {if $_bills}
     <div class="box box-primary box-solid">
         {foreach $_bills as $_bill}
-            {if $_bill['routers'] != 'radius'}
-                <div class="box-header">
-                    <h3 class="box-title">{$_bill['routers']}</h3>
-                    <div class="btn-group pull-right">
-                        {if $_bill['type'] == 'Hotspot'}
-                            {if $_c['hotspot_plan']==''}Hotspot Plan{else}{$_c['hotspot_plan']}{/if}
-                        {else if $_bill['type'] == 'PPPOE'}
-                            {if $_c['pppoe_plan']==''}PPPOE Plan{else}{$_c['pppoe_plan']}{/if}
-                        {else if $_bill['type'] == 'VPN'}
-                            {if $_c['pppoe_plan']==''}VPN Plan{else}{$_c['vpn_plan']}{/if}
-                        {/if}
-                    </div>
-                </div>
-            {else}
-                <div class="box-header">
-                    <h3 class="box-title">{if $_c['radius_plan']==''}Radius Plan{else}{$_c['radius_plan']}{/if}</h3>
-                </div>
-            {/if}
+            {capture assign=plan_kind}{if $_bill['type'] == 'Hotspot'}{if $_c['hotspot_plan']==''}Hotspot Plan{else}{$_c['hotspot_plan']}{/if}{elseif $_bill['type'] == 'PPPOE'}{if $_c['pppoe_plan']==''}PPPOE Plan{else}{$_c['pppoe_plan']}{/if}{elseif $_bill['type'] == 'VPN'}{if $_c['vpn_plan']==''}VPN Plan{else}{$_c['vpn_plan']}{/if}{else}{$_bill['type']}{/if}{/capture}
+            {* neither the router nor RADIUS is named: customers are not told how they are connected *}
+            <div class="box-header">
+                {if $_bill['routers'] == 'radius' && Package::plansLabel()}
+                    <h3 class="box-title">{Package::plansLabel()|escape}</h3>
+                    <div class="btn-group pull-right">{$plan_kind}</div>
+                {else}
+                    <h3 class="box-title">{$plan_kind}</h3>
+                {/if}
+            </div>
             <div style="margin-left: 5px; margin-right: 5px;">
                 <table class="table table-bordered table-striped table-bordered table-hover" style="margin-bottom: 0px;">
                     <tr>
@@ -52,6 +44,20 @@
                         <td class="small mb15 text-danger">
                             {if $_bill['time'] ne ''}
                                 {Lang::dateAndTimeFormat($_bill['expiration'],$_bill['time'])}
+                                {if $_bill['status'] == 'on'}
+                                    {assign var="days_left" value=(strtotime($_bill['expiration']|cat:' '|cat:$_bill['time']) - time()) / 86400}
+                                    {if $days_left <= 0}
+                                        <span class="label label-danger pull-right">{Lang::T('Expired')}</span>
+                                    {elseif $days_left <= 1}
+                                        <span class="label label-danger pull-right">{Lang::T('Expires Today')}</span>
+                                    {elseif $days_left <= 3}
+                                        <span class="label label-warning pull-right">{ceil($days_left)}
+                                            {Lang::T('days left')}</span>
+                                    {else}
+                                        <span class="label label-success pull-right">{ceil($days_left)}
+                                            {Lang::T('days left')}</span>
+                                    {/if}
+                                {/if}
                             {/if}&nbsp;
                         </td>
                     </tr>
@@ -107,7 +113,7 @@
                             <td class="small text-primary text-uppercase text-normal">{Lang::T('Login Status')}</td>
                             <td class="small mb15">
                                 {if $logged == '1'}
-                                    <a href="http://{$hostname}/status" class="btn btn-success btn-xs btn-block">
+                                    <a href="http://{$hostname|escape:'html'}/status" class="btn btn-success btn-xs btn-block">
                                         {Lang::T('You are Online, Check Status')}</a>
                                 {else}
                                     <a href="{Text::url('home&mikrotik=login')}"
@@ -119,8 +125,8 @@
                     {/if}
                     <tr>
                         <td class="small text-primary text-uppercase text-normal">
-                            {if $_bill['status'] == 'on' && $_bill['prepaid'] != 'YES'}
-                                <a href="{Text::url('home&deactivate=', $_bill['id'])}"
+                            {if $_bill['status'] == 'on' && $_bill['prepaid'] != 'yes'}
+                                <a href="{Text::url('home&deactivate=', $_bill['id'], '&stoken=', App::getToken())}"
                                     onclick="return ask(this, '{Lang::T('Deactivate')}?')" class="btn btn-danger btn-xs"><i
                                         class="glyphicon glyphicon-trash"></i></a>
                             {/if}

@@ -1,0 +1,2 @@
+# The Docker set-up (and the .env next to it) is never served
+Require all denied

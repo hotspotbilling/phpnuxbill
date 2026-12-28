@@ -1,0 +1,47 @@
+# PHPNuxBill's RADIUS tables (the installer puts them in PHPNuxBill's own database). Connection details come from the
+# container's environment (compose.yml).
+sql {
+	dialect = "mysql"
+	driver = "rlm_sql_${dialect}"
+
+	mysql {
+		warnings = auto
+	}
+
+	server = "$ENV{DB_HOST}"
+	port = $ENV{DB_PORT}
+	login = "$ENV{DB_USER}"
+	password = "$ENV{DB_PASS}"
+	radius_db = "$ENV{DB_NAME}"
+
+	acct_table1 = "radacct"
+	acct_table2 = "radacct"
+	postauth_table = "radpostauth"
+	authcheck_table = "radcheck"
+	groupcheck_table = "radgroupcheck"
+	authreply_table = "radreply"
+	groupreply_table = "radgroupreply"
+	usergroup_table = "radusergroup"
+
+	delete_stale_sessions = yes
+
+	# the routers (and their secrets) are PHPNuxBill's NAS list
+	read_clients = yes
+	client_table = "nas"
+
+	group_attribute = "SQL-Group"
+
+	pool {
+		start = 2
+		min = 2
+		max = 32
+		spare = 4
+		uses = 0
+		retry_delay = 30
+		lifetime = 0
+		idle_timeout = 60
+		max_retries = 5
+	}
+
+	$INCLUDE ${modconfdir}/${.:name}/main/${dialect}/queries.conf
+}

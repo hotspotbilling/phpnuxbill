@@ -9,7 +9,7 @@
             {if $_user['service_type'] == 'PPPoE'}
                 {if Lang::arrayCount($radius_pppoe)>0}
                     <ol class="breadcrumb">
-                        <li>{if $_c['radius_plan']==''}Radius Plan{else}{$_c['radius_plan']}{/if}</li>
+                        {if Package::plansLabel()}<li>{Package::plansLabel()|escape}</li>{/if}
                         <li>{if $_c['pppoe_plan']==''}PPPOE Plan{else}{$_c['pppoe_plan']}{/if}</li>
                     </ol>
                     <div class="row">
@@ -66,7 +66,7 @@
             {elseif $_user['service_type'] == 'Hotspot'}
                 {if Lang::arrayCount($radius_hotspot)>0}
                     <ol class="breadcrumb">
-                        <li>{if $_c['radius_plan']==''}Radius Plan{else}{$_c['radius_plan']}{/if}</li>
+                        {if Package::plansLabel()}<li>{Package::plansLabel()|escape}</li>{/if}
                         <li>{if $_c['hotspot_plan']==''}Hotspot Plan{else}{$_c['hotspot_plan']}{/if}</li>
                     </ol>
                     <div class="row">
@@ -123,7 +123,7 @@
                 {elseif $_user['service_type'] == 'Others' || $_user['service_type'] == '' && (Lang::arrayCount($radius_pppoe)>0
                                                                                                                     || Lang::arrayCount($radius_hotspot)>0)}
                 <ol class="breadcrumb">
-                    <li>{if $_c['radius_plan']==''}Radius Plan{else}{$_c['radius_plan']}{/if}</li>
+                    {if Package::plansLabel()}<li>{Package::plansLabel()|escape}</li>{/if}
                     <li>{if $_c['pppoe_plan']==''}PPPOE Plan{else}{$_c['pppoe_plan']}{/if}</li>
                 </ol>
                 {if Lang::arrayCount($radius_pppoe)>0}
@@ -180,7 +180,7 @@
                 {/if}
                 {if Lang::arrayCount($radius_hotspot)>0}
                     <ol class="breadcrumb">
-                        <li>{if $_c['radius_plan']==''}Radius Plan{else}{$_c['radius_plan']}{/if}</li>
+                        {if Package::plansLabel()}<li>{Package::plansLabel()|escape}</li>{/if}
                         <li>{if $_c['hotspot_plan']==''}Hotspot Plan{else}{$_c['hotspot_plan']}{/if}</li>
                     </ol>
                     <div class="row">

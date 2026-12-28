@@ -17,13 +17,16 @@ class voucher_stocks
             $plans = array();
             $stocks = array("used" => 0, "unused" => 0);
             $n = 0;
+            // every plan's counts in one grouped query, instead of two COUNT queries per plan
+            $counts = [];
+            foreach (ORM::for_table('tbl_voucher')->select('id_plan')->select('status')->select_expr('COUNT(*)', 'total')
+                ->where_in('status', [0, 1])->group_by('id_plan')->group_by('status')->find_array() as $row) {
+                $k = (int) $row['status'];
+                $counts[$row['id_plan']][$k] = ($counts[$row['id_plan']][$k] ?? 0) + (int) $row['total'];
+            }
             foreach ($tmp as $plan) {
-                $unused = ORM::for_table('tbl_voucher')
-                    ->where('id_plan', $plan['id'])
-                    ->where('status', 0)->count();
-                $used = ORM::for_table('tbl_voucher')
-                    ->where('id_plan', $plan['id'])
-                    ->where('status', 1)->count();
+                $unused = $counts[$plan['id']][0] ?? 0;
+                $used = $counts[$plan['id']][1] ?? 0;
                 if ($unused > 0 || $used > 0) {
                     $plans[$n]['name_plan'] = $plan['name_plan'];
                     $plans[$n]['unused'] = $unused;

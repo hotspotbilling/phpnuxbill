@@ -30,14 +30,10 @@ class RadiusRest {
     // Remove Customer to Mikrotik/Device
     function remove_customer($customer, $plan)
     {
-        // set zero data usage
-        if ($plan['typebp'] == "Limited" && ($plan['limit_type'] == "Data_Limit" || $plan['limit_type'] == "Both_Limit")) {
-            $cs = ORM::for_table("rad_acct")->where('username', $customer['username'])->findMany();
-            foreach ($cs as $c) {
-                $c->acctOutputOctets = 0;
-                $c->acctInputOctets = 0;
-                $c->save();
-            }
+        // set zero data usage (without a limit too, when a plan of the other service runs on: a deleted plan's sessions would count for it)
+        if (($plan['typebp'] == "Limited" && ($plan['limit_type'] == "Data_Limit" || $plan['limit_type'] == "Both_Limit")) || RestUsage::otherRuns($customer, $plan)) {
+            DataUsage::beforeClear($customer['username'], 'rad_acct'); // (its totals are kept: DataUsage)
+            RestUsage::clear($customer, $plan);
         }
     }
 

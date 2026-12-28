@@ -13,7 +13,7 @@
                     <input type="hidden" name="id" value="{$d['id']}">
                     <center>
                         <img src="{$app_url}/{$UPLOAD_PATH}{$d['photo']}.thumb.jpg" width="200"
-                            onerror="this.src='{$app_url}/{$UPLOAD_PATH}/admin.default.png'" class="img-circle img-responsive" alt="Foto"
+                           onerror="this.src='https://www.gravatar.com/avatar/{$d['email']|default:'user@example.com'|md5}?d=mp'" class="img-circle img-responsive" alt="Foto"
                             onclick="return deletePhoto({$d['id']})">
                     </center><br>
                     <div class="form-group">
@@ -29,7 +29,7 @@
                         <label class="col-md-3 control-label">{Lang::T('Full Name')}</label>
                         <div class="col-md-9">
                             <input type="text" class="form-control" id="fullname" name="fullname"
-                                value="{$d['fullname']}">
+                                value="{$d['fullname']|escape}">
                         </div>
                     </div>
                     <div class="form-group">
@@ -41,7 +41,7 @@
                     <div class="form-group">
                         <label class="col-md-3 control-label">{Lang::T('Email')}</label>
                         <div class="col-md-9">
-                            <input type="text" class="form-control" id="email" name="email" value="{$d['email']}">
+                            <input type="text" class="form-control" id="email" name="email" value="{$d['email']|escape}">
                         </div>
                     </div>
                     <div class="form-group">
@@ -93,6 +93,10 @@
                                         </option>
                                         <option value="Sales" {if $d['user_type'] eq 'Sales'}selected="selected" {/if}>Sales
                                         </option>
+                                        <option value="Asset" {if $d['user_type'] eq 'Asset'}selected="selected" {/if}>Asset
+                                            Manager</option>
+                                        <option value="Support" {if $d['user_type'] eq 'Support'}selected="selected"
+                                            {/if}>Support</option>
                                     {/if}
                                     {if $_admin['user_type'] eq 'SuperAdmin'}
                                         <option value="Admin" {if $d['user_type'] eq 'Admin'}selected="selected" {/if}>
@@ -108,8 +112,9 @@
                             <div class="col-md-9">
                                 <select name="root" id="root" class="form-control">
                                     {foreach $agents as $agent}
-                                        <option value="{$agent['id']}">{$agent['username']} | {$agent['fullname']} |
-                                            {$agent['phone']}</option>
+                                        <option value="{$agent['id']}" {if $d['root'] eq $agent['id']}selected="selected"{/if}>
+                                            {$agent['username']|escape} | {$agent['fullname']|escape} | {$agent['phone']|escape}
+                                        </option>
                                     {/foreach}
                                 </select>
                             </div>
@@ -137,6 +142,16 @@
                             <span class="help-block">{Lang::T('Keep Blank to do not change Password')}</span>
                         </div>
                     </div>
+                    {if $_admin['id'] eq $d['id']}
+                    <div class="form-group">
+                        <label class="col-md-3 control-label">{Lang::T('Current Password')}</label>
+                        <div class="col-md-9">
+                            <input type="password" class="form-control" id="current_password" name="current_password"
+                                autocomplete="current-password">
+                            <span class="help-block">{Lang::T('Needed only when you set a new password')}</span>
+                        </div>
+                    </div>
+                    {/if}
                 </div>
             </div>
         </div>
