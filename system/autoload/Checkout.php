@@ -20,7 +20,7 @@ class Checkout
     private static $held = 0;
     private static $guarded = false;
 
-    /** The orders this request holds (holdOrder()): id => whether it got them */
+    /** The orders this request holds (holdOrder()): id => the connection its lock is on */
     private static $orders = [];
 
     /**
@@ -127,28 +127,54 @@ class Checkout
         if ($order <= 0 || !empty(self::$orders[$order])) {
             return true;
         }
-        $db = ORM::getDb();
-        // the lock's name is server-wide, so the schema is in it; a server without named locks answers null, and goes on as before
+        $db = self::lockDb();
+        if ($db === null) {
+            return false;
+        }
+        // the lock's name is server-wide, so the schema is in it
         $st = $db->prepare("SELECT GET_LOCK(CONCAT('pnb_send_', LEFT(MD5(DATABASE()), 12), '_', ?), 0)");
         $st->execute([$order]);
         $got = $st->fetchColumn();
         $st->closeCursor();
-        if ($got !== null && (int) $got !== 1) {
+        if ((int) $got !== 1) { // 0: another request has it; null: the database could not give it
             return false;
         }
         if (!self::$orders) {
             // a connection kept open between requests would keep the lock too
             register_shutdown_function(function () {
-                foreach (array_keys(self::$orders) as $id) {
+                foreach (self::$orders as $id => $db) {
                     try {
-                        ORM::getDb()->prepare("SELECT RELEASE_LOCK(CONCAT('pnb_send_', LEFT(MD5(DATABASE()), 12), '_', ?))")->execute([$id]);
+                        $db->prepare("SELECT RELEASE_LOCK(CONCAT('pnb_send_', LEFT(MD5(DATABASE()), 12), '_', ?))")->execute([$id]);
                     } catch (Throwable $e) {
                         // the database lets go of it when this connection closes
                     }
                 }
             });
         }
-        return self::$orders[$order] = true;
+        self::$orders[$order] = $db;
+        return true;
+    }
+
+    /**
+     * The connection an order's lock is taken on: the app's own, or a new one for each order on a database that frees the lock a
+     * connection holds when it takes another (MikrotikVpn::nestedLocks() false), so every order held stays held until the request ends.
+     * null when that connection cannot be opened
+     */
+    private static function lockDb()
+    {
+        if ((class_exists('MikrotikVpn') || DeviceLoader::load('MikrotikVpn')) && MikrotikVpn::nestedLocks()) {
+            return ORM::getDb();
+        }
+        try {
+            // never persistent: a persistent handle could be the app's own session
+            $opts = (array) (ORM::get_config('driver_options') ?: []);
+            $opts[PDO::ATTR_PERSISTENT] = false;
+            $db = new PDO(ORM::get_config('connection_string'), ORM::get_config('username'), ORM::get_config('password'), $opts);
+            $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+            return $db;
+        } catch (Throwable $e) {
+            return null;
+        }
     }
 
     private static function holdAll($orders)

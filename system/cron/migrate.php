@@ -130,6 +130,8 @@ try {
 $res = $m->run(null, function ($v, $pos, $sql, $result) {
     echo str_pad(strtoupper($result), 8) . $v . ' #' . ($pos + 1) . '  ' . mb_strimwidth(preg_replace('/\s+/', ' ', $sql), 0, 90, '...') . "\n";
 });
+// the dashboard's kept answer to "is the last update finished?" (RedisCache::rememberFile('dash:db_unfinished'))
+@unlink($root . '/system/cache/dashboard/dash_' . md5('dash:db_unfinished') . '.temp');
 if ($res['locked']) {
     fwrite(STDERR, "Another database update is running.\n");
     exit(1);

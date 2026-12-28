@@ -858,6 +858,8 @@ if ($step === 4) {
     } catch (Throwable $e) {
         u_fail(4, 'The database could not be updated: ' . $e->getMessage());
     }
+    // the dashboard's kept answer to "is the last update finished?" (RedisCache::rememberFile('dash:db_unfinished'))
+    @unlink(u_path('system/cache/dashboard/dash_' . md5('dash:db_unfinished') . '.temp'));
     if ($result['locked']) {
         u_fail(4, 'Another database update is running. Wait for it to finish, then try again.');
     }

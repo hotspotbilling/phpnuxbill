@@ -13,16 +13,6 @@ $ui->assign('_admin', $admin);
 $canViewSystem = in_array($admin['user_type'], ['SuperAdmin', 'Admin'], true);
 $ui->assign('can_view_system', $canViewSystem);
 
-// the database step of an update that never ran or never finished (a site that came from Legacy): said until it is done
-$dbUnfinished = false;
-if ($canViewSystem) {
-    try {
-        $dbUnfinished = (new Migrator(ORM::get_db(), $root_path . 'system/updates.json'))->unfinished();
-    } catch (Throwable $e) {
-    }
-}
-$ui->assign('db_unfinished', $dbUnfinished);
-
 // customers whose PPPoE username FreeRADIUS does not use (Radius > PPPoE accounts): said until the owner has decided
 $radiusNotice = 0;
 if ($canViewSystem && !empty($config['radius_enable']) && !isset($config[RadiusAccount::SETTING]) && RadiusAccount::ready()) {
@@ -115,6 +105,19 @@ if (isset($_GET['refresh'])) {
     }
     r2(getUrl('dashboard'), 's', 'Data Refreshed');
 }
+
+// the database step of an update that never ran or never finished (a site that came from Legacy): said until it is done. Kept for a
+// few minutes, as it reads the whole schema; update.php and system/cron/migrate.php delete the kept answer when they have run
+$dbUnfinished = false;
+if ($canViewSystem) {
+    try {
+        $dbUnfinished = RedisCache::rememberFile('dash:db_unfinished', 300, function () use ($root_path) {
+            return (new Migrator(ORM::get_db(), $root_path . 'system/updates.json'))->unfinished();
+        });
+    } catch (Throwable $e) {
+    }
+}
+$ui->assign('db_unfinished', $dbUnfinished);
 
 
 $reset_day = $config['reset_day'];
